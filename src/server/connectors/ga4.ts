@@ -14,7 +14,7 @@ export const ga4Connector: ConnectorAdapter = {
       response_type: 'code',
       scope: 'https://www.googleapis.com/auth/analytics.readonly',
       access_type: 'offline',
-      prompt: 'consent',
+      prompt: 'select_account consent',
       state,
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -48,18 +48,22 @@ export const ga4Connector: ConnectorAdapter = {
     try {
       const summaries = await fetchJsonWithRetry<{
         accountSummaries?: Array<{
+          displayName?: string;
           propertySummaries?: Array<{ property: string; displayName: string }>;
         }>;
-      }>('https://analyticsadmin.googleapis.com/v1beta/accountSummaries', {
+      }>('https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200', {
         headers: { Authorization: `Bearer ${tokenRes.access_token}` },
       });
-      const firstProp = summaries.accountSummaries?.[0]?.propertySummaries?.[0];
-      if (firstProp) {
-        propertyId = firstProp.property.replace('properties/', '');
-        propertyName = firstProp.displayName;
+      for (const acc of summaries.accountSummaries || []) {
+        const firstProp = acc.propertySummaries?.[0];
+        if (firstProp) {
+          propertyId = firstProp.property.replace('properties/', '');
+          propertyName = firstProp.displayName;
+          break;
+        }
       }
-    } catch {
-      // Optional discovery
+    } catch (err) {
+      console.warn('[ga4] Property auto-discovery skipped:', err instanceof Error ? err.message : String(err));
     }
 
     return {
@@ -73,6 +77,56 @@ export const ga4Connector: ConnectorAdapter = {
         propertyId: propertyId || '',
       },
     };
+  },
+
+  async discoverAccounts({ connection, config }) {
+    if (connection.authMode === 'demo') return [];
+    let accessToken = String(connection.credentials.accessToken || '');
+    if (connection.credentials.serviceAccountJson) {
+      const saAuth = await getGoogleServiceAccountAccessToken(connection.credentials.serviceAccountJson, [
+        'https://www.googleapis.com/auth/analytics.readonly',
+      ]);
+      accessToken = saAuth.accessToken;
+    } else if (
+      connection.credentials.refreshToken &&
+      config.oauth.google.clientId &&
+      config.oauth.google.clientSecret
+    ) {
+      accessToken = await refreshGoogleOAuthToken({
+        clientId: config.oauth.google.clientId,
+        clientSecret: config.oauth.google.clientSecret,
+        refreshToken: String(connection.credentials.refreshToken),
+      });
+    }
+    if (!accessToken) throw new Error('No Google access token available.');
+
+    const discovered: Array<{ id: string; name: string; extra?: string }> = [];
+    let pageToken: string | undefined;
+    do {
+      const url = `https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200${
+        pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''
+      }`;
+      const summaries = await fetchJsonWithRetry<{
+        accountSummaries?: Array<{
+          displayName?: string;
+          propertySummaries?: Array<{ property: string; displayName: string }>;
+        }>;
+        nextPageToken?: string;
+      }>(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+
+      for (const acc of summaries.accountSummaries || []) {
+        for (const prop of acc.propertySummaries || []) {
+          discovered.push({
+            id: prop.property.replace(/^properties\//, ''),
+            name: prop.displayName,
+            extra: acc.displayName,
+          });
+        }
+      }
+      pageToken = summaries.nextPageToken;
+    } while (pageToken);
+
+    return discovered;
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {

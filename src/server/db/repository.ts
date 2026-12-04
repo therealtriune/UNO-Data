@@ -124,6 +124,49 @@ export class Repository {
     );
   }
 
+  async updateConnectionSettings(
+    id: string,
+    patch: {
+      name?: string;
+      accountId?: string | null;
+      accountName?: string | null;
+      lookbackDays?: number;
+      credentials?: Record<string, unknown>;
+    }
+  ): Promise<ConnectionSummary | null> {
+    const existing = await this.getConnectionWithSecrets(id);
+    if (!existing) return null;
+
+    const mergedCreds = patch.credentials
+      ? { ...existing.credentials, ...patch.credentials }
+      : existing.credentials;
+    const encrypted = encryptJson(mergedCreds, this.encryptionKey);
+
+    await this.db.query(
+      `UPDATE connections
+       SET name = COALESCE($2, name),
+           account_id = COALESCE($3, account_id),
+           account_name = COALESCE($4, account_name),
+           lookback_days = COALESCE($5, lookback_days),
+           encrypted_credentials = $6,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [
+        id,
+        patch.name ?? null,
+        patch.accountId !== undefined ? patch.accountId : null,
+        patch.accountName !== undefined ? patch.accountName : null,
+        patch.lookbackDays ?? null,
+        encrypted,
+      ]
+    );
+
+    const updated = await this.getConnectionWithSecrets(id);
+    if (!updated) return null;
+    const { credentials: _hidden, ...summary } = updated;
+    return summary;
+  }
+
   async updateConnectionStatus(
     id: string,
     status: ConnectionStatus,

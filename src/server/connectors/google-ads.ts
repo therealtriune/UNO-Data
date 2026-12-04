@@ -16,7 +16,7 @@ export const googleAdsConnector: ConnectorAdapter = {
       response_type: 'code',
       scope: 'https://www.googleapis.com/auth/adwords',
       access_type: 'offline',
-      prompt: 'consent',
+      prompt: 'select_account consent',
       state,
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -75,6 +75,37 @@ export const googleAdsConnector: ConnectorAdapter = {
         customerId: customerId || '',
       },
     };
+  },
+
+  async discoverAccounts({ connection, config }) {
+    if (connection.authMode === 'demo') return [];
+    const developerToken = String(connection.credentials.developerToken || config.oauth.google.developerToken || '');
+    if (!developerToken) throw new Error('GOOGLE_ADS_DEVELOPER_TOKEN is required to list Google Ads accounts.');
+
+    let accessToken = String(connection.credentials.accessToken || '');
+    if (connection.credentials.refreshToken && config.oauth.google.clientId && config.oauth.google.clientSecret) {
+      accessToken = await refreshGoogleOAuthToken({
+        clientId: config.oauth.google.clientId,
+        clientSecret: config.oauth.google.clientSecret,
+        refreshToken: String(connection.credentials.refreshToken),
+      });
+    }
+    if (!accessToken) throw new Error('No Google access token available.');
+
+    const listRes = await fetchJsonWithRetry<{ resourceNames?: string[] }>(
+      `${GOOGLE_ADS_API}/customers:listAccessibleCustomers`,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'developer-token': developerToken,
+        },
+      }
+    );
+
+    return (listRes.resourceNames || []).map((rn) => {
+      const id = rn.replace('customers/', '');
+      return { id, name: `Google Ads Customer ${id}` };
+    });
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {

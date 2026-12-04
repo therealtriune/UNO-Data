@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { ExternalLink, PlayCircle, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ExternalLink, PlayCircle, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { CONNECTOR_DEFINITIONS, CONNECTOR_LIST, type ConnectorDefinition } from '../../shared/connectors';
 import type { ConnectionSummary, ConnectorCategory } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime, type SystemStatus } from '../api';
 import { ConnectModal } from '../components/ConnectModal';
+import { ConfigureConnectionModal } from '../components/ConfigureConnectionModal';
 
 interface Props {
   connections: ConnectionSummary[];
@@ -23,6 +24,7 @@ const CATEGORIES: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
 export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefresh, onToast }) => {
   const [category, setCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnector, setSelectedConnector] = useState<ConnectorDefinition | null>(null);
+  const [configuringConn, setConfiguringConn] = useState<ConnectionSummary | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
 
@@ -151,6 +153,17 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                       </td>
                       <td>
                         <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                          {conn.authMode !== 'demo' && (
+                            <button
+                              type="button"
+                              className={`btn ${!conn.accountId || conn.status === 'error' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                              onClick={() => setConfiguringConn(conn)}
+                              title="Pick account/property ID or add additional accounts from this login"
+                            >
+                              <SlidersHorizontal size={12} />
+                              {!conn.accountId ? 'Select Account' : 'Configure'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -266,6 +279,17 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
           onClose={() => setSelectedConnector(null)}
           onConnected={(msg) => {
             onToast(msg, 'success');
+            void onRefresh();
+          }}
+        />
+      )}
+
+      {configuringConn && (
+        <ConfigureConnectionModal
+          connection={configuringConn}
+          onClose={() => setConfiguringConn(null)}
+          onSaved={(msg, kind) => {
+            onToast(msg, kind || 'success');
             void onRefresh();
           }}
         />

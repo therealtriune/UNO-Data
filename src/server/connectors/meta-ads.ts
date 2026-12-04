@@ -66,6 +66,21 @@ export const metaAdsConnector: ConnectorAdapter = {
     };
   },
 
+  async discoverAccounts({ connection }) {
+    if (connection.authMode === 'demo') return [];
+    const accessToken = String(connection.credentials.accessToken || '');
+    if (!accessToken) throw new Error('No Meta access token available.');
+    const accountsRes = await fetchJsonWithRetry<{
+      data?: Array<{ id: string; name?: string; currency?: string }>;
+    }>(`${GRAPH_BASE}/me/adaccounts?fields=id,name,currency&limit=100&access_token=${encodeURIComponent(accessToken)}`);
+
+    return (accountsRes.data || []).map((acc) => ({
+      id: acc.id,
+      name: acc.name || acc.id,
+      currency: acc.currency,
+    }));
+  },
+
   async fetchMetrics({ connection, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };

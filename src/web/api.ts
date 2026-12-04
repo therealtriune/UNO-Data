@@ -87,6 +87,24 @@ export const api = {
       method: 'POST',
     }),
   deleteConnection: (id: string) => request<{ ok: boolean }>(`/api/connections/${id}`, { method: 'DELETE' }),
+  discoverConnectionAccounts: (id: string) =>
+    request<{
+      accounts: Array<{ id: string; name: string; currency?: string; extra?: string }>;
+      supported: boolean;
+      error?: string;
+    }>(`/api/connections/${id}/accounts`),
+  updateConnection: (id: string, body: Record<string, unknown>) =>
+    request<{
+      connection: ConnectionSummary;
+      syncResult?: { rowsProcessed: number } | null;
+      syncWarning?: string | null;
+    }>(`/api/connections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  cloneConnectionAccount: (id: string, body: { accountId: string; accountName?: string; name?: string }) =>
+    request<{
+      connection: ConnectionSummary;
+      syncResult?: { rowsProcessed: number } | null;
+      syncWarning?: string | null;
+    }>(`/api/connections/${id}/clone-account`, { method: 'POST', body: JSON.stringify(body) }),
   getOAuthStartUrl: (connectorId: string, shopDomain?: string) => {
     const qs = new URLSearchParams({ mode: 'json' });
     if (shopDomain) qs.set('shopDomain', shopDomain);

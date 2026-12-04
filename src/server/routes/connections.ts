@@ -145,6 +145,121 @@ export function createConnectionsRouter(
     }
   });
 
+  router.get('/:id/accounts', async (req, res) => {
+    try {
+      const conn = await repo.getConnectionWithSecrets(req.params.id);
+      if (!conn) return res.status(404).json({ error: 'Connection not found' });
+      const adapter = getConnectorAdapter(conn.connectorId);
+      if (!adapter.discoverAccounts) {
+        return res.json({ accounts: [], supported: false });
+      }
+      const accounts = await adapter.discoverAccounts({ connection: conn, config });
+      return res.json({ accounts, supported: true });
+    } catch (err) {
+      return res.status(400).json({
+        accounts: [],
+        supported: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  router.patch('/:id', async (req, res) => {
+    try {
+      const conn = await repo.getConnectionWithSecrets(req.params.id);
+      if (!conn) return res.status(404).json({ error: 'Connection not found' });
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : undefined;
+      const accountName = typeof body.accountName === 'string' ? body.accountName.trim() : undefined;
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
+      const lookbackDays = typeof body.lookbackDays === 'number' ? body.lookbackDays : undefined;
+      const loginCustomerId = typeof body.loginCustomerId === 'string' ? body.loginCustomerId.trim() : undefined;
+
+      const credPatch: Record<string, unknown> = {};
+      if (accountId !== undefined) {
+        if (conn.connectorId === 'ga4') credPatch.propertyId = accountId.replace(/^properties\//, '');
+        else if (conn.connectorId === 'google_ads') credPatch.customerId = accountId;
+        else if (conn.connectorId === 'tiktok_ads') credPatch.advertiserId = accountId;
+        else if (conn.connectorId === 'shopify') credPatch.shopDomain = accountId;
+        else credPatch.accountId = accountId;
+      }
+      if (loginCustomerId !== undefined) {
+        credPatch.loginCustomerId = loginCustomerId;
+      }
+
+      const updated = await repo.updateConnectionSettings(conn.id, {
+        name,
+        accountId: accountId !== undefined ? accountId.replace(/^properties\//, '') : undefined,
+        accountName,
+        lookbackDays,
+        credentials: Object.keys(credPatch).length > 0 ? credPatch : undefined,
+      });
+
+      let syncResult: { runId: string; rowsProcessed: number } | null = null;
+      let syncWarning: string | null = null;
+
+      if (body.syncNow) {
+        try {
+          syncResult = await syncEngine.syncConnection(conn.id, { trigger: 'manual' });
+        } catch (err) {
+          syncWarning = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      return res.json({ connection: updated, syncResult, syncWarning });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/:id/clone-account', async (req, res) => {
+    try {
+      const sourceConn = await repo.getConnectionWithSecrets(req.params.id);
+      if (!sourceConn) return res.status(404).json({ error: 'Connection not found' });
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawAccountId = String(body.accountId || '').trim().replace(/^properties\//, '');
+      if (!rawAccountId) {
+        return res.status(400).json({ error: 'accountId is required' });
+      }
+      const accountName = String(body.accountName || rawAccountId).trim();
+      const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
+      const name = String(body.name || `${def.shortName} — ${accountName}`).trim();
+
+      const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
+      if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
+      else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
+      else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
+      else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
+      else nextCreds.accountId = rawAccountId;
+
+      const created = await repo.createConnection({
+        connectorId: sourceConn.connectorId,
+        name,
+        authMode: sourceConn.authMode,
+        accountId: rawAccountId,
+        accountName,
+        currency: sourceConn.currency,
+        lookbackDays: sourceConn.lookbackDays,
+        credentials: nextCreds,
+      });
+
+      let syncResult: { runId: string; rowsProcessed: number } | null = null;
+      let syncWarning: string | null = null;
+      try {
+        syncResult = await syncEngine.syncConnection(created.id, { trigger: 'manual' });
+      } catch (err) {
+        syncWarning = err instanceof Error ? err.message : String(err);
+      }
+
+      const { credentials: _hidden, ...summary } = created;
+      return res.status(201).json({ connection: summary, syncResult, syncWarning });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.delete('/:id', async (req, res) => {
     const deleted = await repo.deleteConnection(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Connection not found' });

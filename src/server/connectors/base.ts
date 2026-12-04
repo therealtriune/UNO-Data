@@ -16,6 +16,13 @@ export interface ConnectorSyncResult {
   updatedCredentials?: Record<string, unknown>;
 }
 
+export interface DiscoveredAccount {
+  id: string;
+  name: string;
+  currency?: string;
+  extra?: string;
+}
+
 export interface ConnectorAdapter {
   readonly id: ConnectorId;
   getOAuthUrl?(params: {
@@ -30,6 +37,10 @@ export interface ConnectorAdapter {
     redirectUri: string;
     metadata?: Record<string, unknown>;
   }): Promise<OAuthExchangeResult>;
+  discoverAccounts?(params: {
+    connection: StoredConnection;
+    config: AppConfig;
+  }): Promise<DiscoveredAccount[]>;
   fetchMetrics(params: {
     connection: StoredConnection;
     config: AppConfig;
