@@ -42,6 +42,38 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     }
   });
 
+  app.get('/privacy', (_req, res) => {
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Privacy Policy — UNO Data</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1a1917;background:#f7f5f0}h1{font-size:26px}h2{font-size:17px;margin-top:24px}</style>
+</head>
+<body>
+<h1>Privacy Policy — UNO Data</h1>
+<p>UNO Data is a self-hosted marketing analytics and ETL application operated privately by UNO Marketing Creative.</p>
+<h2>1. Data Accessed</h2>
+<p>When you authorize third-party platforms (such as Google Analytics 4, Google Ads, Meta Ads, TikTok Ads, LinkedIn Ads, Shopify, Stripe, HubSpot, or Salesforce), UNO Data accesses only read-only marketing, analytics, commerce, and CRM reporting metrics explicitly authorized via OAuth 2.0 or API credentials.</p>
+<h2>2. Data Storage &amp; Security</h2>
+<p>OAuth tokens and credentials are encrypted at rest using AES-256-GCM inside the operator's private PostgreSQL database. Reporting metrics are stored solely for the operator's internal dashboards, spreadsheets, and data warehouse syncs.</p>
+<h2>3. Data Sharing &amp; Deletion</h2>
+<p>UNO Data does not sell, share, or transfer your Google or third-party user data to external third parties. You may revoke access at any time from your Google Account security settings or by deleting the connection inside UNO Data, which permanently removes its stored tokens and synced rows.</p>
+</body></html>`);
+  });
+
+  app.get('/terms', (_req, res) => {
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Terms of Service — UNO Data</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1a1917;background:#f7f5f0}h1{font-size:26px}</style>
+</head>
+<body>
+<h1>Terms of Service — UNO Data</h1>
+<p>UNO Data is an internal, self-hosted data integration tool operated by UNO Marketing Creative for authorized team members and connected client accounts. Use is restricted to authorized personnel.</p>
+</body></html>`);
+  });
+
   // Auth routes (public)
   app.use('/api/auth', createAuthRouter(config));
 
