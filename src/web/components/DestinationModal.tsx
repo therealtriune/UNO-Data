@@ -4,6 +4,7 @@ import { CONNECTOR_LIST } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
 import type { ConnectorId, DatePreset, DestinationType, SyncMode } from '../../shared/types';
 import { api } from '../api';
+import { ServiceAccountUploadField } from './ServiceAccountUploadField';
 
 interface Props {
   initialType?: DestinationType;
@@ -157,16 +158,12 @@ export const DestinationModal: React.FC<Props> = ({ initialType = 'google_sheets
               </div>
               <div className="field-group">
                 <label className="field-label">Google Service Account JSON *</label>
-                <textarea
-                  className="textarea"
-                  placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'
+                <ServiceAccountUploadField
                   value={serviceAccountJson}
-                  onChange={(e) => setServiceAccountJson(e.target.value)}
                   required
+                  shareHint="Share your Google Sheet (Editor access) with this email. Encrypted at rest."
+                  onChange={(nextVal) => setServiceAccountJson(nextVal)}
                 />
-                <span className="field-help">
-                  Share your Google Sheet (Editor access) with the service account client_email. Encrypted at rest.
-                </span>
               </div>
             </>
           )}
@@ -227,14 +224,17 @@ export const DestinationModal: React.FC<Props> = ({ initialType = 'google_sheets
               </div>
               <div className="field-group">
                 <label className="field-label">GCP Service Account JSON *</label>
-                <textarea
-                  className="textarea"
-                  placeholder='{"type": "service_account", "project_id": "...", "client_email": "...", "private_key": "..."}'
+                <ServiceAccountUploadField
                   value={serviceAccountJson}
-                  onChange={(e) => setServiceAccountJson(e.target.value)}
                   required
+                  shareHint="Requires BigQuery Data Editor & Job User roles on this GCP project."
+                  onChange={(nextVal, meta) => {
+                    setServiceAccountJson(nextVal);
+                    if (meta?.projectId && !projectId) {
+                      setProjectId(meta.projectId);
+                    }
+                  }}
                 />
-                <span className="field-help">Requires BigQuery Data Editor &amp; Job User roles.</span>
               </div>
             </>
           )}

@@ -5,7 +5,7 @@
   "runtimeVersion": "V8",
   "dataStudio": {
     "name": "UNO Data (Self-Hosted Windsor Replacement)",
-    "logoUrl": "https://www.gstatic.com/images/branding/product/2x/analytics_48dp.png",
+    "logoUrl": "https://unowindsorreplacement-production.up.railway.app/uno-data-logo.png",
     "company": "UNO Data",
     "companyUrl": "https://github.com/therealtriune/uno-windsor-replacement",
     "addonUrl": "https://github.com/therealtriune/uno-windsor-replacement",

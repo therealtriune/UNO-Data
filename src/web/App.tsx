@@ -209,7 +209,7 @@ export const App: React.FC = () => {
       <main className="login-shell">
         <form className="login-card" onSubmit={handleLogin}>
           <div className="flex-row">
-            <div className="brand-mark">UN</div>
+            <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
             <div>
               <div className="brand-title">UNO Data</div>
               <div className="brand-sub">Self-Hosted Marketing ETL</div>
@@ -247,7 +247,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="sidebar-brand">
-          <div className="brand-mark">UN</div>
+          <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
           <div>
             <div className="brand-title">UNO Data</div>
             <div className="brand-sub">Windsor.ai Replacement</div>

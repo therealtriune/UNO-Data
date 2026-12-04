@@ -72,9 +72,9 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     supportsToken: true,
     oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
-      { key: 'propertyId', label: 'GA4 Property ID', placeholder: '123456789', required: true, helpText: 'Numeric GA4 Property ID (found in Admin > Property Settings).' },
-      { key: 'serviceAccountJson', label: 'Service Account JSON (or OAuth Refresh Token below)', placeholder: '{"type":"service_account",...}', secret: true, required: false },
-      { key: 'refreshToken', label: 'OAuth Refresh Token (if not using Service Account)', placeholder: '1//0g...', secret: true, required: false },
+      { key: 'serviceAccountJson', label: 'Google Service Account JSON', placeholder: '{"type":"service_account",...}', secret: true, required: false, helpText: 'Upload your downloaded .json key file below — UNO Data will extract its email and auto-discover GA4 properties.' },
+      { key: 'propertyId', label: 'GA4 Property ID (Optional — auto-discovered if blank)', placeholder: 'e.g. 391044821', required: false, helpText: 'Leave blank to auto-detect, or enter a numeric GA4 Property ID.' },
+      { key: 'refreshToken', label: 'OAuth Refresh Token (Only if not using Service Account)', placeholder: '1//0g...', secret: true, required: false },
     ],
     defaultLookbackDays: 30,
     docsUrl: 'https://developers.google.com/analytics/devguides/reporting/data/v1',

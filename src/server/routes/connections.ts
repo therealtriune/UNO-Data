@@ -49,7 +49,7 @@ export function createConnectionsRouter(
         String(creds.accountId || creds.customerId || creds.propertyId || creds.advertiserId || creds.shopDomain || '') ||
         null;
 
-      const conn = await repo.createConnection({
+      let conn = await repo.createConnection({
         connectorId: data.connectorId,
         name:
           data.name?.trim() ||
@@ -61,6 +61,35 @@ export function createConnectionsRouter(
         lookbackDays: data.lookbackDays ?? def.defaultLookbackDays,
         credentials: creds,
       });
+
+      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 Service Account)
+      if (!derivedAccountId && data.authMode === 'token') {
+        const adapter = getConnectorAdapter(data.connectorId);
+        if (adapter.discoverAccounts) {
+          try {
+            const discovered = await adapter.discoverAccounts({ connection: conn, config });
+            if (discovered.length > 0) {
+              const first = discovered[0];
+              const credPatch: Record<string, unknown> =
+                data.connectorId === 'ga4'
+                  ? { propertyId: first.id }
+                  : data.connectorId === 'google_ads'
+                  ? { customerId: first.id }
+                  : { accountId: first.id };
+              await repo.updateConnectionSettings(conn.id, {
+                name: data.name?.trim() ? undefined : `${def.shortName} — ${first.name}`,
+                accountId: first.id,
+                accountName: first.name,
+                credentials: credPatch,
+              });
+              const refreshed = await repo.getConnectionWithSecrets(conn.id);
+              if (refreshed) conn = refreshed;
+            }
+          } catch {
+            // User can grant access and click Select Account anytime
+          }
+        }
+      }
 
       let syncResult: { runId: string; rowsProcessed: number } | null = null;
       let syncWarning: string | null = null;

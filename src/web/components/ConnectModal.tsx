@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
 import type { ConnectorDefinition } from '../../shared/connectors';
 import { api, type SystemStatus } from '../api';
+import { ServiceAccountUploadField } from './ServiceAccountUploadField';
 
 interface Props {
   connector: ConnectorDefinition;
@@ -229,12 +230,11 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                     {f.label} {f.required && '*'}
                   </label>
                   {f.key.toLowerCase().includes('json') ? (
-                    <textarea
-                      className="textarea"
+                    <ServiceAccountUploadField
+                      value={fields[f.key] || ''}
                       placeholder={f.placeholder}
                       required={f.required}
-                      value={fields[f.key] || ''}
-                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                      onChange={(nextVal) => setFields((prev) => ({ ...prev, [f.key]: nextVal }))}
                     />
                   ) : (
                     <input
