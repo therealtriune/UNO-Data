@@ -1,0 +1,625 @@
+import type { Database } from './index.js';
+import type {
+  ApiKeySummary,
+  ConnectionAuthMode,
+  ConnectionStatus,
+  ConnectionSummary,
+  ConnectorId,
+  DatePreset,
+  DestinationSummary,
+  DestinationType,
+  NormalizedMetricRow,
+  ScheduleRecord,
+  SyncMode,
+  SyncRunRecord,
+} from '../../shared/types.js';
+import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
+
+export interface StoredConnection extends ConnectionSummary {
+  credentials: Record<string, unknown>;
+}
+
+export interface StoredDestination extends DestinationSummary {
+  secretConfig: Record<string, unknown>;
+}
+
+function toIso(val: unknown): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  return String(val);
+}
+
+export class Repository {
+  constructor(
+    public readonly db: Database,
+    private readonly encryptionKey: string | null
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Connections
+  // ---------------------------------------------------------------------------
+
+  async listConnections(): Promise<ConnectionSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(`
+      SELECT
+        c.*,
+        COALESCE(m.row_count, 0)::int AS row_count
+      FROM connections c
+      LEFT JOIN (
+        SELECT connection_id, COUNT(*) AS row_count
+        FROM metrics_daily
+        GROUP BY connection_id
+      ) m ON m.connection_id = c.id
+      ORDER BY c.created_at DESC
+    `);
+
+    return res.rows.map((r) => this.mapConnectionSummary(r));
+  }
+
+  async getConnectionWithSecrets(id: string): Promise<StoredConnection | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
+       FROM connections c WHERE c.id = $1`,
+      [id]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    const summary = this.mapConnectionSummary(row);
+    const credentials = decryptJson<Record<string, unknown>>(
+      String(row.encrypted_credentials),
+      this.encryptionKey
+    );
+    return { ...summary, credentials };
+  }
+
+  async createConnection(input: {
+    connectorId: ConnectorId;
+    name: string;
+    authMode: ConnectionAuthMode;
+    accountId?: string | null;
+    accountName?: string | null;
+    currency?: string;
+    lookbackDays?: number;
+    credentials: Record<string, unknown>;
+  }): Promise<StoredConnection> {
+    const id = createId('conn');
+    const encrypted = encryptJson(input.credentials, this.encryptionKey);
+    await this.db.query(
+      `INSERT INTO connections (
+        id, connector_id, name, auth_mode, status, account_id, account_name,
+        currency, lookback_days, encrypted_credentials
+      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9)`,
+      [
+        id,
+        input.connectorId,
+        input.name,
+        input.authMode,
+        input.accountId ?? null,
+        input.accountName ?? null,
+        input.currency || 'USD',
+        input.lookbackDays ?? 30,
+        encrypted,
+      ]
+    );
+    const created = await this.getConnectionWithSecrets(id);
+    if (!created) throw new Error('Failed to load newly created connection');
+    return created;
+  }
+
+  async updateConnectionCredentials(
+    id: string,
+    credentials: Record<string, unknown>,
+    meta?: { accountId?: string | null; accountName?: string | null; currency?: string }
+  ): Promise<void> {
+    const encrypted = encryptJson(credentials, this.encryptionKey);
+    await this.db.query(
+      `UPDATE connections
+       SET encrypted_credentials = $2,
+           account_id = COALESCE($3, account_id),
+           account_name = COALESCE($4, account_name),
+           currency = COALESCE($5, currency),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, encrypted, meta?.accountId ?? null, meta?.accountName ?? null, meta?.currency ?? null]
+    );
+  }
+
+  async updateConnectionStatus(
+    id: string,
+    status: ConnectionStatus,
+    options?: { lastSyncedAt?: Date; lastError?: string | null }
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE connections
+       SET status = $2,
+           last_synced_at = COALESCE($3, last_synced_at),
+           last_error = $4,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, status, options?.lastSyncedAt ?? null, options?.lastError ?? null]
+    );
+  }
+
+  async deleteConnection(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM connections WHERE id = $1', [id]);
+    return res.rowCount > 0;
+  }
+
+  private mapConnectionSummary(r: Record<string, unknown>): ConnectionSummary {
+    return {
+      id: String(r.id),
+      connectorId: String(r.connector_id) as ConnectorId,
+      name: String(r.name),
+      authMode: String(r.auth_mode) as ConnectionAuthMode,
+      status: String(r.status) as ConnectionStatus,
+      accountId: r.account_id ? String(r.account_id) : null,
+      accountName: r.account_name ? String(r.account_name) : null,
+      currency: String(r.currency || 'USD'),
+      lookbackDays: Number(r.lookback_days || 30),
+      lastSyncedAt: toIso(r.last_synced_at),
+      lastError: r.last_error ? String(r.last_error) : null,
+      rowCount: Number(r.row_count || 0),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Metrics (Normalized Daily Fact Table)
+  // ---------------------------------------------------------------------------
+
+  async upsertMetrics(rows: NormalizedMetricRow[]): Promise<number> {
+    if (rows.length === 0) return 0;
+
+    // Deduplicate within batch by composite grain key so multi-row INSERT never collides with itself
+    const deduped = new Map<string, NormalizedMetricRow>();
+    for (const row of rows) {
+      const key = [
+        row.connectionId,
+        row.source,
+        row.accountId || '',
+        row.date,
+        row.campaignId || '',
+        row.adgroupId || '',
+        row.adId || '',
+      ].join('|');
+      deduped.set(key, row);
+    }
+
+    const batchList = Array.from(deduped.values());
+    const chunkSize = 100;
+    let total = 0;
+
+    for (let i = 0; i < batchList.length; i += chunkSize) {
+      const chunk = batchList.slice(i, i + chunkSize);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+
+      chunk.forEach((row, idx) => {
+        const base = idx * 23;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16},$${base + 17},$${base + 18},$${base + 19},$${base + 20},$${base + 21},$${base + 22},$${base + 23})`
+        );
+        values.push(
+          row.connectionId,
+          row.source,
+          row.accountId || '',
+          row.accountName || '',
+          row.date,
+          row.campaignId || '',
+          row.campaign || '',
+          row.adgroupId || '',
+          row.adgroupName || '',
+          row.adId || '',
+          row.adName || '',
+          row.channel || '',
+          row.currency || 'USD',
+          Number(row.impressions || 0),
+          Number(row.clicks || 0),
+          Number(row.spend || 0),
+          Number(row.conversions || 0),
+          Number(row.revenue || 0),
+          Number(row.sessions || 0),
+          Number(row.users || 0),
+          Number(row.pageviews || 0),
+          Number(row.leads || 0),
+          row.raw ? JSON.stringify(row.raw) : null
+        );
+      });
+
+      await this.db.query(
+        `INSERT INTO metrics_daily (
+          connection_id, source, account_id, account_name, date,
+          campaign_id, campaign, adgroup_id, adgroup_name, ad_id, ad_name,
+          channel, currency, impressions, clicks, spend, conversions, revenue,
+          sessions, users, pageviews, leads, raw_json
+        ) VALUES ${placeholders.join(',')}
+        ON CONFLICT (connection_id, source, account_id, date, campaign_id, adgroup_id, ad_id)
+        DO UPDATE SET
+          account_name = EXCLUDED.account_name,
+          campaign = EXCLUDED.campaign,
+          adgroup_name = EXCLUDED.adgroup_name,
+          ad_name = EXCLUDED.ad_name,
+          channel = EXCLUDED.channel,
+          currency = EXCLUDED.currency,
+          impressions = EXCLUDED.impressions,
+          clicks = EXCLUDED.clicks,
+          spend = EXCLUDED.spend,
+          conversions = EXCLUDED.conversions,
+          revenue = EXCLUDED.revenue,
+          sessions = EXCLUDED.sessions,
+          users = EXCLUDED.users,
+          pageviews = EXCLUDED.pageviews,
+          leads = EXCLUDED.leads,
+          raw_json = EXCLUDED.raw_json,
+          synced_at = NOW()`,
+        values
+      );
+      total += chunk.length;
+    }
+
+    return total;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Destinations
+  // ---------------------------------------------------------------------------
+
+  async listDestinations(): Promise<DestinationSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM destinations ORDER BY created_at DESC'
+    );
+    return res.rows.map((r) => this.mapDestinationSummary(r));
+  }
+
+  async getDestinationWithSecrets(id: string): Promise<StoredDestination | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM destinations WHERE id = $1',
+      [id]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    const summary = this.mapDestinationSummary(row);
+    const secretConfig = decryptJson<Record<string, unknown>>(
+      String(row.encrypted_config),
+      this.encryptionKey
+    );
+    return { ...summary, secretConfig };
+  }
+
+  async createDestination(input: {
+    type: DestinationType;
+    name: string;
+    publicConfig: Record<string, unknown>;
+    secretConfig: Record<string, unknown>;
+    sourceFilter: ConnectorId[];
+    datePreset: DatePreset;
+    syncMode: SyncMode;
+  }): Promise<DestinationSummary> {
+    const id = createId('dest');
+    const encrypted = encryptJson(input.secretConfig, this.encryptionKey);
+    await this.db.query(
+      `INSERT INTO destinations (
+        id, type, name, status, encrypted_config, public_config,
+        source_filter, date_preset, sync_mode
+      ) VALUES ($1,$2,$3,'active',$4,$5::jsonb,$6::jsonb,$7,$8)`,
+      [
+        id,
+        input.type,
+        input.name,
+        encrypted,
+        JSON.stringify(input.publicConfig),
+        JSON.stringify(input.sourceFilter),
+        input.datePreset,
+        input.syncMode,
+      ]
+    );
+    const created = await this.getDestinationWithSecrets(id);
+    if (!created) throw new Error('Failed to load created destination');
+    const { secretConfig: _secret, ...summary } = created;
+    return summary;
+  }
+
+  async updateDestinationSyncState(
+    id: string,
+    status: 'active' | 'error' | 'paused',
+    options?: { lastSyncedAt?: Date; lastError?: string | null; lastRowCount?: number }
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE destinations
+       SET status = $2,
+           last_synced_at = COALESCE($3, last_synced_at),
+           last_error = $4,
+           last_row_count = COALESCE($5, last_row_count),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, status, options?.lastSyncedAt ?? null, options?.lastError ?? null, options?.lastRowCount ?? null]
+    );
+  }
+
+  async deleteDestination(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM destinations WHERE id = $1', [id]);
+    return res.rowCount > 0;
+  }
+
+  private mapDestinationSummary(r: Record<string, unknown>): DestinationSummary {
+    return {
+      id: String(r.id),
+      type: String(r.type) as DestinationType,
+      name: String(r.name),
+      status: String(r.status) as 'active' | 'error' | 'paused',
+      config: (typeof r.public_config === 'object' && r.public_config !== null
+        ? r.public_config
+        : {}) as Record<string, unknown>,
+      sourceFilter: Array.isArray(r.source_filter) ? (r.source_filter as ConnectorId[]) : [],
+      datePreset: (r.date_preset ? String(r.date_preset) : 'last_30d') as DatePreset,
+      syncMode: (r.sync_mode ? String(r.sync_mode) : 'replace') as SyncMode,
+      lastSyncedAt: toIso(r.last_synced_at),
+      lastError: r.last_error ? String(r.last_error) : null,
+      lastRowCount: Number(r.last_row_count || 0),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Schedules
+  // ---------------------------------------------------------------------------
+
+  async listSchedules(): Promise<ScheduleRecord[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM schedules ORDER BY created_at DESC'
+    );
+    return res.rows.map((r) => this.mapSchedule(r));
+  }
+
+  async createSchedule(input: {
+    name: string;
+    targetType: 'connection' | 'destination' | 'all_sources';
+    targetId?: string | null;
+    cronExpression: string;
+    lookbackDays?: number;
+    enabled?: boolean;
+  }): Promise<ScheduleRecord> {
+    const id = createId('sched');
+    await this.db.query(
+      `INSERT INTO schedules (id, name, target_type, target_id, cron_expression, lookback_days, enabled)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        id,
+        input.name,
+        input.targetType,
+        input.targetId ?? null,
+        input.cronExpression,
+        input.lookbackDays ?? 7,
+        input.enabled ?? true,
+      ]
+    );
+    const res = await this.db.query<Record<string, unknown>>('SELECT * FROM schedules WHERE id = $1', [id]);
+    return this.mapSchedule(res.rows[0]);
+  }
+
+  async updateSchedule(
+    id: string,
+    patch: { enabled?: boolean; cronExpression?: string; lookbackDays?: number; name?: string }
+  ): Promise<ScheduleRecord | null> {
+    await this.db.query(
+      `UPDATE schedules
+       SET enabled = COALESCE($2, enabled),
+           cron_expression = COALESCE($3, cron_expression),
+           lookback_days = COALESCE($4, lookback_days),
+           name = COALESCE($5, name),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, patch.enabled ?? null, patch.cronExpression ?? null, patch.lookbackDays ?? null, patch.name ?? null]
+    );
+    const res = await this.db.query<Record<string, unknown>>('SELECT * FROM schedules WHERE id = $1', [id]);
+    return res.rows[0] ? this.mapSchedule(res.rows[0]) : null;
+  }
+
+  async markScheduleRun(id: string, status: 'success' | 'error' | 'running'): Promise<void> {
+    await this.db.query(
+      `UPDATE schedules SET last_run_at = NOW(), last_status = $2, updated_at = NOW() WHERE id = $1`,
+      [id, status]
+    );
+  }
+
+  async deleteSchedule(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM schedules WHERE id = $1', [id]);
+    return res.rowCount > 0;
+  }
+
+  private mapSchedule(r: Record<string, unknown>): ScheduleRecord {
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      targetType: String(r.target_type) as 'connection' | 'destination' | 'all_sources',
+      targetId: r.target_id ? String(r.target_id) : null,
+      cronExpression: String(r.cron_expression),
+      lookbackDays: Number(r.lookback_days || 7),
+      enabled: Boolean(r.enabled),
+      lastRunAt: toIso(r.last_run_at),
+      lastStatus: r.last_status ? (String(r.last_status) as 'success' | 'error' | 'running') : null,
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sync Runs
+  // ---------------------------------------------------------------------------
+
+  async startSyncRun(input: {
+    runType: 'source' | 'destination';
+    targetId: string;
+    targetName: string;
+    connectorOrDest: string;
+    trigger: 'manual' | 'schedule' | 'oauth_initial';
+    dateFrom?: string | null;
+    dateTo?: string | null;
+  }): Promise<string> {
+    const id = createId('run');
+    await this.db.query(
+      `INSERT INTO sync_runs (
+        id, run_type, target_id, target_name, connector_or_dest, trigger, status, date_from, date_to
+      ) VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8)`,
+      [
+        id,
+        input.runType,
+        input.targetId,
+        input.targetName,
+        input.connectorOrDest,
+        input.trigger,
+        input.dateFrom ?? null,
+        input.dateTo ?? null,
+      ]
+    );
+    return id;
+  }
+
+  async finishSyncRun(
+    id: string,
+    result: { status: 'success' | 'error'; rowsProcessed: number; durationMs: number; errorMessage?: string | null }
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE sync_runs
+       SET status = $2,
+           rows_processed = $3,
+           duration_ms = $4,
+           error_message = $5,
+           finished_at = NOW()
+       WHERE id = $1`,
+      [id, result.status, result.rowsProcessed, result.durationMs, result.errorMessage ?? null]
+    );
+  }
+
+  async listSyncRuns(limit = 50): Promise<SyncRunRecord[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT $1',
+      [Math.min(Math.max(limit, 1), 200)]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      runType: String(r.run_type) as 'source' | 'destination',
+      targetId: String(r.target_id),
+      targetName: String(r.target_name),
+      connectorOrDest: String(r.connector_or_dest),
+      trigger: String(r.trigger) as 'manual' | 'schedule' | 'oauth_initial',
+      status: String(r.status) as 'running' | 'success' | 'error',
+      rowsProcessed: Number(r.rows_processed || 0),
+      dateFrom: r.date_from ? String(r.date_from) : null,
+      dateTo: r.date_to ? String(r.date_to) : null,
+      durationMs: r.duration_ms !== null && r.duration_ms !== undefined ? Number(r.duration_ms) : null,
+      errorMessage: r.error_message ? String(r.error_message) : null,
+      startedAt: toIso(r.started_at) || new Date().toISOString(),
+      finishedAt: toIso(r.finished_at),
+    }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // API Keys
+  // ---------------------------------------------------------------------------
+
+  async listApiKeys(): Promise<ApiKeySummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT id, name, key_prefix, scopes, last_used_at, created_at, revoked_at FROM api_keys ORDER BY created_at DESC'
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      keyPrefix: String(r.key_prefix),
+      scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
+      lastUsedAt: toIso(r.last_used_at),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      revokedAt: toIso(r.revoked_at),
+    }));
+  }
+
+  async createApiKey(name: string, scopes: string[] = ['read']): Promise<{ summary: ApiKeySummary; rawKey: string }> {
+    const id = createId('key');
+    const { rawKey, prefix, hash } = generateApiKey();
+    await this.db.query(
+      `INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes)
+       VALUES ($1,$2,$3,$4,$5::jsonb)`,
+      [id, name, prefix, hash, JSON.stringify(scopes)]
+    );
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT id, name, key_prefix, scopes, last_used_at, created_at, revoked_at FROM api_keys WHERE id = $1',
+      [id]
+    );
+    const r = res.rows[0];
+    return {
+      rawKey,
+      summary: {
+        id: String(r.id),
+        name: String(r.name),
+        keyPrefix: String(r.key_prefix),
+        scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : scopes,
+        lastUsedAt: toIso(r.last_used_at),
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+        revokedAt: toIso(r.revoked_at),
+      },
+    };
+  }
+
+  async verifyApiKey(rawKey: string): Promise<{ id: string; scopes: string[] } | null> {
+    const hash = hashApiKey(rawKey);
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT id, scopes FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL',
+      [hash]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    await this.db.query('UPDATE api_keys SET last_used_at = NOW() WHERE id = $1', [row.id]);
+    return {
+      id: String(row.id),
+      scopes: Array.isArray(row.scopes) ? (row.scopes as string[]) : ['read'],
+    };
+  }
+
+  async revokeApiKey(id: string): Promise<boolean> {
+    const res = await this.db.query(
+      'UPDATE api_keys SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL',
+      [id]
+    );
+    return res.rowCount > 0;
+  }
+
+  async ensureDefaultApiKey(): Promise<{ created: boolean; rawKey?: string }> {
+    const existing = await this.db.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM api_keys WHERE revoked_at IS NULL'
+    );
+    if (Number(existing.rows[0]?.count || 0) > 0) {
+      return { created: false };
+    }
+    const { rawKey } = await this.createApiKey('Default Windsor API Key', ['read']);
+    return { created: true, rawKey };
+  }
+
+  // ---------------------------------------------------------------------------
+  // OAuth State
+  // ---------------------------------------------------------------------------
+
+  async createOAuthState(connectorId: ConnectorId, metadata: Record<string, unknown> = {}): Promise<string> {
+    const state = createId('oauth');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await this.db.query(
+      'INSERT INTO oauth_states (state, connector_id, metadata, expires_at) VALUES ($1,$2,$3::jsonb,$4)',
+      [state, connectorId, JSON.stringify(metadata), expiresAt]
+    );
+    return state;
+  }
+
+  async consumeOAuthState(state: string): Promise<{ connectorId: ConnectorId; metadata: Record<string, unknown> } | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'DELETE FROM oauth_states WHERE state = $1 AND expires_at > NOW() RETURNING connector_id, metadata',
+      [state]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      connectorId: String(row.connector_id) as ConnectorId,
+      metadata: (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>,
+    };
+  }
+}

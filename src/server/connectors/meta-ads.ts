@@ -1,0 +1,163 @@
+import type { NormalizedMetricRow } from '../../shared/types.js';
+import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+
+const GRAPH_VERSION = 'v21.0';
+const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+
+export const metaAdsConnector: ConnectorAdapter = {
+  id: 'meta_ads',
+
+  getOAuthUrl({ config, state, redirectUri }) {
+    const clientId = config.oauth.meta.clientId;
+    if (!clientId) throw new Error('META_CLIENT_ID is not configured in environment variables.');
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      state,
+      scope: 'ads_read,read_insights',
+      response_type: 'code',
+    });
+    return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${params.toString()}`;
+  },
+
+  async exchangeOAuthCode({ config, code, redirectUri }) {
+    const { clientId, clientSecret } = config.oauth.meta;
+    if (!clientId || !clientSecret) {
+      throw new Error('META_CLIENT_ID and META_CLIENT_SECRET must be set.');
+    }
+
+    const tokenParams = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: redirectUri,
+      code,
+    });
+    const shortRes = await fetchJsonWithRetry<{ access_token: string }>(
+      `${GRAPH_BASE}/oauth/access_token?${tokenParams.toString()}`
+    );
+
+    // Exchange for long-lived 60-day token
+    const longParams = new URLSearchParams({
+      grant_type: 'fb_exchange_token',
+      client_id: clientId,
+      client_secret: clientSecret,
+      fb_exchange_token: shortRes.access_token,
+    });
+    const longRes = await fetchJsonWithRetry<{ access_token: string; expires_in?: number }>(
+      `${GRAPH_BASE}/oauth/access_token?${longParams.toString()}`
+    );
+
+    const accessToken = longRes.access_token || shortRes.access_token;
+    const accountsRes = await fetchJsonWithRetry<{
+      data?: Array<{ id: string; name?: string; currency?: string }>;
+    }>(`${GRAPH_BASE}/me/adaccounts?fields=id,name,currency&access_token=${encodeURIComponent(accessToken)}`);
+
+    const primary = accountsRes.data?.[0];
+    return {
+      name: primary?.name ? `Meta Ads — ${primary.name}` : 'Meta Ads Account',
+      accountId: primary?.id || null,
+      accountName: primary?.name || null,
+      currency: primary?.currency || 'USD',
+      credentials: {
+        accessToken,
+        accountId: primary?.id || '',
+        expiresAt: longRes.expires_in ? Date.now() + longRes.expires_in * 1000 : null,
+      },
+    };
+  },
+
+  async fetchMetrics({ connection, dateFrom, dateTo }) {
+    if (connection.authMode === 'demo') {
+      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+    }
+
+    const accessToken = String(connection.credentials.accessToken || '');
+    const rawAccountId = String(connection.credentials.accountId || connection.accountId || '');
+    if (!accessToken || !rawAccountId) {
+      throw new Error('Meta Ads connection requires accessToken and accountId.');
+    }
+
+    const actId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
+    const fields = [
+      'date_start',
+      'account_id',
+      'account_name',
+      'account_currency',
+      'campaign_id',
+      'campaign_name',
+      'adset_id',
+      'adset_name',
+      'ad_id',
+      'ad_name',
+      'impressions',
+      'clicks',
+      'spend',
+      'actions',
+      'action_values',
+    ].join(',');
+
+    const params = new URLSearchParams({
+      level: 'ad',
+      time_increment: '1',
+      time_range: JSON.stringify({ since: dateFrom, until: dateTo }),
+      fields,
+      limit: '500',
+      access_token: accessToken,
+    });
+
+    const rows: NormalizedMetricRow[] = [];
+    let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
+
+    while (nextUrl) {
+      const page: {
+        data?: Array<Record<string, unknown>>;
+        paging?: { next?: string };
+      } = await fetchJsonWithRetry(nextUrl);
+
+      for (const item of page.data || []) {
+        const actions = Array.isArray(item.actions) ? (item.actions as Array<{ action_type: string; value: string }>) : [];
+        const actionValues = Array.isArray(item.action_values)
+          ? (item.action_values as Array<{ action_type: string; value: string }>)
+          : [];
+
+        const purchaseAction = actions.find((a) =>
+          ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
+        );
+        const leadAction = actions.find((a) => ['lead', 'onsite_conversion.lead_grouped'].includes(a.action_type));
+        const purchaseValue = actionValues.find((a) =>
+          ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
+        );
+
+        rows.push({
+          source: 'meta_ads',
+          connectionId: connection.id,
+          accountId: String(item.account_id || actId),
+          accountName: String(item.account_name || connection.accountName || actId),
+          date: String(item.date_start),
+          campaignId: String(item.campaign_id || ''),
+          campaign: String(item.campaign_name || ''),
+          adgroupId: String(item.adset_id || ''),
+          adgroupName: String(item.adset_name || ''),
+          adId: String(item.ad_id || ''),
+          adName: String(item.ad_name || ''),
+          channel: 'Paid Social',
+          currency: String(item.account_currency || connection.currency || 'USD'),
+          impressions: Number(item.impressions || 0),
+          clicks: Number(item.clicks || 0),
+          spend: Number(item.spend || 0),
+          conversions: Number(purchaseAction?.value || 0),
+          revenue: Number(purchaseValue?.value || 0),
+          sessions: 0,
+          users: 0,
+          pageviews: 0,
+          leads: Number(leadAction?.value || 0),
+          raw: item,
+        });
+      }
+
+      nextUrl = page.paging?.next || null;
+    }
+
+    return { rows };
+  },
+};

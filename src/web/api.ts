@@ -1,0 +1,168 @@
+import type {
+  ApiKeySummary,
+  ConnectionSummary,
+  DestinationSummary,
+  OverviewData,
+  ScheduleRecord,
+  SyncRunRecord,
+} from '../shared/types';
+
+export interface SystemStatus {
+  appUrl: string;
+  databaseDriver: 'postgres' | 'pglite';
+  encryptionKeyConfigured: boolean;
+  adminPasswordConfigured: boolean;
+  embeddedWorkerEnabled: boolean;
+  activeCronJobs: number;
+  oauthProviders: Array<{
+    connectorId: string;
+    name: string;
+    supportsOAuth: boolean;
+    configured: boolean;
+    requiredEnvVars: string[];
+    callbackUrl: string | null;
+  }>;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+
+  const text = await res.text();
+  let data: unknown = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      typeof data === 'object' && data !== null && 'error' in data
+        ? String((data as { error: unknown }).error)
+        : `Request failed (HTTP ${res.status})`;
+    throw new Error(errMsg);
+  }
+  return data as T;
+}
+
+export const api = {
+  authStatus: () => request<{ passwordProtected: boolean; authenticated: boolean }>('/api/auth/status'),
+  login: (password: string) =>
+    request<{ ok: boolean; authenticated: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  getOverview: (datePreset: string) =>
+    request<OverviewData>(`/api/overview?date_preset=${encodeURIComponent(datePreset)}`),
+  getSystemStatus: () => request<SystemStatus>('/api/system/status'),
+
+  listConnections: () => request<{ connections: ConnectionSummary[] }>('/api/connections'),
+  createConnection: (body: Record<string, unknown>) =>
+    request<{ connection: ConnectionSummary; syncResult?: { rowsProcessed: number } | null; syncWarning?: string | null }>(
+      '/api/connections',
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
+  loadDemoSuite: () =>
+    request<{ createdCount: number; totalRows: number; connections: ConnectionSummary[] }>(
+      '/api/connections/demo-suite',
+      { method: 'POST' }
+    ),
+  syncConnection: (id: string, lookbackDays?: number) =>
+    request<{ runId: string; rowsProcessed: number }>(`/api/connections/${id}/sync`, {
+      method: 'POST',
+      body: JSON.stringify({ lookbackDays }),
+    }),
+  syncAllConnections: () =>
+    request<{ synced: number; failed: number; totalRows: number }>('/api/connections/sync-all', {
+      method: 'POST',
+    }),
+  deleteConnection: (id: string) => request<{ ok: boolean }>(`/api/connections/${id}`, { method: 'DELETE' }),
+  getOAuthStartUrl: (connectorId: string, shopDomain?: string) => {
+    const qs = new URLSearchParams({ mode: 'json' });
+    if (shopDomain) qs.set('shopDomain', shopDomain);
+    return request<{ url: string; redirectUri: string }>(
+      `/api/connections/oauth/${connectorId}/start?${qs.toString()}`
+    );
+  },
+
+  listDestinations: () => request<{ destinations: DestinationSummary[] }>('/api/destinations'),
+  createDestination: (body: Record<string, unknown>) =>
+    request<{ destination: DestinationSummary }>('/api/destinations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  testDestination: (id: string) =>
+    request<{ ok: boolean; message: string }>(`/api/destinations/${id}/test`, { method: 'POST' }),
+  syncDestination: (id: string) =>
+    request<{ runId: string; rowsProcessed: number }>(`/api/destinations/${id}/sync`, { method: 'POST' }),
+  deleteDestination: (id: string) => request<{ ok: boolean }>(`/api/destinations/${id}`, { method: 'DELETE' }),
+  getLookerBundle: () => request<{ codeGs: string; manifestJson: string }>('/api/destinations/looker-studio/bundle'),
+
+  listSchedules: () => request<{ schedules: ScheduleRecord[]; activeCronCount: number }>('/api/schedules'),
+  listSyncRuns: (limit = 50) => request<{ runs: SyncRunRecord[] }>(`/api/schedules/runs?limit=${limit}`),
+  createSchedule: (body: Record<string, unknown>) =>
+    request<{ schedule: ScheduleRecord }>('/api/schedules', { method: 'POST', body: JSON.stringify(body) }),
+  updateSchedule: (id: string, body: Record<string, unknown>) =>
+    request<{ schedule: ScheduleRecord }>(`/api/schedules/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  runScheduleNow: (id: string) => request<{ ok: boolean }>(`/api/schedules/${id}/run`, { method: 'POST' }),
+  deleteSchedule: (id: string) => request<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' }),
+
+  listApiKeys: () => request<{ keys: ApiKeySummary[] }>('/api/api-keys'),
+  createApiKey: (name: string) =>
+    request<{ key: ApiKeySummary; rawKey: string }>('/api/api-keys', {
+      method: 'POST',
+      body: JSON.stringify({ name, scopes: ['read'] }),
+    }),
+  revokeApiKey: (id: string) => request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
+
+  previewWindsorQuery: async (queryPath: string) => {
+    const res = await fetch(queryPath);
+    const contentType = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(text.slice(0, 200));
+    }
+    return { text, contentType };
+  },
+};
+
+export function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: value >= 1000 ? 0 : 2,
+  }).format(value || 0);
+}
+
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value || 0);
+}
+
+export function formatDecimal(value: number, digits = 2): string {
+  return new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value || 0);
+}
+
+export function formatRelativeTime(iso: string | null): string {
+  if (!iso) return 'Never';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}

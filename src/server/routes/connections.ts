@@ -1,0 +1,235 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { CONNECTOR_DEFINITIONS, isConnectorId } from '../../shared/connectors.js';
+import type { ConnectorId } from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
+import type { Repository } from '../db/repository.js';
+import { getConnectorAdapter } from '../connectors/registry.js';
+import type { SyncEngine } from '../services/sync-engine.js';
+
+const createManualSchema = z.object({
+  connectorId: z.string(),
+  name: z.string().min(1).max(120).optional(),
+  authMode: z.enum(['token', 'demo']),
+  accountId: z.string().optional(),
+  accountName: z.string().optional(),
+  currency: z.string().max(8).optional(),
+  lookbackDays: z.number().int().min(1).max(365).optional(),
+  credentials: z.record(z.unknown()).optional(),
+  syncNow: z.boolean().optional(),
+});
+
+export function createConnectionsRouter(
+  repo: Repository,
+  syncEngine: SyncEngine,
+  config: AppConfig
+): Router {
+  const router = Router();
+
+  router.get('/', async (_req, res) => {
+    const connections = await repo.listConnections();
+    res.json({ connections });
+  });
+
+  router.post('/', async (req, res) => {
+    try {
+      const parsed = createManualSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid connection payload' });
+      }
+      const data = parsed.data;
+      if (!isConnectorId(data.connectorId)) {
+        return res.status(400).json({ error: `Unsupported connector: ${data.connectorId}` });
+      }
+
+      const def = CONNECTOR_DEFINITIONS[data.connectorId];
+      const creds = data.credentials || {};
+      const derivedAccountId =
+        data.accountId ||
+        String(creds.accountId || creds.customerId || creds.propertyId || creds.advertiserId || creds.shopDomain || '') ||
+        null;
+
+      const conn = await repo.createConnection({
+        connectorId: data.connectorId,
+        name:
+          data.name?.trim() ||
+          (data.authMode === 'demo' ? `${def.name} (Sandbox Demo)` : `${def.name}${derivedAccountId ? ` — ${derivedAccountId}` : ''}`),
+        authMode: data.authMode,
+        accountId: derivedAccountId,
+        accountName: data.accountName || derivedAccountId,
+        currency: data.currency || 'USD',
+        lookbackDays: data.lookbackDays ?? def.defaultLookbackDays,
+        credentials: creds,
+      });
+
+      let syncResult: { runId: string; rowsProcessed: number } | null = null;
+      let syncWarning: string | null = null;
+
+      if (data.syncNow !== false) {
+        try {
+          syncResult = await syncEngine.syncConnection(conn.id, {
+            trigger: 'manual',
+            lookbackDays: data.authMode === 'demo' ? 90 : conn.lookbackDays,
+          });
+        } catch (err) {
+          syncWarning = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      const { credentials: _hidden, ...summary } = conn;
+      return res.status(201).json({
+        connection: summary,
+        syncResult,
+        syncWarning,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // One-click sandbox stack (Meta Ads, Google Ads, GA4, TikTok Ads, Shopify, HubSpot)
+  router.post('/demo-suite', async (_req, res) => {
+    try {
+      const existing = await repo.listConnections();
+      const existingByConnector = new Set(existing.map((c) => c.connectorId));
+      const targets: ConnectorId[] = ['meta_ads', 'google_ads', 'ga4', 'tiktok_ads', 'shopify', 'hubspot'];
+      let createdCount = 0;
+      let totalRows = 0;
+
+      for (const connectorId of targets) {
+        if (existingByConnector.has(connectorId)) continue;
+        const def = CONNECTOR_DEFINITIONS[connectorId];
+        const conn = await repo.createConnection({
+          connectorId,
+          name: `${def.name} (Sandbox Demo)`,
+          authMode: 'demo',
+          lookbackDays: 90,
+          credentials: { demo: true },
+        });
+        const sync = await syncEngine.syncConnection(conn.id, { trigger: 'manual', lookbackDays: 90 });
+        createdCount += 1;
+        totalRows += sync.rowsProcessed;
+      }
+
+      const connections = await repo.listConnections();
+      res.json({ createdCount, totalRows, connections });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/sync-all', async (req, res) => {
+    try {
+      const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
+      const result = await syncEngine.syncAllConnections('manual', lookbackDays);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/:id/sync', async (req, res) => {
+    try {
+      const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
+      const dateFrom = typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined;
+      const dateTo = typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined;
+      const result = await syncEngine.syncConnection(req.params.id, {
+        trigger: 'manual',
+        lookbackDays,
+        dateFrom,
+        dateTo,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete('/:id', async (req, res) => {
+    const deleted = await repo.deleteConnection(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Connection not found' });
+    return res.json({ ok: true });
+  });
+
+  // OAuth Start
+  router.get('/oauth/:connector/start', async (req, res) => {
+    try {
+      const connectorId = req.params.connector;
+      if (!isConnectorId(connectorId)) {
+        return res.status(400).json({ error: `Unsupported connector: ${connectorId}` });
+      }
+      const adapter = getConnectorAdapter(connectorId);
+      if (!adapter.getOAuthUrl) {
+        return res.status(400).json({ error: `${connectorId} does not support OAuth; use API token authentication.` });
+      }
+
+      const metadata: Record<string, unknown> = {};
+      if (typeof req.query.shopDomain === 'string') {
+        metadata.shopDomain = req.query.shopDomain;
+      }
+
+      const state = await repo.createOAuthState(connectorId, metadata);
+      const redirectUri = `${config.appUrl}/api/connections/oauth/${connectorId}/callback`;
+      const url = adapter.getOAuthUrl({ config, state, redirectUri, metadata });
+
+      if (req.query.mode === 'json') {
+        return res.json({ url, redirectUri });
+      }
+      return res.redirect(url);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // OAuth Callback
+  router.get('/oauth/:connector/callback', async (req, res) => {
+    const connectorId = req.params.connector;
+    try {
+      const code = String(req.query.code || req.query.auth_code || '');
+      const state = String(req.query.state || '');
+      if (!code || !state) {
+        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('Missing OAuth code or state')}`);
+      }
+
+      const stateRecord = await repo.consumeOAuthState(state);
+      if (!stateRecord || stateRecord.connectorId !== connectorId) {
+        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('OAuth state expired or invalid')}`);
+      }
+
+      const adapter = getConnectorAdapter(stateRecord.connectorId);
+      if (!adapter.exchangeOAuthCode) {
+        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('Connector does not support OAuth callback')}`);
+      }
+
+      const redirectUri = `${config.appUrl}/api/connections/oauth/${connectorId}/callback`;
+      const exchanged = await adapter.exchangeOAuthCode({
+        config,
+        code,
+        redirectUri,
+        metadata: stateRecord.metadata,
+      });
+
+      const def = CONNECTOR_DEFINITIONS[stateRecord.connectorId];
+      const conn = await repo.createConnection({
+        connectorId: stateRecord.connectorId,
+        name: exchanged.name,
+        authMode: 'oauth',
+        accountId: exchanged.accountId,
+        accountName: exchanged.accountName,
+        currency: exchanged.currency || 'USD',
+        lookbackDays: def.defaultLookbackDays,
+        credentials: exchanged.credentials,
+      });
+
+      // Kick off initial sync asynchronously so redirect is instant
+      void syncEngine.syncConnection(conn.id, { trigger: 'oauth_initial' }).catch(() => {});
+
+      return res.redirect(`/?tab=sources&oauth_connected=${encodeURIComponent(conn.name)}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent(msg)}`);
+    }
+  });
+
+  return router;
+}

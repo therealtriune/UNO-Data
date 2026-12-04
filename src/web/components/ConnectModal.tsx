@@ -1,0 +1,289 @@
+import React, { useState } from 'react';
+import { ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
+import type { ConnectorDefinition } from '../../shared/connectors';
+import { api, type SystemStatus } from '../api';
+
+interface Props {
+  connector: ConnectorDefinition;
+  systemStatus: SystemStatus | null;
+  onClose: () => void;
+  onConnected: (message: string) => void;
+}
+
+export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose, onConnected }) => {
+  const oauthInfo = systemStatus?.oauthProviders.find((p) => p.connectorId === connector.id);
+  const defaultTab = oauthInfo?.configured ? 'oauth' : connector.supportsToken ? 'token' : 'demo';
+
+  const [tab, setTab] = useState<'oauth' | 'token' | 'demo'>(defaultTab);
+  const [name, setName] = useState(`${connector.name} Production`);
+  const [lookbackDays, setLookbackDays] = useState(connector.defaultLookbackDays);
+  const [shopDomain, setShopDomain] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleOAuthLaunch = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await api.getOAuthStartUrl(connector.id, connector.id === 'shopify' ? shopDomain : undefined);
+      window.location.href = res.url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setSubmitting(false);
+    }
+  };
+
+  const handleManualConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await api.createConnection({
+        connectorId: connector.id,
+        name: name.trim() || connector.name,
+        authMode: 'token',
+        lookbackDays: Number(lookbackDays) || connector.defaultLookbackDays,
+        credentials: fields,
+        syncNow: true,
+      });
+      if (res.syncWarning) {
+        onConnected(`Connected ${connector.name} (initial sync warning: ${res.syncWarning})`);
+      } else {
+        onConnected(
+          `Connected ${connector.name} and synced ${res.syncResult?.rowsProcessed ?? 0} rows.`
+        );
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoConnect = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await api.createConnection({
+        connectorId: connector.id,
+        name: `${connector.name} (Sandbox Demo)`,
+        authMode: 'demo',
+        lookbackDays: 90,
+        credentials: { demo: true },
+        syncNow: true,
+      });
+      onConnected(`Connected ${connector.name} Sandbox and loaded ${res.syncResult?.rowsProcessed ?? 0} rows.`);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-header">
+          <div className="flex-row">
+            <div className="connector-icon" style={{ background: connector.color, width: 30, height: 30, fontSize: 11 }}>
+              {connector.shortName.slice(0, 2).toUpperCase()}
+            </div>
+            <div>
+              <h2>Connect {connector.name}</h2>
+            </div>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close modal">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <div className="snippet-tabs" style={{ marginBottom: 4 }}>
+            {connector.supportsOAuth && (
+              <button
+                type="button"
+                id="connect-tab-oauth"
+                className={`tab-btn ${tab === 'oauth' ? 'active' : ''}`}
+                onClick={() => setTab('oauth')}
+              >
+                <ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+                OAuth 2.0
+              </button>
+            )}
+            <button
+              type="button"
+              id="connect-tab-token"
+              className={`tab-btn ${tab === 'token' ? 'active' : ''}`}
+              onClick={() => setTab('token')}
+            >
+              <KeyRound size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+              API Token / Credentials
+            </button>
+            <button
+              type="button"
+              id="connect-tab-demo"
+              className={`tab-btn ${tab === 'demo' ? 'active' : ''}`}
+              onClick={() => setTab('demo')}
+            >
+              <PlayCircle size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+              Sandbox Demo
+            </button>
+          </div>
+
+          {error && (
+            <div className="badge badge-err" style={{ borderRadius: 8, padding: '10px 12px', whiteSpace: 'normal' }}>
+              {error}
+            </div>
+          )}
+
+          {tab === 'oauth' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
+                Authorize UNO Data directly with {connector.name} using OAuth 2.0. Tokens are encrypted with AES-256-GCM at rest.
+              </p>
+
+              {connector.id === 'shopify' && (
+                <div className="field-group">
+                  <label className="field-label">Shopify Store Domain</label>
+                  <input
+                    className="input"
+                    placeholder="your-store.myshopify.com"
+                    value={shopDomain}
+                    onChange={(e) => setShopDomain(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle)',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div className="flex-between">
+                  <strong>OAuth App Status</strong>
+                  <span className={`badge ${oauthInfo?.configured ? 'badge-ok' : 'badge-warn'}`}>
+                    {oauthInfo?.configured ? 'Ready' : 'Env Vars Needed'}
+                  </span>
+                </div>
+                <div style={{ color: 'var(--ink-secondary)' }}>
+                  Required Railway env vars:{' '}
+                  <span className="mono">{connector.oauthEnvVars.join(', ')}</span>
+                </div>
+                {oauthInfo?.callbackUrl && (
+                  <div style={{ color: 'var(--ink-secondary)', wordBreak: 'break-all' }}>
+                    Redirect URI: <span className="mono">{oauthInfo.callbackUrl}</span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                id="btn-launch-oauth"
+                className="btn btn-primary"
+                disabled={submitting || !oauthInfo?.configured}
+                onClick={handleOAuthLaunch}
+              >
+                <ExternalLink size={15} />
+                Authorize with {connector.name}
+              </button>
+            </div>
+          )}
+
+          {tab === 'token' && (
+            <form id="manual-connect-form" onSubmit={handleManualConnect} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="grid-form-2">
+                <div className="field-group">
+                  <label className="field-label">Connection Label</label>
+                  <input
+                    className="input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Default Lookback (Days)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    className="input"
+                    value={lookbackDays}
+                    onChange={(e) => setLookbackDays(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              {connector.manualFields.map((f) => (
+                <div className="field-group" key={f.key}>
+                  <label className="field-label">
+                    {f.label} {f.required && '*'}
+                  </label>
+                  {f.key.toLowerCase().includes('json') ? (
+                    <textarea
+                      className="textarea"
+                      placeholder={f.placeholder}
+                      required={f.required}
+                      value={fields[f.key] || ''}
+                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    />
+                  ) : (
+                    <input
+                      type={f.secret ? 'password' : 'text'}
+                      className="input mono"
+                      placeholder={f.placeholder}
+                      required={f.required}
+                      value={fields[f.key] || ''}
+                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    />
+                  )}
+                  {f.helpText && <span className="field-help">{f.helpText}</span>}
+                </div>
+              ))}
+            </form>
+          )}
+
+          {tab === 'demo' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
+                Connect <strong>{connector.name}</strong> in Sandbox Demo Mode to populate 90 days of realistic multi-campaign
+                daily data. Use this to test your Windsor REST API endpoints, Google Sheets formulas, Looker Studio connector,
+                and warehouse pushes before plugging in live production credentials.
+              </p>
+              <button
+                type="button"
+                id="btn-connect-demo"
+                className="btn btn-primary"
+                disabled={submitting}
+                onClick={handleDemoConnect}
+              >
+                <PlayCircle size={15} />
+                {submitting ? 'Syncing 90 days of sandbox data…' : `Connect ${connector.name} Sandbox`}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          {tab === 'token' && (
+            <button type="submit" form="manual-connect-form" id="btn-save-token-connection" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Connecting & Syncing…' : 'Save & Sync Now'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
