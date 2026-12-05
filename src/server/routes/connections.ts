@@ -17,6 +17,7 @@ const createManualSchema = z.object({
   lookbackDays: z.number().int().min(1).max(1095).optional(),
   credentials: z.record(z.unknown()).optional(),
   syncNow: z.boolean().optional(),
+  background: z.boolean().optional(),
 });
 
 export function createConnectionsRouter(
@@ -95,6 +96,17 @@ export function createConnectionsRouter(
       let syncWarning: string | null = null;
 
       if (data.syncNow !== false) {
+        if (data.background) {
+          await repo.updateConnectionStatus(conn.id, 'syncing', { lastError: null });
+          void syncEngine
+            .syncConnection(conn.id, {
+              trigger: 'manual',
+              lookbackDays: data.authMode === 'demo' ? 90 : conn.lookbackDays,
+            })
+            .catch(() => {});
+          const { credentials: _hidden, ...summary } = conn;
+          return res.status(201).json({ connection: summary, queued: true });
+        }
         try {
           syncResult = await syncEngine.syncConnection(conn.id, {
             trigger: 'manual',
@@ -162,6 +174,13 @@ export function createConnectionsRouter(
       const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
       const dateFrom = typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined;
       const dateTo = typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined;
+      if (req.body?.background) {
+        await repo.updateConnectionStatus(req.params.id, 'syncing', { lastError: null });
+        void syncEngine
+          .syncConnection(req.params.id, { trigger: 'manual', lookbackDays, dateFrom, dateTo })
+          .catch(() => {});
+        return res.status(202).json({ queued: true });
+      }
       const result = await syncEngine.syncConnection(req.params.id, {
         trigger: 'manual',
         lookbackDays,
@@ -229,6 +248,11 @@ export function createConnectionsRouter(
       let syncWarning: string | null = null;
 
       if (body.syncNow) {
+        if (body.background) {
+          await repo.updateConnectionStatus(conn.id, 'syncing', { lastError: null });
+          void syncEngine.syncConnection(conn.id, { trigger: 'manual' }).catch(() => {});
+          return res.json({ connection: updated, queued: true });
+        }
         try {
           syncResult = await syncEngine.syncConnection(conn.id, { trigger: 'manual' });
         } catch (err) {
@@ -274,6 +298,13 @@ export function createConnectionsRouter(
         credentials: nextCreds,
       });
 
+      const { credentials: _hidden, ...summary } = created;
+      if (body.background !== false) {
+        await repo.updateConnectionStatus(created.id, 'syncing', { lastError: null });
+        void syncEngine.syncConnection(created.id, { trigger: 'manual' }).catch(() => {});
+        return res.status(201).json({ connection: summary, queued: true });
+      }
+
       let syncResult: { runId: string; rowsProcessed: number } | null = null;
       let syncWarning: string | null = null;
       try {
@@ -282,8 +313,78 @@ export function createConnectionsRouter(
         syncWarning = err instanceof Error ? err.message : String(err);
       }
 
-      const { credentials: _hidden, ...summary } = created;
       return res.status(201).json({ connection: summary, syncResult, syncWarning });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/:id/clone-bulk', async (req, res) => {
+    try {
+      const sourceConn = await repo.getConnectionWithSecrets(req.params.id);
+      if (!sourceConn) return res.status(404).json({ error: 'Connection not found' });
+
+      const items = Array.isArray(req.body?.accounts)
+        ? (req.body.accounts as Array<{ accountId?: string; accountName?: string; name?: string }>)
+        : [];
+      if (items.length === 0) {
+        return res.status(400).json({ error: 'No accounts provided.' });
+      }
+
+      const existing = await repo.listConnections();
+      const existingAccountIds = new Set(
+        existing.filter((c) => c.connectorId === sourceConn.connectorId && c.accountId).map((c) => c.accountId)
+      );
+
+      const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
+      const createdIds: string[] = [];
+
+      for (const item of items) {
+        const rawAccountId = String(item.accountId || '').trim().replace(/^properties\//, '');
+        if (!rawAccountId || existingAccountIds.has(rawAccountId)) continue;
+        existingAccountIds.add(rawAccountId);
+
+        const accountName = String(item.accountName || rawAccountId).trim();
+        const name = String(item.name || `${def.shortName} — ${accountName}`).trim();
+        const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
+        if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
+        else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
+        else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
+        else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
+        else nextCreds.accountId = rawAccountId;
+
+        const created = await repo.createConnection({
+          connectorId: sourceConn.connectorId,
+          name,
+          authMode: sourceConn.authMode,
+          accountId: rawAccountId,
+          accountName,
+          currency: sourceConn.currency,
+          lookbackDays: sourceConn.lookbackDays,
+          credentials: nextCreds,
+        });
+        await repo.updateConnectionStatus(created.id, 'syncing', { lastError: null });
+        createdIds.push(created.id);
+      }
+
+      // Background worker queue with concurrency = 2 to respect platform rate limits
+      void (async () => {
+        const queue = [...createdIds];
+        const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
+          while (queue.length > 0) {
+            const nextId = queue.shift();
+            if (!nextId) break;
+            try {
+              await syncEngine.syncConnection(nextId, { trigger: 'manual' });
+            } catch {
+              // Error already recorded on connection & sync_runs
+            }
+          }
+        });
+        await Promise.all(workers);
+      })();
+
+      return res.status(201).json({ addedCount: createdIds.length, queued: true });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }

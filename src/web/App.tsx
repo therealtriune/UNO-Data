@@ -186,6 +186,16 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Auto-refresh every 3 seconds while any connection is actively syncing in the background
+  useEffect(() => {
+    const hasSyncing = connections.some((c) => c.status === 'syncing');
+    if (!hasSyncing) return;
+    const timer = setInterval(() => {
+      void loadAll();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [connections, loadAll]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);

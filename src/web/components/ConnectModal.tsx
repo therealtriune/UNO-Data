@@ -47,13 +47,12 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
         lookbackDays: Number(lookbackDays) || connector.defaultLookbackDays,
         credentials: fields,
         syncNow: true,
+        background: true,
       });
       if (res.syncWarning) {
         onConnected(`Connected ${connector.name} (initial sync warning: ${res.syncWarning})`);
       } else {
-        onConnected(
-          `Connected ${connector.name} and synced ${res.syncResult?.rowsProcessed ?? 0} rows.`
-        );
+        onConnected(`Connected ${connector.name} — syncing in the background!`);
       }
       onClose();
     } catch (err) {

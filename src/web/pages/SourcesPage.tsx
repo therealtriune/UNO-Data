@@ -35,7 +35,11 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
     setSyncingId(conn.id);
     try {
       const res = await api.syncConnection(conn.id);
-      onToast(`Synced ${res.rowsProcessed} rows from ${conn.name}`, 'success');
+      if (res.queued) {
+        onToast(`Sync started for ${conn.name} — updating live in background.`, 'success');
+      } else {
+        onToast(`Synced ${res.rowsProcessed ?? 0} rows from ${conn.name}`, 'success');
+      }
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Sync failed', 'error');

@@ -78,10 +78,10 @@ export const api = {
       '/api/connections/demo-suite',
       { method: 'POST' }
     ),
-  syncConnection: (id: string, lookbackDays?: number) =>
-    request<{ runId: string; rowsProcessed: number }>(`/api/connections/${id}/sync`, {
+  syncConnection: (id: string, lookbackDays?: number, background = true) =>
+    request<{ runId?: string; rowsProcessed?: number; queued?: boolean }>(`/api/connections/${id}/sync`, {
       method: 'POST',
-      body: JSON.stringify({ lookbackDays }),
+      body: JSON.stringify({ lookbackDays, background }),
     }),
   syncAllConnections: () =>
     request<{ synced: number; failed: number; totalRows: number }>('/api/connections/sync-all', {
@@ -97,15 +97,25 @@ export const api = {
   updateConnection: (id: string, body: Record<string, unknown>) =>
     request<{
       connection: ConnectionSummary;
+      queued?: boolean;
       syncResult?: { rowsProcessed: number } | null;
       syncWarning?: string | null;
     }>(`/api/connections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  cloneConnectionAccount: (id: string, body: { accountId: string; accountName?: string; name?: string }) =>
+  cloneConnectionAccount: (id: string, body: { accountId: string; accountName?: string; name?: string; background?: boolean }) =>
     request<{
       connection: ConnectionSummary;
+      queued?: boolean;
       syncResult?: { rowsProcessed: number } | null;
       syncWarning?: string | null;
     }>(`/api/connections/${id}/clone-account`, { method: 'POST', body: JSON.stringify(body) }),
+  cloneConnectionAccountsBulk: (
+    id: string,
+    accounts: Array<{ accountId: string; accountName?: string; name?: string }>
+  ) =>
+    request<{ addedCount: number; queued: boolean }>(`/api/connections/${id}/clone-bulk`, {
+      method: 'POST',
+      body: JSON.stringify({ accounts }),
+    }),
   getOAuthStartUrl: (connectorId: string, shopDomain?: string) => {
     const qs = new URLSearchParams({ mode: 'json' });
     if (shopDomain) qs.set('shopDomain', shopDomain);

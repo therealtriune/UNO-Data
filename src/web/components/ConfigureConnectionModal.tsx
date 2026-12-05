@@ -83,16 +83,13 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     setCloningId(acc.id);
     setError(null);
     try {
-      const res = await api.cloneConnectionAccount(connection.id, {
+      await api.cloneConnectionAccount(connection.id, {
         accountId: acc.id,
         accountName: acc.name,
         name: `${def.shortName} — ${acc.name}`,
+        background: true,
       });
-      if (res.syncWarning) {
-        onSaved(`Added ${acc.name} (sync warning: ${res.syncWarning})`, 'error');
-      } else {
-        onSaved(`Added ${acc.name} and synced ${res.syncResult?.rowsProcessed ?? 0} rows!`, 'success');
-      }
+      onSaved(`Added "${acc.name}" — syncing in the background!`, 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -105,20 +102,24 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     if (others.length === 0) return;
     setBulkAdding(true);
     setError(null);
-    let added = 0;
     try {
-      for (const acc of others) {
-        await api.cloneConnectionAccount(connection.id, {
+      const res = await api.cloneConnectionAccountsBulk(
+        connection.id,
+        others.map((acc) => ({
           accountId: acc.id,
           accountName: acc.name,
           name: `${def.shortName} — ${acc.name}`,
-        });
-        added += 1;
-      }
-      onSaved(`Added ${added} additional ${def.shortName} account(s)!`, 'success');
+        }))
+      );
+      onSaved(
+        res.addedCount > 0
+          ? `Added ${res.addedCount} ${def.shortName} account(s) — syncing in the background!`
+          : 'All discovered accounts are already connected.',
+        'success'
+      );
       onClose();
     } catch (err) {
-      setError(`Added ${added} before error: ${err instanceof Error ? err.message : String(err)}`);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBulkAdding(false);
     }
@@ -128,24 +129,21 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     setError(null);
     setSaving(true);
     try {
-      const res = await api.updateConnection(connection.id, {
+      await api.updateConnection(connection.id, {
         name: name.trim(),
         accountId: accountId.trim(),
         accountName: accountName.trim() || name.trim() || accountId.trim(),
         loginCustomerId: loginCustomerId.trim() || undefined,
         lookbackDays: Number(lookbackDays) || 30,
         syncNow,
+        background: true,
       });
-      if (res.syncWarning) {
-        onSaved(`Saved settings, but sync returned: ${res.syncWarning}`, 'error');
-      } else if (syncNow) {
-        onSaved(
-          `Updated ${name.trim()} and synced ${res.syncResult?.rowsProcessed ?? 0} rows!`,
-          'success'
-        );
-      } else {
-        onSaved(`Renamed "${name.trim()}" and updated stored rows.`, 'success');
-      }
+      onSaved(
+        syncNow
+          ? `Saved "${name.trim()}" — syncing in the background!`
+          : `Saved "${name.trim()}" and updated stored rows.`,
+        'success'
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
