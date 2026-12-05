@@ -206,38 +206,111 @@ export const App: React.FC = () => {
 
   if (authState.passwordProtected && !authState.authenticated) {
     return (
-      <main className="login-shell">
-        <form className="login-card" onSubmit={handleLogin}>
-          <div className="flex-row">
-            <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
-            <div>
-              <div className="brand-title">UNO Data</div>
-              <div className="brand-sub">Self-Hosted Marketing ETL</div>
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+        <header
+          style={{
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
+            padding: '14px 32px',
+          }}
+        >
+          <div className="flex-between" style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}>
+            <div className="flex-row">
+              <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
+              <div>
+                <div className="brand-title">UNO Data</div>
+                <div className="brand-sub">by UNO Marketing Creative</div>
+              </div>
+            </div>
+            <div className="flex-row" style={{ gap: 18, fontSize: 13 }}>
+              <a href="/privacy">Privacy Policy</a>
+              <a href="/terms">Terms of Service</a>
             </div>
           </div>
-          <div>
-            <h1 style={{ margin: '4px 0', fontSize: 18 }}>Admin Sign In</h1>
-            <p style={{ margin: 0, color: 'var(--ink-muted)', fontSize: 13 }}>
-              Enter the <span className="mono">ADMIN_PASSWORD</span> configured for this instance.
-            </p>
+        </header>
+
+        <main
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '40px 24px',
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1020,
+              width: '100%',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+              gap: 36,
+              alignItems: 'center',
+            }}
+          >
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <h1 style={{ margin: 0, fontSize: 32, lineHeight: 1.15, letterSpacing: '-0.03em' }}>
+                Unified Marketing &amp; Analytics ETL for UNO Marketing Creative
+              </h1>
+              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 15, lineHeight: 1.6 }}>
+                UNO Data securely connects authorized read-only reporting accounts from{' '}
+                <strong>Google Analytics 4</strong>, <strong>Google Ads</strong>, <strong>Meta Ads</strong>,{' '}
+                <strong>TikTok Ads</strong>, <strong>LinkedIn Ads</strong>, <strong>Shopify</strong>,{' '}
+                <strong>Stripe</strong>, <strong>HubSpot</strong>, and <strong>Salesforce</strong> into one normalized
+                reporting hub.
+              </p>
+              <div className="panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>How UNO Data Uses Authorized Data</div>
+                <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--ink-secondary)', fontSize: 13, lineHeight: 1.6 }}>
+                  <li>Reads campaign spend, impressions, clicks, sessions, conversions, and attributed revenue.</li>
+                  <li>Syncs blended reports to Looker Studio, Google Sheets, PostgreSQL, and BigQuery.</li>
+                  <li>Encrypts all OAuth tokens at rest using AES-256-GCM; never sells or shares data with third parties.</li>
+                </ul>
+              </div>
+            </section>
+
+            <form className="login-card" style={{ maxWidth: '100%' }} onSubmit={handleLogin}>
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>Workspace Sign In</h2>
+                <p style={{ margin: 0, color: 'var(--ink-muted)', fontSize: 13 }}>
+                  Authorized UNO Marketing Creative team access.
+                </p>
+              </div>
+              {loginError && <div className="badge badge-err">{loginError}</div>}
+              <div className="field-group">
+                <label className="field-label">Admin Password</label>
+                <input
+                  type="password"
+                  className="input"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary">
+                <Lock size={14} /> Sign In to Dashboard
+              </button>
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
+                <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a>
+              </div>
+            </form>
           </div>
-          {loginError && <div className="badge badge-err">{loginError}</div>}
-          <div className="field-group">
-            <label className="field-label">Password</label>
-            <input
-              type="password"
-              className="input"
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              autoFocus
-              required
-            />
-          </div>
-          <button type="submit" className="btn btn-primary">
-            <Lock size={14} /> Sign In
-          </button>
-        </form>
-      </main>
+        </main>
+
+        <footer
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            padding: '16px 32px',
+            fontSize: 12.5,
+            color: 'var(--ink-muted)',
+            textAlign: 'center',
+          }}
+        >
+          © {new Date().getFullYear()} UNO Marketing Creative ·{' '}
+          <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a>
+        </footer>
+      </div>
     );
   }
 
