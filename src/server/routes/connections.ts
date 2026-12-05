@@ -332,17 +332,17 @@ export function createConnectionsRouter(
       const code = String(req.query.code || req.query.auth_code || '');
       const state = String(req.query.state || '');
       if (!code || !state) {
-        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('Missing OAuth code or state')}`);
+        return res.redirect(`/sources?oauth_error=${encodeURIComponent('Missing OAuth code or state')}`);
       }
 
       const stateRecord = await repo.consumeOAuthState(state);
       if (!stateRecord || stateRecord.connectorId !== connectorId) {
-        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('OAuth state expired or invalid')}`);
+        return res.redirect(`/sources?oauth_error=${encodeURIComponent('OAuth state expired or invalid')}`);
       }
 
       const adapter = getConnectorAdapter(stateRecord.connectorId);
       if (!adapter.exchangeOAuthCode) {
-        return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent('Connector does not support OAuth callback')}`);
+        return res.redirect(`/sources?oauth_error=${encodeURIComponent('Connector does not support OAuth callback')}`);
       }
 
       const redirectUri = `${config.appUrl}/api/connections/oauth/${connectorId}/callback`;
@@ -368,10 +368,10 @@ export function createConnectionsRouter(
       // Kick off initial sync asynchronously so redirect is instant
       void syncEngine.syncConnection(conn.id, { trigger: 'oauth_initial' }).catch(() => {});
 
-      return res.redirect(`/?tab=sources&oauth_connected=${encodeURIComponent(conn.name)}`);
+      return res.redirect(`/sources?oauth_connected=${encodeURIComponent(conn.name)}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return res.redirect(`/?tab=sources&oauth_error=${encodeURIComponent(msg)}`);
+      return res.redirect(`/sources?oauth_error=${encodeURIComponent(msg)}`);
     }
   });
 

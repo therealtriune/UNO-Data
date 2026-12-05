@@ -61,6 +61,27 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
 };
 
+const TAB_PATHS: Record<TabId, string> = {
+  overview: '/',
+  sources: '/sources',
+  api: '/apiandexplore',
+  destinations: '/destinations',
+  schedules: '/schedules',
+  settings: '/settings',
+};
+
+function resolveTabFromLocation(): TabId {
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (path === '/sources') return 'sources';
+  if (path === '/apiandexplore' || path === '/api-explorer' || path === '/api') return 'api';
+  if (path === '/destinations') return 'destinations';
+  if (path === '/schedules') return 'schedules';
+  if (path === '/settings') return 'settings';
+  const q = new URLSearchParams(window.location.search).get('tab');
+  if (q && q in PAGE_META) return q as TabId;
+  return 'overview';
+}
+
 export const App: React.FC = () => {
   const [authState, setAuthState] = useState<{ checked: boolean; passwordProtected: boolean; authenticated: boolean }>({
     checked: false,
@@ -70,11 +91,23 @@ export const App: React.FC = () => {
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const p = new URLSearchParams(window.location.search).get('tab');
-    if (p && p in PAGE_META) return p as TabId;
-    return 'overview';
-  });
+  const [activeTab, setActiveTab] = useState<TabId>(() => resolveTabFromLocation());
+
+  const navigateToTab = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    const targetPath = TAB_PATHS[tab] || '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveTab(resolveTabFromLocation());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const [datePreset, setDatePreset] = useState('last_30d');
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -130,10 +163,12 @@ export const App: React.FC = () => {
     const oauthOk = params.get('oauth_connected');
     if (oauthErr) {
       pushToast(`OAuth error: ${oauthErr}`, 'error');
-      window.history.replaceState({}, '', '/');
+      setActiveTab('sources');
+      window.history.replaceState({}, '', '/sources');
     } else if (oauthOk) {
       pushToast(`Connected ${oauthOk} via OAuth! Initial sync started.`, 'success');
-      window.history.replaceState({}, '', '/');
+      setActiveTab('sources');
+      window.history.replaceState({}, '', '/sources');
     }
 
     void api
@@ -312,7 +347,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-overview"
             className={`nav-item ${activeTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setActiveTab('overview')}
+            onClick={() => navigateToTab('overview')}
           >
             <Activity size={16} />
             Overview
@@ -321,7 +356,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-sources"
             className={`nav-item ${activeTab === 'sources' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sources')}
+            onClick={() => navigateToTab('sources')}
           >
             <Layers size={16} />
             Sources
@@ -331,7 +366,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-api"
             className={`nav-item ${activeTab === 'api' ? 'active' : ''}`}
-            onClick={() => setActiveTab('api')}
+            onClick={() => navigateToTab('api')}
           >
             <Code2 size={16} />
             API &amp; Explorer
@@ -340,7 +375,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-destinations"
             className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
-            onClick={() => setActiveTab('destinations')}
+            onClick={() => navigateToTab('destinations')}
           >
             <Send size={16} />
             Destinations
@@ -350,7 +385,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-schedules"
             className={`nav-item ${activeTab === 'schedules' ? 'active' : ''}`}
-            onClick={() => setActiveTab('schedules')}
+            onClick={() => navigateToTab('schedules')}
           >
             <Clock size={16} />
             Schedules
@@ -360,7 +395,7 @@ export const App: React.FC = () => {
             type="button"
             id="nav-settings"
             className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setActiveTab('settings')}
+            onClick={() => navigateToTab('settings')}
           >
             <Settings size={16} />
             API Keys &amp; Settings
@@ -402,7 +437,7 @@ export const App: React.FC = () => {
               onDatePresetChange={handleDatePresetChange}
               onLoadDemoSuite={handleLoadDemoSuite}
               onSyncAll={handleSyncAll}
-              onNavigate={(tab) => setActiveTab(tab as TabId)}
+              onNavigate={(tab) => navigateToTab(tab as TabId)}
               busy={busy}
             />
           )}
