@@ -1,7 +1,66 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
-const LINKEDIN_VERSION = '202409';
+function getLinkedInVersion(): string {
+  if (process.env.LINKEDIN_API_VERSION?.trim()) {
+    return process.env.LINKEDIN_API_VERSION.trim();
+  }
+  // Use 2 months prior to current UTC month so the YYYYMM version is always published and active
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - 2);
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function linkedInHeaders(accessToken: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    'LinkedIn-Version': getLinkedInVersion(),
+    'X-Restli-Protocol-Version': '2.0.0',
+  };
+}
+
+async function resolveLinkedInAccessToken(
+  credentials: Record<string, unknown>,
+  config: AppConfig
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  const currentToken = String(credentials.accessToken || '');
+  const refreshToken = String(credentials.refreshToken || '');
+  const expiresAt = Number(credentials.expiresAt || 0);
+
+  if (
+    refreshToken &&
+    config.oauth.linkedin.clientId &&
+    config.oauth.linkedin.clientSecret &&
+    (!currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000))
+  ) {
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: config.oauth.linkedin.clientId,
+      client_secret: config.oauth.linkedin.clientSecret,
+    });
+    const refreshed = await fetchJsonWithRetry<{
+      access_token: string;
+      expires_in?: number;
+      refresh_token?: string;
+    }>('https://www.linkedin.com/oauth/v2/accessToken', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    const updatedCredentials = {
+      ...credentials,
+      accessToken: refreshed.access_token,
+      refreshToken: refreshed.refresh_token || refreshToken,
+      expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : null,
+    };
+    return { accessToken: refreshed.access_token, updatedCredentials };
+  }
+
+  return { accessToken: currentToken };
+}
 
 export const linkedinAdsConnector: ConnectorAdapter = {
   id: 'linkedin_ads',
@@ -33,14 +92,15 @@ export const linkedinAdsConnector: ConnectorAdapter = {
       client_secret: clientSecret,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(
-      'https://www.linkedin.com/oauth/v2/accessToken',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      }
-    );
+    const tokenRes = await fetchJsonWithRetry<{
+      access_token: string;
+      expires_in?: number;
+      refresh_token?: string;
+    }>('https://www.linkedin.com/oauth/v2/accessToken', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
 
     let accountId: string | null = null;
     let accountName: string | null = null;
@@ -48,12 +108,8 @@ export const linkedinAdsConnector: ConnectorAdapter = {
     try {
       const accounts = await fetchJsonWithRetry<{
         elements?: Array<{ id: number; name?: string; currency?: string }>;
-      }>('https://api.linkedin.com/rest/adAccounts?q=search&count=10', {
-        headers: {
-          Authorization: `Bearer ${tokenRes.access_token}`,
-          'LinkedIn-Version': LINKEDIN_VERSION,
-          'X-Restli-Protocol-Version': '2.0.0',
-        },
+      }>('https://api.linkedin.com/rest/adAccounts?q=search&pageSize=25', {
+        headers: linkedInHeaders(tokenRes.access_token),
       });
       const first = accounts.elements?.[0];
       if (first) {
@@ -61,8 +117,8 @@ export const linkedinAdsConnector: ConnectorAdapter = {
         accountName = first.name || `Account ${first.id}`;
         currency = first.currency || 'USD';
       }
-    } catch {
-      // Optional discovery
+    } catch (err) {
+      console.warn('[linkedin_ads] Initial account discovery skipped:', err instanceof Error ? err.message : String(err));
     }
 
     return {
@@ -73,20 +129,69 @@ export const linkedinAdsConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
         accountId: accountId || '',
       },
     };
   },
 
-  async fetchMetrics({ connection, dateFrom, dateTo }) {
+  async discoverAccounts({ connection, config }) {
+    if (connection.authMode === 'demo') return [];
+    const { accessToken } = await resolveLinkedInAccessToken(connection.credentials, config);
+    if (!accessToken) throw new Error('No LinkedIn access token available.');
+
+    const results: Array<{ id: string; name: string; currency?: string; extra?: string }> = [];
+    let pageToken: string | undefined;
+
+    for (let page = 0; page < 10; page++) {
+      const url = `https://api.linkedin.com/rest/adAccounts?q=search&pageSize=100${
+        pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''
+      }`;
+      const res = await fetchJsonWithRetry<{
+        elements?: Array<{ id: number; name?: string; currency?: string; status?: string }>;
+        metadata?: { nextPageToken?: string };
+      }>(url, { headers: linkedInHeaders(accessToken) });
+
+      for (const acc of res.elements || []) {
+        results.push({
+          id: String(acc.id),
+          name: acc.name || `Account ${acc.id}`,
+          currency: acc.currency,
+          extra: [acc.currency, acc.status].filter(Boolean).join(' · ') || undefined,
+        });
+      }
+
+      pageToken = res.metadata?.nextPageToken;
+      if (!pageToken) break;
+    }
+
+    return results;
+  },
+
+  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    const accessToken = String(connection.credentials.accessToken || '');
+    const { accessToken, updatedCredentials } = await resolveLinkedInAccessToken(connection.credentials, config);
     const accountId = String(connection.credentials.accountId || connection.accountId || '');
     if (!accessToken || !accountId) {
       throw new Error('LinkedIn Ads requires accessToken and accountId.');
+    }
+
+    // Best-effort campaign ID -> Campaign Name lookup
+    const campaignNames = new Map<string, string>();
+    try {
+      const cmpRes = await fetchJsonWithRetry<{
+        elements?: Array<{ id: number; name?: string }>;
+      }>(`https://api.linkedin.com/rest/adAccounts/${encodeURIComponent(accountId)}/adCampaigns?q=search&pageSize=500`, {
+        headers: linkedInHeaders(accessToken),
+      });
+      for (const cmp of cmpRes.elements || []) {
+        if (cmp.name) campaignNames.set(String(cmp.id), cmp.name);
+      }
+    } catch {
+      // Fall back to Campaign <id>
     }
 
     const [sy, sm, sd] = dateFrom.split('-').map(Number);
@@ -110,13 +215,7 @@ export const linkedinAdsConnector: ConnectorAdapter = {
         oneClickLeads?: number;
         conversionValueInLocalCurrency?: string;
       }>;
-    }>(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'LinkedIn-Version': LINKEDIN_VERSION,
-        'X-Restli-Protocol-Version': '2.0.0',
-      },
-    });
+    }>(url, { headers: linkedInHeaders(accessToken) });
 
     const rows: NormalizedMetricRow[] = (res.elements || []).map((el) => {
       const start = el.dateRange?.start;
@@ -133,7 +232,7 @@ export const linkedinAdsConnector: ConnectorAdapter = {
         accountName: connection.accountName || `Account ${accountId}`,
         date,
         campaignId,
-        campaign: `Campaign ${campaignId}`,
+        campaign: campaignNames.get(campaignId) || `Campaign ${campaignId}`,
         adgroupId: '',
         adgroupName: '',
         adId: '',
@@ -153,6 +252,6 @@ export const linkedinAdsConnector: ConnectorAdapter = {
       };
     });
 
-    return { rows };
+    return { rows, updatedCredentials };
   },
 };
