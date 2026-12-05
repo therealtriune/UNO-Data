@@ -37,8 +37,8 @@ export function loadConfig(): AppConfig {
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
     oauth: {
       meta: {
-        clientId: process.env.META_CLIENT_ID?.trim(),
-        clientSecret: process.env.META_CLIENT_SECRET?.trim(),
+        clientId: (process.env.META_CLIENT_ID || process.env.META_APP_ID)?.trim(),
+        clientSecret: (process.env.META_CLIENT_SECRET || process.env.META_APP_SECRET)?.trim(),
       },
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID?.trim(),
@@ -100,6 +100,11 @@ export function getOAuthSetupStatus(config: AppConfig) {
     supportsOAuth: def.supportsOAuth,
     configured: isOAuthConfigured(config, def.id),
     requiredEnvVars: def.oauthEnvVars,
+    missingEnvVars: def.oauthEnvVars.filter((v) => {
+      if (v === 'META_CLIENT_ID') return !config.oauth.meta.clientId;
+      if (v === 'META_CLIENT_SECRET') return !config.oauth.meta.clientSecret;
+      return !process.env[v]?.trim();
+    }),
     callbackUrl: def.supportsOAuth ? `${config.appUrl}/api/connections/oauth/${def.id}/callback` : null,
   }));
 }

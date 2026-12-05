@@ -175,9 +175,22 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                     {oauthInfo?.configured ? 'Ready' : 'Env Vars Needed'}
                   </span>
                 </div>
-                <div style={{ color: 'var(--ink-secondary)' }}>
-                  Required Railway env vars:{' '}
-                  <span className="mono">{connector.oauthEnvVars.join(', ')}</span>
+                <div style={{ color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <span>Railway env vars:</span>
+                  {connector.oauthEnvVars.map((envName) => {
+                    const isMissing = oauthInfo?.missingEnvVars
+                      ? oauthInfo.missingEnvVars.includes(envName)
+                      : !oauthInfo?.configured;
+                    return (
+                      <span
+                        key={envName}
+                        className={`badge mono ${isMissing ? 'badge-err' : 'badge-ok'}`}
+                        style={{ fontSize: 11 }}
+                      >
+                        {isMissing ? '✗' : '✓'} {envName}
+                      </span>
+                    );
+                  })}
                 </div>
                 {oauthInfo?.callbackUrl && (
                   <div style={{ color: 'var(--ink-secondary)', wordBreak: 'break-all' }}>

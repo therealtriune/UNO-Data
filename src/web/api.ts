@@ -20,6 +20,7 @@ export interface SystemStatus {
     supportsOAuth: boolean;
     configured: boolean;
     requiredEnvVars: string[];
+    missingEnvVars?: string[];
     callbackUrl: string | null;
   }>;
 }
