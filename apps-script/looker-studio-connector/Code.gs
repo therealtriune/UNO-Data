@@ -1,6 +1,6 @@
 /**
- * UNO Data — Looker Studio Community Connector
- * Drop-in self-hosted replacement for Windsor.ai Looker Studio Connector.
+ * UNO Data — All Your Data In One Place
+ * Looker Studio Community Connector for UNO Marketing Creative.
  *
  * Deployment:
  * 1. Open https://script.google.com and create a new Apps Script project.

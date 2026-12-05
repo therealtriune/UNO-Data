@@ -29,6 +29,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
   const [discovering, setDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [cloningId, setCloningId] = useState<string | null>(null);
+  const [bulkAdding, setBulkAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +100,30 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     }
   };
 
+  const handleAddAll = async () => {
+    const others = accounts.filter((a) => a.id !== connection.accountId);
+    if (others.length === 0) return;
+    setBulkAdding(true);
+    setError(null);
+    let added = 0;
+    try {
+      for (const acc of others) {
+        await api.cloneConnectionAccount(connection.id, {
+          accountId: acc.id,
+          accountName: acc.name,
+          name: `${def.shortName} — ${acc.name}`,
+        });
+        added += 1;
+      }
+      onSaved(`Added ${added} additional ${def.shortName} account(s)!`, 'success');
+      onClose();
+    } catch (err) {
+      setError(`Added ${added} before error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBulkAdding(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -147,17 +172,32 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
 
           {connection.authMode !== 'demo' && (
             <div className="field-group">
-              <div className="flex-between">
-                <label className="field-label">Discovered Accounts / Properties</label>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => void runDiscovery()}
-                  disabled={discovering}
-                >
-                  <RefreshCw size={12} className={discovering ? 'spin' : ''} />
-                  {discovering ? 'Scanning…' : 'Refresh List'}
-                </button>
+              <div className="flex-between" style={{ flexWrap: 'wrap' }}>
+                <label className="field-label">
+                  Discovered Accounts / Properties ({accounts.length})
+                </label>
+                <div className="flex-row" style={{ gap: 6 }}>
+                  {accounts.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleAddAll()}
+                      disabled={bulkAdding || discovering}
+                    >
+                      <Plus size={12} />
+                      {bulkAdding ? 'Adding All…' : `Add All (${accounts.length - (connection.accountId ? 1 : 0)})`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => void runDiscovery()}
+                    disabled={discovering}
+                  >
+                    <RefreshCw size={12} className={discovering ? 'spin' : ''} />
+                    {discovering ? 'Scanning…' : 'Refresh'}
+                  </button>
+                </div>
               </div>
 
               {accounts.length > 0 ? (

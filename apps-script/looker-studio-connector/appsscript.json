@@ -4,12 +4,12 @@
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
   "dataStudio": {
-    "name": "UNO Data (Self-Hosted Windsor Replacement)",
+    "name": "UNO Data — All Your Data In One Place",
     "logoUrl": "https://data.unomarketing.net/uno-data-logo.png",
-    "company": "UNO Data",
-    "companyUrl": "https://github.com/therealtriune/uno-windsor-replacement",
-    "addonUrl": "https://github.com/therealtriune/uno-windsor-replacement",
-    "supportUrl": "https://github.com/therealtriune/uno-windsor-replacement/issues",
-    "description": "Connect self-hosted Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, Stripe, HubSpot, and Salesforce data directly into Looker Studio."
+    "company": "UNO Marketing Creative",
+    "companyUrl": "https://unomarketing.net",
+    "addonUrl": "https://data.unomarketing.net",
+    "supportUrl": "https://data.unomarketing.net",
+    "description": "All Your Data In One Place — connect Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, Stripe, HubSpot, and Salesforce directly into Looker Studio."
   }
 }

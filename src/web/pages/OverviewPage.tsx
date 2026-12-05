@@ -34,10 +34,13 @@ export const OverviewPage: React.FC<Props> = ({
       {!hasData && (
         <section className="onboarding-banner">
           <div>
-            <h2>Replace Windsor.ai with your own self-hosted data pipeline</h2>
+            <div className="eyebrow">UNO DATA</div>
+            <h2>
+              All Your Data <em>In One Place.</em>
+            </h2>
             <p>
               Connect live Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, Stripe, HubSpot, and Salesforce accounts — or
-              load our 6-channel Sandbox Demo Stack (90 days of realistic blended campaign data) to test the REST API, Google
+              load our 6-channel Sandbox Demo Stack (90 days of realistic blended campaign data) to test the Unified API, Google
               Sheets formulas, Looker Studio connector, and warehouse sync immediately.
             </p>
           </div>
@@ -90,7 +93,7 @@ export const OverviewPage: React.FC<Props> = ({
             Sync All Sources
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('api')}>
-            Open Windsor API Builder
+            Open API Explorer
           </button>
         </div>
       </div>
@@ -139,11 +142,11 @@ export const OverviewPage: React.FC<Props> = ({
           <div className="flex-row">
             <div className="chart-legend">
               <span className="legend-item">
-                <span className="source-dot" style={{ background: 'hsl(164, 72%, 25%)' }} />
+                <span className="source-dot" style={{ background: '#1F6B5C' }} />
                 {chartMode === 'finance' ? 'Revenue' : 'Sessions'}
               </span>
               <span className="legend-item">
-                <span className="source-dot" style={{ background: 'hsl(24, 78%, 45%)' }} />
+                <span className="source-dot" style={{ background: '#FA6F61' }} />
                 {chartMode === 'finance' ? 'Ad Spend' : 'Clicks'}
               </span>
             </div>

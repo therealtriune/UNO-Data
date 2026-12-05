@@ -64,7 +64,7 @@ export const SettingsPage: React.FC<Props> = ({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Windsor API Keys</h2>
+            <h2 className="panel-title">UNO Data API Keys</h2>
             <p className="panel-desc">
               Authenticate <span className="mono">/api/v1/all</span>, Google Sheets <span className="mono">=IMPORTDATA()</span>,
               and Looker Studio requests. Stored as SHA-256 hashes.

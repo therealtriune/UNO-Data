@@ -70,15 +70,34 @@ export const metaAdsConnector: ConnectorAdapter = {
     if (connection.authMode === 'demo') return [];
     const accessToken = String(connection.credentials.accessToken || '');
     if (!accessToken) throw new Error('No Meta access token available.');
-    const accountsRes = await fetchJsonWithRetry<{
-      data?: Array<{ id: string; name?: string; currency?: string }>;
-    }>(`${GRAPH_BASE}/me/adaccounts?fields=id,name,currency&limit=100&access_token=${encodeURIComponent(accessToken)}`);
 
-    return (accountsRes.data || []).map((acc) => ({
-      id: acc.id,
-      name: acc.name || acc.id,
-      currency: acc.currency,
-    }));
+    const results: Array<{ id: string; name: string; currency?: string; extra?: string }> = [];
+    let nextUrl: string | null =
+      `${GRAPH_BASE}/me/adaccounts?fields=id,name,currency,business{name},account_status&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+
+    while (nextUrl && results.length < 500) {
+      const page: {
+        data?: Array<{
+          id: string;
+          name?: string;
+          currency?: string;
+          business?: { name?: string };
+        }>;
+        paging?: { next?: string };
+      } = await fetchJsonWithRetry(nextUrl);
+
+      for (const acc of page.data || []) {
+        results.push({
+          id: acc.id,
+          name: acc.name || acc.id,
+          currency: acc.currency,
+          extra: acc.business?.name,
+        });
+      }
+      nextUrl = page.paging?.next || null;
+    }
+
+    return results;
   },
 
   async fetchMetrics({ connection, dateFrom, dateTo }) {

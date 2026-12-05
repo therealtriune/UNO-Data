@@ -109,9 +109,9 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, latestRawKey, appUrl
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Windsor-Compatible Query Builder</h2>
+            <h2 className="panel-title">Unified Data Query Builder</h2>
             <p className="panel-desc">
-              Drop-in replacement for <span className="mono">connectors.windsor.ai/all</span>. Export JSON, CSV (Google
+              Query <span className="mono">/api/v1/all</span> across every connected platform. Export JSON, CSV (Google
               Sheets), or NDJSON with on-the-fly ROAS, CTR, CPC, and CPA calculation.
             </p>
           </div>
@@ -165,7 +165,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, latestRawKey, appUrl
                 value={format}
                 onChange={(e) => setFormat(e.target.value as 'json' | 'csv' | 'ndjson')}
               >
-                <option value="json">JSON (Windsor format)</option>
+                <option value="json">JSON (Unified API)</option>
                 <option value="csv">CSV (Google Sheets / Excel)</option>
                 <option value="ndjson">NDJSON (Streaming / BigQuery)</option>
               </select>

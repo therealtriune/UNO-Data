@@ -83,8 +83,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
       >
         <defs>
           <linearGradient id="unoAreaPrimary" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="hsl(164, 72%, 25%)" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="hsl(164, 72%, 25%)" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="#1F6B5C" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#1F6B5C" stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
@@ -94,14 +94,14 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           const val = maxVal * t;
           return (
             <g key={t}>
-              <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="hsl(36, 15%, 90%)" strokeDasharray={t === 0 ? undefined : '3 3'} />
+              <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="rgba(36, 28, 26, 0.09)" strokeDasharray={t === 0 ? undefined : '3 3'} />
               <text
                 x={pad.left - 10}
                 y={y + 4}
                 textAnchor="end"
                 fontSize="11"
-                fill="hsl(28, 5%, 52%)"
-                fontFamily="JetBrains Mono, monospace"
+                fill="#8A7B72"
+                fontFamily="IBM Plex Mono, monospace"
               >
                 {mode === 'finance'
                   ? val >= 1000
@@ -117,10 +117,10 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
 
         {/* Primary area + line */}
         <path d={primaryArea} fill="url(#unoAreaPrimary)" />
-        <path d={primaryPath} fill="none" stroke="hsl(164, 72%, 25%)" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d={primaryPath} fill="none" stroke="#1F6B5C" strokeWidth="2.5" strokeLinejoin="round" />
 
         {/* Secondary line */}
-        <path d={secondaryPath} fill="none" stroke="hsl(24, 78%, 45%)" strokeWidth="2.1" strokeLinejoin="round" strokeDasharray="5 3" />
+        <path d={secondaryPath} fill="none" stroke="#FA6F61" strokeWidth="2.2" strokeLinejoin="round" strokeDasharray="5 3" />
 
         {/* X axis labels */}
         {points.map((pt, idx) =>
@@ -131,8 +131,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               y={height - 8}
               textAnchor="middle"
               fontSize="11"
-              fill="hsl(28, 5%, 52%)"
-              fontFamily="JetBrains Mono, monospace"
+              fill="#8A7B72"
+              fontFamily="IBM Plex Mono, monospace"
             >
               {pt.d.date.slice(5)}
             </text>
@@ -147,12 +147,12 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               y1={pad.top}
               x2={hovered.x}
               y2={pad.top + plotH}
-              stroke="hsl(28, 10%, 35%)"
+              stroke="#241C1A"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={hovered.x} cy={hovered.y1} r="5" fill="hsl(164, 72%, 25%)" stroke="#fff" strokeWidth="2" />
-            <circle cx={hovered.x} cy={hovered.y2} r="4.5" fill="hsl(24, 78%, 45%)" stroke="#fff" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y1} r="5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y2} r="4.5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
           </g>
         )}
 
@@ -187,14 +187,14 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           </div>
           <div className="flex-between" style={{ gap: 14, marginBottom: 3 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span className="source-dot" style={{ background: 'hsl(164, 64%, 44%)' }} />
+              <span className="source-dot" style={{ background: '#4FD8B8' }} />
               {primaryLabel}
             </span>
             <strong className="mono">{fmt(hovered.d[primaryKey])}</strong>
           </div>
           <div className="flex-between" style={{ gap: 14, marginBottom: 3 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span className="source-dot" style={{ background: 'hsl(24, 82%, 56%)' }} />
+              <span className="source-dot" style={{ background: '#FA6F61' }} />
               {secondaryLabel}
             </span>
             <strong className="mono">{fmt(hovered.d[secondaryKey])}</strong>

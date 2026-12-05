@@ -250,8 +250,8 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
           <div>
             <h2 className="panel-title">Looker Studio Community Connector (Drop-In Apps Script)</h2>
             <p className="panel-desc">
-              Deploy once in Google Apps Script (free) to query your self-hosted UNO Data server directly from any Looker Studio
-              report — identical workflow to Windsor.ai&apos;s Looker connector.
+              Deploy once in Google Apps Script (free) to query your UNO Data server directly from any Looker Studio
+              report with live date-range filtering.
             </p>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLookerCode()} disabled={!lookerBundle}>
