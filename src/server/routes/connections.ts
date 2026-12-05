@@ -32,6 +32,20 @@ export function createConnectionsRouter(
     res.json({ connections });
   });
 
+  router.put('/reorder', async (req, res) => {
+    try {
+      const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]).filter(Boolean) : [];
+      if (ids.length === 0) {
+        return res.status(400).json({ error: 'ids array is required' });
+      }
+      await repo.reorderConnections(ids);
+      const connections = await repo.listConnections();
+      return res.json({ ok: true, connections });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.post('/', async (req, res) => {
     try {
       const parsed = createManualSchema.safeParse(req.body);

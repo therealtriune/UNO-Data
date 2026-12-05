@@ -50,7 +50,7 @@ export class Repository {
         FROM metrics_daily
         GROUP BY connection_id
       ) m ON m.connection_id = c.id
-      ORDER BY c.created_at DESC
+      ORDER BY c.sort_order ASC, c.created_at DESC
     `);
 
     return res.rows.map((r) => this.mapConnectionSummary(r));
@@ -84,11 +84,15 @@ export class Repository {
   }): Promise<StoredConnection> {
     const id = createId('conn');
     const encrypted = encryptJson(input.credentials, this.encryptionKey);
+    const maxRes = await this.db.query<{ next_order: number }>(
+      'SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS next_order FROM connections'
+    );
+    const sortOrder = Number(maxRes.rows[0]?.next_order ?? 0);
     await this.db.query(
       `INSERT INTO connections (
         id, connector_id, name, auth_mode, status, account_id, account_name,
-        currency, lookback_days, encrypted_credentials
-      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9)`,
+        currency, lookback_days, encrypted_credentials, sort_order
+      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10)`,
       [
         id,
         input.connectorId,
@@ -99,11 +103,21 @@ export class Repository {
         input.currency || 'USD',
         input.lookbackDays ?? 30,
         encrypted,
+        sortOrder,
       ]
     );
     const created = await this.getConnectionWithSecrets(id);
     if (!created) throw new Error('Failed to load newly created connection');
     return created;
+  }
+
+  async reorderConnections(orderedIds: string[]): Promise<void> {
+    for (let i = 0; i < orderedIds.length; i++) {
+      await this.db.query('UPDATE connections SET sort_order = $2, updated_at = NOW() WHERE id = $1', [
+        orderedIds[i],
+        i,
+      ]);
+    }
   }
 
   async updateConnectionCredentials(
@@ -209,6 +223,7 @@ export class Repository {
       lastSyncedAt: toIso(r.last_synced_at),
       lastError: r.last_error ? String(r.last_error) : null,
       rowCount: Number(r.row_count || 0),
+      sortOrder: Number(r.sort_order || 0),
       createdAt: toIso(r.created_at) || new Date().toISOString(),
       updatedAt: toIso(r.updated_at) || new Date().toISOString(),
     };

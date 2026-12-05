@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { ExternalLink, PlayCircle, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  GripVertical,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { CONNECTOR_DEFINITIONS, CONNECTOR_LIST, type ConnectorDefinition } from '../../shared/connectors';
 import type { ConnectionSummary, ConnectorCategory } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime, type SystemStatus } from '../api';
@@ -13,6 +23,8 @@ interface Props {
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
+type SortMode = 'custom' | 'name_asc' | 'name_desc' | 'platform' | 'rows_desc' | 'synced_desc' | 'status';
+
 const CATEGORIES: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
   { id: 'all', label: 'All Platforms (9)' },
   { id: 'paid_media', label: 'Paid Media' },
@@ -23,10 +35,91 @@ const CATEGORIES: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
 
 export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefresh, onToast }) => {
   const [category, setCategory] = useState<'all' | ConnectorCategory>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('custom');
+  const [orderedConns, setOrderedConns] = useState<ConnectionSummary[]>(connections);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+
   const [selectedConnector, setSelectedConnector] = useState<ConnectorDefinition | null>(null);
   const [configuringConn, setConfiguringConn] = useState<ConnectionSummary | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
+
+  useEffect(() => {
+    setOrderedConns(connections);
+  }, [connections]);
+
+  const displayedConnections = useMemo(() => {
+    const list = [...orderedConns];
+    switch (sortMode) {
+      case 'name_asc':
+        return list.sort((a, b) => a.name.localeCompare(b.name));
+      case 'name_desc':
+        return list.sort((a, b) => b.name.localeCompare(a.name));
+      case 'platform':
+        return list.sort(
+          (a, b) => a.connectorId.localeCompare(b.connectorId) || a.name.localeCompare(b.name)
+        );
+      case 'rows_desc':
+        return list.sort((a, b) => b.rowCount - a.rowCount);
+      case 'synced_desc':
+        return list.sort((a, b) => {
+          const ta = a.lastSyncedAt ? new Date(a.lastSyncedAt).getTime() : 0;
+          const tb = b.lastSyncedAt ? new Date(b.lastSyncedAt).getTime() : 0;
+          return tb - ta;
+        });
+      case 'status':
+        return list.sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
+      case 'custom':
+      default:
+        return list;
+    }
+  }, [orderedConns, sortMode]);
+
+  const persistOrder = async (nextList: ConnectionSummary[], notify = false) => {
+    setOrderedConns(nextList);
+    setSavingOrder(true);
+    try {
+      await api.reorderConnections(nextList.map((c) => c.id));
+      if (notify) onToast('Saved custom account order.', 'success');
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save order', 'error');
+      setOrderedConns(connections);
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const moveByIndex = (fromIndex: number, toIndex: number) => {
+    if (toIndex < 0 || toIndex >= orderedConns.length || fromIndex === toIndex) return;
+    const next = [...orderedConns];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    void persistOrder(next, false);
+  };
+
+  const handleDropOnRow = (targetId: string) => {
+    if (!draggingId || draggingId === targetId || sortMode !== 'custom') {
+      setDraggingId(null);
+      setDragOverId(null);
+      return;
+    }
+    const fromIdx = orderedConns.findIndex((c) => c.id === draggingId);
+    const toIdx = orderedConns.findIndex((c) => c.id === targetId);
+    setDraggingId(null);
+    setDragOverId(null);
+    if (fromIdx !== -1 && toIdx !== -1) {
+      moveByIndex(fromIdx, toIdx);
+    }
+  };
+
+  const handleApplySortAsCustom = async () => {
+    const next = [...displayedConnections];
+    setSortMode('custom');
+    await persistOrder(next, true);
+  };
 
   const filteredCatalog =
     category === 'all' ? CONNECTOR_LIST : CONNECTOR_LIST.filter((c) => c.category === category);
@@ -79,9 +172,42 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
         <div className="panel-header">
           <div>
             <h2 className="panel-title">Connected Accounts ({connections.length})</h2>
-            <p className="panel-desc">Active data pipelines syncing into your unified normalized warehouse.</p>
+            <p className="panel-desc">
+              {sortMode === 'custom'
+                ? 'Drag rows or use arrows to reorder your connected accounts.'
+                : 'Viewing sorted list — click Save as Custom Order to lock this order in.'}
+            </p>
           </div>
-          <div className="flex-row">
+          <div className="flex-row" style={{ flexWrap: 'wrap' }}>
+            {connections.length > 1 && (
+              <>
+                <select
+                  id="sources-sort-select"
+                  className="select select-inline"
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                  aria-label="Sort connected accounts"
+                >
+                  <option value="custom">Sort: Custom Order</option>
+                  <option value="name_asc">Sort: Name (A → Z)</option>
+                  <option value="name_desc">Sort: Name (Z → A)</option>
+                  <option value="platform">Sort: Platform</option>
+                  <option value="rows_desc">Sort: Most Rows</option>
+                  <option value="synced_desc">Sort: Recently Synced</option>
+                  <option value="status">Sort: Status</option>
+                </select>
+                {sortMode !== 'custom' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={savingOrder}
+                    onClick={() => void handleApplySortAsCustom()}
+                  >
+                    Save as Custom Order
+                  </button>
+                )}
+              </>
+            )}
             {connections.length === 0 && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleLoadSuite} disabled={busyDemo}>
                 <PlayCircle size={14} />
@@ -92,10 +218,11 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
         </div>
 
         <div className="table-wrap">
-          {connections.length > 0 ? (
+          {displayedConnections.length > 0 ? (
             <table className="data-table">
               <thead>
                 <tr>
+                  {sortMode === 'custom' && displayedConnections.length > 1 && <th style={{ width: 72 }}>Order</th>}
                   <th>Connection</th>
                   <th>Auth Mode</th>
                   <th>Status</th>
@@ -105,11 +232,71 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                 </tr>
               </thead>
               <tbody>
-                {connections.map((conn) => {
+                {displayedConnections.map((conn, idx) => {
                   const def = CONNECTOR_DEFINITIONS[conn.connectorId];
                   const isSyncing = syncingId === conn.id || conn.status === 'syncing';
+                  const isDragTarget = dragOverId === conn.id && draggingId !== conn.id;
+
                   return (
-                    <tr key={conn.id}>
+                    <tr
+                      key={conn.id}
+                      draggable={sortMode === 'custom' && displayedConnections.length > 1}
+                      onDragStart={() => setDraggingId(conn.id)}
+                      onDragOver={(e) => {
+                        if (sortMode !== 'custom') return;
+                        e.preventDefault();
+                        if (dragOverId !== conn.id) setDragOverId(conn.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverId === conn.id) setDragOverId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleDropOnRow(conn.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingId(null);
+                        setDragOverId(null);
+                      }}
+                      style={{
+                        opacity: draggingId === conn.id ? 0.5 : 1,
+                        boxShadow: isDragTarget ? 'inset 0 2px 0 var(--coral)' : undefined,
+                      }}
+                    >
+                      {sortMode === 'custom' && displayedConnections.length > 1 && (
+                        <td>
+                          <div className="flex-row" style={{ gap: 2 }}>
+                            <span
+                              style={{ cursor: 'grab', color: 'var(--taupe)', display: 'inline-flex', padding: '2px' }}
+                              title="Drag to reorder"
+                            >
+                              <GripVertical size={14} />
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ padding: '2px 4px' }}
+                              disabled={idx === 0 || savingOrder}
+                              onClick={() => moveByIndex(idx, idx - 1)}
+                              title="Move up"
+                              aria-label={`Move ${conn.name} up`}
+                            >
+                              <ArrowUp size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ padding: '2px 4px' }}
+                              disabled={idx === displayedConnections.length - 1 || savingOrder}
+                              onClick={() => moveByIndex(idx, idx + 1)}
+                              title="Move down"
+                              aria-label={`Move ${conn.name} down`}
+                            >
+                              <ArrowDown size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                       <td>
                         <div className="flex-row" style={{ gap: 10 }}>
                           <div
@@ -203,7 +390,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
       <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="flex-between" style={{ flexWrap: 'wrap' }}>
           <div>
-            <h2 className="panel-title" style={{ fontSize: 16 }}>
+            <h2 className="panel-title" style={{ fontSize: 17 }}>
               Data Source Catalog
             </h2>
             <p className="panel-desc">Zero per-connector subscription fees. Connect unlimited ad &amp; revenue accounts.</p>

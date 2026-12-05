@@ -116,6 +116,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ accounts }),
     }),
+  reorderConnections: (ids: string[]) =>
+    request<{ ok: boolean; connections: ConnectionSummary[] }>('/api/connections/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ ids }),
+    }),
   getOAuthStartUrl: (connectorId: string, shopDomain?: string) => {
     const qs = new URLSearchParams({ mode: 'json' });
     if (shopDomain) qs.set('shopDomain', shopDomain);

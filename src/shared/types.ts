@@ -28,6 +28,7 @@ export interface ConnectionSummary {
   lastSyncedAt: string | null;
   lastError: string | null;
   rowCount: number;
+  sortOrder?: number;
   createdAt: string;
   updatedAt: string;
 }

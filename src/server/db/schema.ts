@@ -14,9 +14,12 @@ CREATE TABLE IF NOT EXISTS connections (
   encrypted_credentials TEXT NOT NULL,
   last_synced_at TIMESTAMPTZ,
   last_error TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_connections_connector ON connections (connector_id);
 
