@@ -14,7 +14,7 @@ export const metaAdsConnector: ConnectorAdapter = {
       client_id: clientId,
       redirect_uri: redirectUri,
       state,
-      scope: 'ads_read,read_insights',
+      scope: 'ads_read',
       response_type: 'code',
     });
     return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${params.toString()}`;
