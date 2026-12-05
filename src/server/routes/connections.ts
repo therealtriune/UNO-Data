@@ -14,7 +14,7 @@ const createManualSchema = z.object({
   accountId: z.string().optional(),
   accountName: z.string().optional(),
   currency: z.string().max(8).optional(),
-  lookbackDays: z.number().int().min(1).max(365).optional(),
+  lookbackDays: z.number().int().min(1).max(1095).optional(),
   credentials: z.record(z.unknown()).optional(),
   syncNow: z.boolean().optional(),
 });

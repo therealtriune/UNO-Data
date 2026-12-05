@@ -308,7 +308,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
               <input
                 type="number"
                 min={1}
-                max={365}
+                max={1095}
                 className="input"
                 value={lookbackDays}
                 onChange={(e) => setLookbackDays(Number(e.target.value))}

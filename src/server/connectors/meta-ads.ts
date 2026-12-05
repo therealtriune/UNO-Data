@@ -141,66 +141,85 @@ export const metaAdsConnector: ConnectorAdapter = {
       'action_values',
     ].join(',');
 
-    const params = new URLSearchParams({
-      level: 'ad',
-      time_increment: '1',
-      time_range: JSON.stringify({ since: dateFrom, until: dateTo }),
-      fields,
-      limit: '500',
-      access_token: accessToken,
-    });
-
     const rows: NormalizedMetricRow[] = [];
-    let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
 
-    while (nextUrl) {
-      const page: {
-        data?: Array<Record<string, unknown>>;
-        paging?: { next?: string };
-      } = await fetchJsonWithRetry(nextUrl);
+    // Chunk into 90-day windows so multi-year backfills (e.g. 730 days) never hit Meta Insights timeouts
+    const startDt = new Date(`${dateFrom}T00:00:00Z`);
+    const endDt = new Date(`${dateTo}T00:00:00Z`);
+    const windows: Array<{ since: string; until: string }> = [];
+    const cursor = new Date(startDt.getTime());
+    while (cursor <= endDt) {
+      const chunkEnd = new Date(cursor.getTime());
+      chunkEnd.setUTCDate(chunkEnd.getUTCDate() + 89);
+      const effectiveEnd = chunkEnd < endDt ? chunkEnd : endDt;
+      windows.push({
+        since: cursor.toISOString().slice(0, 10),
+        until: effectiveEnd.toISOString().slice(0, 10),
+      });
+      cursor.setUTCDate(cursor.getUTCDate() + 90);
+    }
 
-      for (const item of page.data || []) {
-        const actions = Array.isArray(item.actions) ? (item.actions as Array<{ action_type: string; value: string }>) : [];
-        const actionValues = Array.isArray(item.action_values)
-          ? (item.action_values as Array<{ action_type: string; value: string }>)
-          : [];
+    for (const win of windows) {
+      const params = new URLSearchParams({
+        level: 'ad',
+        time_increment: '1',
+        time_range: JSON.stringify({ since: win.since, until: win.until }),
+        fields,
+        limit: '500',
+        access_token: accessToken,
+      });
 
-        const purchaseAction = actions.find((a) =>
-          ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
-        );
-        const leadAction = actions.find((a) => ['lead', 'onsite_conversion.lead_grouped'].includes(a.action_type));
-        const purchaseValue = actionValues.find((a) =>
-          ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
-        );
+      let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
 
-        rows.push({
-          source: 'meta_ads',
-          connectionId: connection.id,
-          accountId: String(item.account_id || actId),
-          accountName: String(item.account_name || connection.accountName || actId),
-          date: String(item.date_start),
-          campaignId: String(item.campaign_id || ''),
-          campaign: String(item.campaign_name || ''),
-          adgroupId: String(item.adset_id || ''),
-          adgroupName: String(item.adset_name || ''),
-          adId: String(item.ad_id || ''),
-          adName: String(item.ad_name || ''),
-          channel: 'Paid Social',
-          currency: String(item.account_currency || connection.currency || 'USD'),
-          impressions: Number(item.impressions || 0),
-          clicks: Number(item.clicks || 0),
-          spend: Number(item.spend || 0),
-          conversions: Number(purchaseAction?.value || 0),
-          revenue: Number(purchaseValue?.value || 0),
-          sessions: 0,
-          users: 0,
-          pageviews: 0,
-          leads: Number(leadAction?.value || 0),
-          raw: item,
-        });
+      while (nextUrl) {
+        const page: {
+          data?: Array<Record<string, unknown>>;
+          paging?: { next?: string };
+        } = await fetchJsonWithRetry(nextUrl);
+
+        for (const item of page.data || []) {
+          const actions = Array.isArray(item.actions) ? (item.actions as Array<{ action_type: string; value: string }>) : [];
+          const actionValues = Array.isArray(item.action_values)
+            ? (item.action_values as Array<{ action_type: string; value: string }>)
+            : [];
+
+          const purchaseAction = actions.find((a) =>
+            ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
+          );
+          const leadAction = actions.find((a) => ['lead', 'onsite_conversion.lead_grouped'].includes(a.action_type));
+          const purchaseValue = actionValues.find((a) =>
+            ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
+          );
+
+          rows.push({
+            source: 'meta_ads',
+            connectionId: connection.id,
+            accountId: String(item.account_id || actId),
+            accountName: String(item.account_name || connection.accountName || actId),
+            date: String(item.date_start),
+            campaignId: String(item.campaign_id || ''),
+            campaign: String(item.campaign_name || ''),
+            adgroupId: String(item.adset_id || ''),
+            adgroupName: String(item.adset_name || ''),
+            adId: String(item.ad_id || ''),
+            adName: String(item.ad_name || ''),
+            channel: 'Paid Social',
+            currency: String(item.account_currency || connection.currency || 'USD'),
+            impressions: Number(item.impressions || 0),
+            clicks: Number(item.clicks || 0),
+            spend: Number(item.spend || 0),
+            conversions: Number(purchaseAction?.value || 0),
+            revenue: Number(purchaseValue?.value || 0),
+            sessions: 0,
+            users: 0,
+            pageviews: 0,
+            leads: Number(leadAction?.value || 0),
+            raw: item,
+          });
+        }
+
+        nextUrl = page.paging?.next || null;
       }
-
-      nextUrl = page.paging?.next || null;
     }
 
     return { rows };
