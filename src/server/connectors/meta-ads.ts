@@ -73,7 +73,17 @@ export const metaAdsConnector: ConnectorAdapter = {
 
     const results: Array<{ id: string; name: string; currency?: string; extra?: string }> = [];
     let nextUrl: string | null =
-      `${GRAPH_BASE}/me/adaccounts?fields=id,name,currency,business{name},account_status&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+      `${GRAPH_BASE}/me/adaccounts?fields=id,name,currency,account_status&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+
+    const STATUS_LABELS: Record<number, string> = {
+      1: 'Active',
+      2: 'Disabled',
+      3: 'Unsettled',
+      7: 'Pending Review',
+      9: 'In Grace Period',
+      100: 'Pending Closure',
+      101: 'Closed',
+    };
 
     while (nextUrl && results.length < 500) {
       const page: {
@@ -81,17 +91,18 @@ export const metaAdsConnector: ConnectorAdapter = {
           id: string;
           name?: string;
           currency?: string;
-          business?: { name?: string };
+          account_status?: number;
         }>;
         paging?: { next?: string };
       } = await fetchJsonWithRetry(nextUrl);
 
       for (const acc of page.data || []) {
+        const statusLabel = acc.account_status ? STATUS_LABELS[acc.account_status] : undefined;
         results.push({
           id: acc.id,
           name: acc.name || acc.id,
           currency: acc.currency,
-          extra: acc.business?.name,
+          extra: [acc.currency, statusLabel].filter(Boolean).join(' · ') || undefined,
         });
       }
       nextUrl = page.paging?.next || null;
