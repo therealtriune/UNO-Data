@@ -6,6 +6,7 @@ import { api } from '../api';
 
 interface Props {
   connection: ConnectionSummary;
+  existingAccountIds?: string[];
   onClose: () => void;
   onSaved: (message: string, kind?: 'success' | 'error') => void;
 }
@@ -17,7 +18,12 @@ interface DiscoveredAccount {
   extra?: string;
 }
 
-export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose, onSaved }) => {
+export const ConfigureConnectionModal: React.FC<Props> = ({
+  connection,
+  existingAccountIds = [],
+  onClose,
+  onSaved,
+}) => {
   const def = CONNECTOR_DEFINITIONS[connection.connectorId];
   const [name, setName] = useState(connection.name);
   const [accountId, setAccountId] = useState(connection.accountId || '');
@@ -26,12 +32,15 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
   const [lookbackDays, setLookbackDays] = useState(connection.lookbackDays || 30);
 
   const [accounts, setAccounts] = useState<DiscoveredAccount[]>([]);
+  const [addedIds, setAddedIds] = useState<string[]>(existingAccountIds);
   const [discovering, setDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [bulkAdding, setBulkAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const unconnectedAccounts = accounts.filter((a) => !addedIds.includes(a.id));
 
   const idLabel =
     connection.connectorId === 'ga4'
@@ -89,7 +98,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
         name: `${def.shortName} — ${acc.name}`,
         background: true,
       });
-      onSaved(`Added "${acc.name}" — syncing in the background!`, 'success');
+      setAddedIds((prev) => (prev.includes(acc.id) ? prev : [...prev, acc.id]));
+      onSaved(`Added "${acc.name}" as a separate connection — syncing in the background!`, 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -98,14 +108,13 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
   };
 
   const handleAddAll = async () => {
-    const others = accounts.filter((a) => a.id !== connection.accountId);
-    if (others.length === 0) return;
+    if (unconnectedAccounts.length === 0) return;
     setBulkAdding(true);
     setError(null);
     try {
       const res = await api.cloneConnectionAccountsBulk(
         connection.id,
-        others.map((acc) => ({
+        unconnectedAccounts.map((acc) => ({
           accountId: acc.id,
           accountName: acc.name,
           name: `${def.shortName} — ${acc.name}`,
@@ -181,7 +190,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
                   Discovered Accounts / Properties ({accounts.length})
                 </label>
                 <div className="flex-row" style={{ gap: 6 }}>
-                  {accounts.length > 1 && (
+                  {unconnectedAccounts.length > 0 && (
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -189,7 +198,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
                       disabled={bulkAdding || discovering}
                     >
                       <Plus size={12} />
-                      {bulkAdding ? 'Adding All…' : `Add All (${accounts.length - (connection.accountId ? 1 : 0)})`}
+                      {bulkAdding ? 'Adding All…' : `Add Remaining (${unconnectedAccounts.length})`}
                     </button>
                   )}
                   <button
@@ -207,15 +216,17 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
               {accounts.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
                   {accounts.map((acc) => {
-                    const selected = accountId === acc.id;
+                    const isCurrent = acc.id === connection.accountId;
+                    const isSelected = accountId === acc.id;
+                    const isAlreadyAdded = addedIds.includes(acc.id);
                     return (
                       <div
                         key={acc.id}
                         style={{
                           padding: '8px 10px',
                           borderRadius: 8,
-                          border: selected ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                          background: selected ? 'var(--accent-primary-soft)' : 'var(--bg-surface)',
+                          border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                          background: isSelected ? 'var(--accent-primary-soft)' : 'var(--bg-surface)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
@@ -240,16 +251,22 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
                             {acc.extra ? ` · ${acc.extra}` : ''}
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={cloningId === acc.id}
-                          onClick={() => void handleCloneAccount(acc)}
-                          title="Add as an additional separate connection using this same login"
-                        >
-                          <Plus size={12} />
-                          {cloningId === acc.id ? 'Adding…' : 'Add'}
-                        </button>
+                        {isCurrent ? (
+                          <span className="badge badge-coral">Current</span>
+                        ) : isAlreadyAdded ? (
+                          <span className="badge badge-ok">Connected</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={cloningId === acc.id}
+                            onClick={() => void handleCloneAccount(acc)}
+                            title="Add as a separate new connection using this same login"
+                          >
+                            <Plus size={12} />
+                            {cloningId === acc.id ? 'Adding…' : 'Add New'}
+                          </button>
+                        )}
                       </div>
                     );
                   })}

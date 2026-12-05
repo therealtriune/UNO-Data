@@ -280,6 +280,15 @@ export function createConnectionsRouter(
       const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
       const name = String(body.name || `${def.shortName} — ${accountName}`).trim();
 
+      // Prevent accidental duplicates for the same connector + accountId
+      const existing = await repo.listConnections();
+      const duplicate = existing.find(
+        (c) => c.connectorId === sourceConn.connectorId && c.accountId === rawAccountId
+      );
+      if (duplicate) {
+        return res.status(200).json({ connection: duplicate, alreadyExists: true });
+      }
+
       const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
       else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;

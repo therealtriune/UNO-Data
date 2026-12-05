@@ -289,6 +289,9 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
       {configuringConn && (
         <ConfigureConnectionModal
           connection={configuringConn}
+          existingAccountIds={connections
+            .filter((c) => c.connectorId === configuringConn.connectorId && c.accountId)
+            .map((c) => c.accountId as string)}
           onClose={() => setConfiguringConn(null)}
           onSaved={(msg, kind) => {
             onToast(msg, kind || 'success');
