@@ -3,10 +3,11 @@
  * Looker Studio Community Connector for UNO Marketing Creative.
  *
  * Deployment:
- * 1. Open https://script.google.com and create a new Apps Script project.
- * 2. Paste this file into Code.gs and appsscript.json into the manifest.
- * 3. Deploy > Test deployments (or Publish) > Copy the Deployment ID.
- * 4. Open https://lookerstudio.google.com/datasources/create?connectorId=<DEPLOYMENT_ID>
+ * 1. Open https://script.google.com and create a new Apps Script project ("UNO Data").
+ * 2. Paste this file into Code.gs.
+ * 3. In Project Settings (gear icon), check "Show appsscript.json manifest file in editor",
+ *    then paste appsscript.json from UNO Data > Destinations.
+ * 4. Click Deploy > Test deployments > Copy the Deployment ID (or click the Looker Studio link).
  */
 
 var cc = DataStudioApp.createCommunityConnector();
@@ -26,25 +27,31 @@ function getConfig() {
 
   config.newInfo()
     .setId('instructions')
-    .setText('Connect your self-hosted UNO Data server to blend ad platforms, GA4, commerce, and CRM metrics directly inside Looker Studio.');
+    .setText('UNO Data — All Your Data In One Place. Connect your Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, Stripe, HubSpot, and Salesforce data directly inside Looker Studio.');
 
   config.newTextInput()
     .setId('baseUrl')
     .setName('UNO Data Base URL')
-    .setHelpText('Your Railway or self-hosted server URL without trailing slash (e.g. https://uno-data.up.railway.app).')
-    .setPlaceholder('https://your-uno-data.up.railway.app');
+    .setHelpText('Your UNO Data URL without trailing slash (default: https://data.unomarketing.net).')
+    .setPlaceholder('https://data.unomarketing.net');
 
   config.newTextInput()
     .setId('apiKey')
     .setName('API Key')
-    .setHelpText('Generate a read-only API key in UNO Data > Settings > API Keys.')
+    .setHelpText('Generate a read-only API key in UNO Data > API Keys & Settings.')
     .setPlaceholder('uno_live_...');
 
   config.newTextInput()
     .setId('sources')
-    .setName('Connectors Filter (Optional)')
-    .setHelpText('Comma-separated sources (e.g. meta_ads,google_ads,ga4) or leave blank for all connected sources.')
+    .setName('Platforms Filter (Optional)')
+    .setHelpText('Comma-separated platforms (e.g. meta_ads,google_ads,ga4,tiktok_ads,linkedin_ads) or leave blank for all.')
     .setPlaceholder('all');
+
+  config.newTextInput()
+    .setId('accounts')
+    .setName('Accounts Filter (Optional)')
+    .setHelpText('Comma-separated Account IDs or Account Names (e.g. Keck Medicine USC) to scope this report to specific client accounts, or leave blank for all.')
+    .setPlaceholder('All connected accounts');
 
   config.setDateRangeRequired(true);
   return config.build();
@@ -78,6 +85,7 @@ function getFields() {
 
   fields.newMetric().setId('ctr').setName('CTR').setType(types.PERCENT).setFormula('SUM($clicks) / SUM($impressions)');
   fields.newMetric().setId('cpc').setName('CPC').setType(types.CURRENCY_USD).setFormula('SUM($spend) / SUM($clicks)');
+  fields.newMetric().setId('cpm').setName('CPM').setType(types.CURRENCY_USD).setFormula('(SUM($spend) / SUM($impressions)) * 1000');
   fields.newMetric().setId('cpa').setName('CPA').setType(types.CURRENCY_USD).setFormula('SUM($spend) / SUM($conversions)');
   fields.newMetric().setId('roas').setName('ROAS').setType(types.NUMBER).setFormula('SUM($revenue) / SUM($spend)');
 
@@ -88,15 +96,28 @@ function getSchema() {
   return { schema: getFields().build() };
 }
 
+var NUMERIC_FIELDS = {
+  spend: true,
+  impressions: true,
+  clicks: true,
+  conversions: true,
+  revenue: true,
+  sessions: true,
+  users: true,
+  pageviews: true,
+  leads: true
+};
+
 function getData(request) {
   var params = request.configParams || {};
-  var baseUrl = (params.baseUrl || '').replace(/\/+$/, '');
-  var apiKey = params.apiKey || '';
+  var baseUrl = (params.baseUrl || 'https://data.unomarketing.net').trim().replace(/\/+$/, '');
+  var apiKey = (params.apiKey || '').trim();
   var sources = (params.sources || '').trim();
+  var accounts = (params.accounts || '').trim();
 
-  if (!baseUrl || !apiKey) {
+  if (!apiKey) {
     cc.newUserError()
-      .setText('Please provide both your UNO Data Base URL and API Key in connector configuration.')
+      .setText('Please enter your UNO Data API Key (generate one in UNO Data > API Keys & Settings).')
       .throwException();
   }
 
@@ -109,7 +130,7 @@ function getData(request) {
     'api_key=' + encodeURIComponent(apiKey),
     'fields=' + encodeURIComponent(requestedIds.join(',')),
     'format=json',
-    'limit=50000'
+    'limit=100000'
   ];
 
   if (request.dateRange && request.dateRange.startDate && request.dateRange.endDate) {
@@ -119,8 +140,12 @@ function getData(request) {
     queryParts.push('date_preset=last_30d');
   }
 
-  if (sources && sources !== 'all') {
+  if (sources && sources.toLowerCase() !== 'all') {
     queryParts.push('source=' + encodeURIComponent(sources));
+  }
+
+  if (accounts) {
+    queryParts.push('select_accounts=' + encodeURIComponent(accounts));
   }
 
   var url = baseUrl + '/api/v1/all?' + queryParts.join('&');
@@ -142,7 +167,10 @@ function getData(request) {
       if (fieldId === 'date' && typeof val === 'string') {
         return val.replace(/-/g, '');
       }
-      return val === undefined || val === null ? '' : val;
+      if (NUMERIC_FIELDS[fieldId]) {
+        return Number(val || 0);
+      }
+      return val === undefined || val === null ? '' : String(val);
     });
     return { values: values };
   });
