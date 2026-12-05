@@ -124,26 +124,27 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistChanges = async (syncNow: boolean) => {
     setError(null);
     setSaving(true);
     try {
       const res = await api.updateConnection(connection.id, {
         name: name.trim(),
         accountId: accountId.trim(),
-        accountName: accountName.trim() || accountId.trim(),
+        accountName: accountName.trim() || name.trim() || accountId.trim(),
         loginCustomerId: loginCustomerId.trim() || undefined,
         lookbackDays: Number(lookbackDays) || 30,
-        syncNow: true,
+        syncNow,
       });
       if (res.syncWarning) {
         onSaved(`Saved settings, but sync returned: ${res.syncWarning}`, 'error');
-      } else {
+      } else if (syncNow) {
         onSaved(
           `Updated ${name.trim()} and synced ${res.syncResult?.rowsProcessed ?? 0} rows!`,
           'success'
         );
+      } else {
+        onSaved(`Renamed "${name.trim()}" and updated stored rows.`, 'success');
       }
       onClose();
     } catch (err) {
@@ -151,6 +152,11 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistChanges(false);
   };
 
   return (
@@ -300,29 +306,49 @@ export const ConfigureConnectionModal: React.FC<Props> = ({ connection, onClose,
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Display Name</label>
+              <label className="field-label">Connection Label</label>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+              <span className="field-help">Shown in your Sources list.</span>
             </div>
             <div className="field-group">
-              <label className="field-label">Lookback Window (Days)</label>
+              <label className="field-label">Account Name (API / Sheets / Looker)</label>
               <input
-                type="number"
-                min={1}
-                max={1095}
                 className="input"
-                value={lookbackDays}
-                onChange={(e) => setLookbackDays(Number(e.target.value))}
+                placeholder="e.g. Keck Medicine USC"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
               />
+              <span className="field-help">Updates account_name across existing &amp; future rows.</span>
             </div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">Lookback Window (Days)</label>
+            <input
+              type="number"
+              min={1}
+              max={1095}
+              className="input"
+              value={lookbackDays}
+              onChange={(e) => setLookbackDays(Number(e.target.value))}
+            />
           </div>
         </form>
 
         <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" form="configure-conn-form" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving & Syncing…' : 'Save & Sync Now'}
+          <button type="submit" form="configure-conn-form" className="btn btn-secondary" disabled={saving}>
+            {saving ? 'Saving…' : 'Save Changes'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving}
+            onClick={() => void persistChanges(true)}
+          >
+            {saving ? 'Syncing…' : 'Save & Sync Now'}
           </button>
         </div>
       </div>

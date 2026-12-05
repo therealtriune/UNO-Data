@@ -153,17 +153,15 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                       </td>
                       <td>
                         <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
-                          {conn.authMode !== 'demo' && (
-                            <button
-                              type="button"
-                              className={`btn ${!conn.accountId || conn.status === 'error' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                              onClick={() => setConfiguringConn(conn)}
-                              title="Pick account/property ID or add additional accounts from this login"
-                            >
-                              <SlidersHorizontal size={12} />
-                              {!conn.accountId ? 'Select Account' : 'Configure'}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className={`btn ${!conn.accountId || conn.status === 'error' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                            onClick={() => setConfiguringConn(conn)}
+                            title="Rename account, pick account/property ID, or add additional accounts"
+                          >
+                            <SlidersHorizontal size={12} />
+                            {!conn.accountId ? 'Select Account' : 'Configure'}
+                          </button>
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"

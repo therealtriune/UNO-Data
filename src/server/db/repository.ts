@@ -161,6 +161,13 @@ export class Repository {
       ]
     );
 
+    if (patch.accountName && patch.accountName.trim()) {
+      await this.db.query(
+        'UPDATE metrics_daily SET account_name = $2 WHERE connection_id = $1',
+        [id, patch.accountName.trim()]
+      );
+    }
+
     const updated = await this.getConnectionWithSecrets(id);
     if (!updated) return null;
     const { credentials: _hidden, ...summary } = updated;

@@ -195,7 +195,7 @@ export const metaAdsConnector: ConnectorAdapter = {
             source: 'meta_ads',
             connectionId: connection.id,
             accountId: String(item.account_id || actId),
-            accountName: String(item.account_name || connection.accountName || actId),
+            accountName: String(connection.accountName || item.account_name || actId),
             date: String(item.date_start),
             campaignId: String(item.campaign_id || ''),
             campaign: String(item.campaign_name || ''),
