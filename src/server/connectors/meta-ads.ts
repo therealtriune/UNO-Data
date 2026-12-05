@@ -134,12 +134,41 @@ export const metaAdsConnector: ConnectorAdapter = {
       'adset_name',
       'ad_id',
       'ad_name',
+      'objective',
+      'buying_type',
       'impressions',
+      'reach',
+      'frequency',
       'clicks',
+      'unique_clicks',
+      'inline_link_clicks',
+      'outbound_clicks',
       'spend',
       'actions',
       'action_values',
+      'video_play_actions',
+      'video_thruplay_watched_actions',
+      'video_p25_watched_actions',
+      'video_p50_watched_actions',
+      'video_p75_watched_actions',
+      'video_p100_watched_actions',
     ].join(',');
+
+    const pickAction = (
+      rawList: unknown,
+      preferredTypes?: string[]
+    ): number => {
+      if (!Array.isArray(rawList)) return 0;
+      const list = rawList as Array<{ action_type?: string; value?: string | number }>;
+      if (preferredTypes && preferredTypes.length > 0) {
+        for (const t of preferredTypes) {
+          const match = list.find((a) => a.action_type === t);
+          if (match && match.value !== undefined) return Number(match.value || 0);
+        }
+        return 0;
+      }
+      return list.reduce((sum, a) => sum + Number(a.value || 0), 0);
+    };
 
     const rows: NormalizedMetricRow[] = [];
 
@@ -178,18 +207,74 @@ export const metaAdsConnector: ConnectorAdapter = {
         } = await fetchJsonWithRetry(nextUrl);
 
         for (const item of page.data || []) {
-          const actions = Array.isArray(item.actions) ? (item.actions as Array<{ action_type: string; value: string }>) : [];
-          const actionValues = Array.isArray(item.action_values)
-            ? (item.action_values as Array<{ action_type: string; value: string }>)
-            : [];
+          const impressions = Number(item.impressions || 0);
+          const reach = Number(item.reach || 0);
+          const frequency = Number(item.frequency || (reach > 0 ? impressions / reach : 0));
 
-          const purchaseAction = actions.find((a) =>
-            ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
-          );
-          const leadAction = actions.find((a) => ['lead', 'onsite_conversion.lead_grouped'].includes(a.action_type));
-          const purchaseValue = actionValues.find((a) =>
-            ['purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase'].includes(a.action_type)
-          );
+          const conversions = pickAction(item.actions, [
+            'purchase',
+            'omni_purchase',
+            'offsite_conversion.fb_pixel_purchase',
+          ]);
+          const revenue = pickAction(item.action_values, [
+            'purchase',
+            'omni_purchase',
+            'offsite_conversion.fb_pixel_purchase',
+          ]);
+          const leads = pickAction(item.actions, [
+            'lead',
+            'onsite_conversion.lead_grouped',
+            'offsite_conversion.fb_pixel_lead',
+          ]);
+          const linkClicks =
+            Number(item.inline_link_clicks || 0) || pickAction(item.actions, ['link_click']);
+          const outboundClicks = pickAction(item.outbound_clicks, ['outbound_click']) || pickAction(item.outbound_clicks);
+          const landingPageViews = pickAction(item.actions, ['landing_page_view', 'omni_landing_page_view']);
+          const engagements = pickAction(item.actions, ['post_engagement']);
+          const companyPageClicks = pickAction(item.actions, ['page_engagement']);
+          const reactions = pickAction(item.actions, ['post_reaction']);
+          const comments = pickAction(item.actions, ['comment']);
+          const shares = pickAction(item.actions, ['post']);
+          const saves = pickAction(item.actions, ['onsite_conversion.post_save']);
+          const follows = pickAction(item.actions, ['like']);
+          const videoViews =
+            pickAction(item.actions, ['video_view']) ||
+            pickAction(item.video_play_actions, ['video_view']) ||
+            pickAction(item.video_play_actions);
+          const videoThruplays =
+            pickAction(item.video_thruplay_watched_actions, ['video_view']) ||
+            pickAction(item.video_thruplay_watched_actions);
+          const videoP25 =
+            pickAction(item.video_p25_watched_actions, ['video_view']) ||
+            pickAction(item.video_p25_watched_actions);
+          const videoP50 =
+            pickAction(item.video_p50_watched_actions, ['video_view']) ||
+            pickAction(item.video_p50_watched_actions);
+          const videoP75 =
+            pickAction(item.video_p75_watched_actions, ['video_view']) ||
+            pickAction(item.video_p75_watched_actions);
+          const videoP100 =
+            pickAction(item.video_p100_watched_actions, ['video_view']) ||
+            pickAction(item.video_p100_watched_actions);
+          const addToCart = pickAction(item.actions, [
+            'add_to_cart',
+            'omni_add_to_cart',
+            'offsite_conversion.fb_pixel_add_to_cart',
+          ]);
+          const initiateCheckout = pickAction(item.actions, [
+            'initiate_checkout',
+            'omni_initiated_checkout',
+            'offsite_conversion.fb_pixel_initiate_checkout',
+          ]);
+          const completeRegistration = pickAction(item.actions, [
+            'complete_registration',
+            'omni_complete_registration',
+            'offsite_conversion.fb_pixel_complete_registration',
+          ]);
+          const messagingConversations = pickAction(item.actions, [
+            'onsite_conversion.messaging_conversation_started_7d',
+            'onsite_conversion.messaging_first_reply',
+          ]);
 
           rows.push({
             source: 'meta_ads',
@@ -197,23 +282,55 @@ export const metaAdsConnector: ConnectorAdapter = {
             accountId: String(item.account_id || actId),
             accountName: String(connection.accountName || item.account_name || actId),
             date: String(item.date_start),
+            campaignGroup: '',
             campaignId: String(item.campaign_id || ''),
             campaign: String(item.campaign_name || ''),
+            objective: String(item.objective || ''),
+            buyingType: String(item.buying_type || ''),
             adgroupId: String(item.adset_id || ''),
             adgroupName: String(item.adset_name || ''),
             adId: String(item.ad_id || ''),
             adName: String(item.ad_name || ''),
             channel: 'Paid Social',
             currency: String(item.account_currency || connection.currency || 'USD'),
-            impressions: Number(item.impressions || 0),
+            impressions,
+            reach,
+            frequency,
             clicks: Number(item.clicks || 0),
+            uniqueClicks: Number(item.unique_clicks || 0),
+            linkClicks,
+            outboundClicks,
+            landingPageViews,
             spend: Number(item.spend || 0),
-            conversions: Number(purchaseAction?.value || 0),
-            revenue: Number(purchaseValue?.value || 0),
+            engagements,
+            reactions,
+            comments,
+            shares,
+            saves,
+            follows,
+            companyPageClicks,
+            otherEngagements: 0,
+            videoViews,
+            videoThruplays,
+            videoP25,
+            videoP50,
+            videoP75,
+            videoP100,
+            conversions,
+            postClickConversions: 0,
+            postViewConversions: 0,
+            revenue,
             sessions: 0,
             users: 0,
             pageviews: 0,
-            leads: Number(leadAction?.value || 0),
+            leads,
+            leadFormOpens: 0,
+            addToCart,
+            initiateCheckout,
+            completeRegistration,
+            messagingConversations,
+            sends: 0,
+            opens: 0,
             raw: item,
           });
         }

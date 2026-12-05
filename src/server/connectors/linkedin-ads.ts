@@ -179,16 +179,37 @@ export const linkedinAdsConnector: ConnectorAdapter = {
       throw new Error('LinkedIn Ads requires accessToken and accountId.');
     }
 
-    // Best-effort campaign ID -> Campaign Name lookup
-    const campaignNames = new Map<string, string>();
+    // Best-effort Campaign Group ID -> Name lookup
+    const campaignGroupNames = new Map<string, string>();
+    try {
+      const grpRes = await fetchJsonWithRetry<{
+        elements?: Array<{ id: number; name?: string }>;
+      }>(
+        `https://api.linkedin.com/rest/adAccounts/${encodeURIComponent(accountId)}/adCampaignGroups?q=search&pageSize=500`,
+        { headers: linkedInHeaders(accessToken) }
+      );
+      for (const grp of grpRes.elements || []) {
+        if (grp.name) campaignGroupNames.set(String(grp.id), grp.name);
+      }
+    } catch {
+      // Optional enrichment
+    }
+
+    // Best-effort Campaign ID -> Name, Campaign Group, Objective lookup
+    const campaignMeta = new Map<string, { name: string; campaignGroup: string; objective: string }>();
     try {
       const cmpRes = await fetchJsonWithRetry<{
-        elements?: Array<{ id: number; name?: string }>;
+        elements?: Array<{ id: number; name?: string; campaignGroup?: string; objectiveType?: string }>;
       }>(`https://api.linkedin.com/rest/adAccounts/${encodeURIComponent(accountId)}/adCampaigns?q=search&pageSize=500`, {
         headers: linkedInHeaders(accessToken),
       });
       for (const cmp of cmpRes.elements || []) {
-        if (cmp.name) campaignNames.set(String(cmp.id), cmp.name);
+        const grpId = cmp.campaignGroup ? cmp.campaignGroup.split(':').pop() || '' : '';
+        campaignMeta.set(String(cmp.id), {
+          name: cmp.name || `Campaign ${cmp.id}`,
+          campaignGroup: campaignGroupNames.get(grpId) || (grpId ? `Group ${grpId}` : ''),
+          objective: cmp.objectiveType || '',
+        });
       }
     } catch {
       // Fall back to Campaign <id>
@@ -197,33 +218,155 @@ export const linkedinAdsConnector: ConnectorAdapter = {
     const [sy, sm, sd] = dateFrom.split('-').map(Number);
     const [ey, em, ed] = dateTo.split('-').map(Number);
     const accountUrn = encodeURIComponent(`urn:li:sponsoredAccount:${accountId}`);
-
-    const url =
+    const baseAnalyticsUrl =
       `https://api.linkedin.com/rest/adAnalytics?q=analytics&pivot=CAMPAIGN&timeGranularity=DAILY` +
       `&dateRange=(start:(year:${sy},month:${sm},day:${sd}),end:(year:${ey},month:${em},day:${ed}))` +
-      `&accounts=List(${accountUrn})` +
-      `&fields=dateRange,pivotValues,impressions,clicks,costInLocalCurrency,externalWebsiteConversions,oneClickLeads,conversionValueInLocalCurrency`;
+      `&accounts=List(${accountUrn})`;
 
-    const res = await fetchJsonWithRetry<{
-      elements?: Array<{
-        dateRange?: { start?: { year: number; month: number; day: number } };
-        pivotValues?: string[];
-        impressions?: number;
-        clicks?: number;
-        costInLocalCurrency?: string;
-        externalWebsiteConversions?: number;
-        oneClickLeads?: number;
-        conversionValueInLocalCurrency?: string;
-      }>;
-    }>(url, { headers: linkedInHeaders(accessToken) });
+    type LinkedInAnalyticsElement = {
+      dateRange?: { start?: { year: number; month: number; day: number } };
+      pivotValues?: string[];
+      impressions?: number;
+      clicks?: number;
+      costInLocalCurrency?: string;
+      landingPageClicks?: number;
+      companyPageClicks?: number;
+      cardClicks?: number;
+      approximateMemberReach?: number;
+      externalWebsiteConversions?: number;
+      externalWebsitePostClickConversions?: number;
+      externalWebsitePostViewConversions?: number;
+      conversionValueInLocalCurrency?: string;
+      oneClickLeads?: number;
+      oneClickLeadFormOpens?: number;
+      sends?: number;
+      opens?: number;
+      totalEngagements?: number;
+      likes?: number;
+      reactions?: number;
+      comments?: number;
+      shares?: number;
+      follows?: number;
+      otherEngagements?: number;
+      videoStarts?: number;
+      videoViews?: number;
+      videoFirstQuartileCompletions?: number;
+      videoMidpointCompletions?: number;
+      videoThirdQuartileCompletions?: number;
+      videoCompletions?: number;
+      fullScreenPlays?: number;
+    };
 
-    const rows: NormalizedMetricRow[] = (res.elements || []).map((el) => {
+    const fetchAnalyticsBatch = async (fieldsList: string[]): Promise<LinkedInAnalyticsElement[]> => {
+      const res = await fetchJsonWithRetry<{ elements?: LinkedInAnalyticsElement[] }>(
+        `${baseAnalyticsUrl}&fields=${fieldsList.join(',')}`,
+        { headers: linkedInHeaders(accessToken) }
+      );
+      return res.elements || [];
+    };
+
+    // LinkedIn enforces a 20-field maximum per /rest/adAnalytics call — split cleanly into two <=17-field calls
+    const batch1Fields = [
+      'dateRange',
+      'pivotValues',
+      'impressions',
+      'clicks',
+      'costInLocalCurrency',
+      'landingPageClicks',
+      'companyPageClicks',
+      'cardClicks',
+      'approximateMemberReach',
+      'externalWebsiteConversions',
+      'externalWebsitePostClickConversions',
+      'externalWebsitePostViewConversions',
+      'conversionValueInLocalCurrency',
+      'oneClickLeads',
+      'oneClickLeadFormOpens',
+      'sends',
+      'opens',
+    ];
+
+    let batch1Elements: LinkedInAnalyticsElement[];
+    try {
+      batch1Elements = await fetchAnalyticsBatch(batch1Fields);
+    } catch {
+      // Fallback without approximateMemberReach if unsupported for the requested range/account
+      try {
+        batch1Elements = await fetchAnalyticsBatch(batch1Fields.filter((f) => f !== 'approximateMemberReach'));
+      } catch {
+        batch1Elements = await fetchAnalyticsBatch([
+          'dateRange',
+          'pivotValues',
+          'impressions',
+          'clicks',
+          'costInLocalCurrency',
+          'externalWebsiteConversions',
+          'oneClickLeads',
+          'conversionValueInLocalCurrency',
+        ]);
+      }
+    }
+
+    const batch2Fields = [
+      'dateRange',
+      'pivotValues',
+      'totalEngagements',
+      'likes',
+      'reactions',
+      'comments',
+      'shares',
+      'follows',
+      'otherEngagements',
+      'videoStarts',
+      'videoViews',
+      'videoFirstQuartileCompletions',
+      'videoMidpointCompletions',
+      'videoThirdQuartileCompletions',
+      'videoCompletions',
+      'fullScreenPlays',
+    ];
+
+    let batch2Elements: LinkedInAnalyticsElement[] = [];
+    try {
+      batch2Elements = await fetchAnalyticsBatch(batch2Fields);
+    } catch (err) {
+      console.warn('[linkedin_ads] Secondary engagement/video batch skipped:', err instanceof Error ? err.message : String(err));
+    }
+
+    const keyFor = (el: LinkedInAnalyticsElement): { key: string; date: string; campaignId: string } => {
       const start = el.dateRange?.start;
       const date = start
         ? `${start.year}-${String(start.month).padStart(2, '0')}-${String(start.day).padStart(2, '0')}`
         : dateFrom;
       const pivotUrn = el.pivotValues?.[0] || '';
       const campaignId = pivotUrn.split(':').pop() || pivotUrn;
+      return { key: `${date}|${campaignId}`, date, campaignId };
+    };
+
+    const merged = new Map<string, { date: string; campaignId: string; el: LinkedInAnalyticsElement }>();
+    for (const el of batch1Elements) {
+      const { key, date, campaignId } = keyFor(el);
+      merged.set(key, { date, campaignId, el: { ...el } });
+    }
+    for (const el of batch2Elements) {
+      const { key, date, campaignId } = keyFor(el);
+      const existing = merged.get(key);
+      if (existing) {
+        existing.el = { ...existing.el, ...el };
+      } else {
+        merged.set(key, { date, campaignId, el: { ...el } });
+      }
+    }
+
+    const rows: NormalizedMetricRow[] = Array.from(merged.values()).map(({ date, campaignId, el }) => {
+      const meta = campaignMeta.get(campaignId);
+      const impressions = Number(el.impressions || 0);
+      const reach = Number(el.approximateMemberReach || 0);
+      const frequency = reach > 0 ? Number((impressions / reach).toFixed(4)) : 0;
+      const landingPageClicks = Number(el.landingPageClicks || 0);
+      const likes = Number(el.likes || 0);
+      const otherReactions = Number(el.reactions || 0);
+      const videoCompletions = Number(el.videoCompletions || 0);
 
       return {
         source: 'linkedin_ads',
@@ -231,23 +374,55 @@ export const linkedinAdsConnector: ConnectorAdapter = {
         accountId,
         accountName: connection.accountName || `Account ${accountId}`,
         date,
+        campaignGroup: meta?.campaignGroup || '',
         campaignId,
-        campaign: campaignNames.get(campaignId) || `Campaign ${campaignId}`,
+        campaign: meta?.name || `Campaign ${campaignId}`,
+        objective: meta?.objective || '',
+        buyingType: '',
         adgroupId: '',
-        adgroupName: '',
+        adgroupName: meta?.campaignGroup || '',
         adId: '',
         adName: '',
         channel: 'Paid Social',
         currency: connection.currency || 'USD',
-        impressions: Number(el.impressions || 0),
+        impressions,
+        reach,
+        frequency,
         clicks: Number(el.clicks || 0),
+        uniqueClicks: 0,
+        linkClicks: landingPageClicks,
+        outboundClicks: landingPageClicks,
+        landingPageViews: landingPageClicks,
         spend: Number(el.costInLocalCurrency || 0),
+        engagements: Number(el.totalEngagements || 0),
+        reactions: likes + otherReactions,
+        comments: Number(el.comments || 0),
+        shares: Number(el.shares || 0),
+        saves: 0,
+        follows: Number(el.follows || 0),
+        companyPageClicks: Number(el.companyPageClicks || 0),
+        otherEngagements: Number(el.otherEngagements || 0) + Number(el.cardClicks || 0),
+        videoViews: Number(el.videoViews || 0),
+        videoThruplays: videoCompletions,
+        videoP25: Number(el.videoFirstQuartileCompletions || 0),
+        videoP50: Number(el.videoMidpointCompletions || 0),
+        videoP75: Number(el.videoThirdQuartileCompletions || 0),
+        videoP100: videoCompletions,
         conversions: Number(el.externalWebsiteConversions || 0),
+        postClickConversions: Number(el.externalWebsitePostClickConversions || 0),
+        postViewConversions: Number(el.externalWebsitePostViewConversions || 0),
         revenue: Number(el.conversionValueInLocalCurrency || 0),
         sessions: 0,
         users: 0,
         pageviews: 0,
         leads: Number(el.oneClickLeads || 0),
+        leadFormOpens: Number(el.oneClickLeadFormOpens || 0),
+        addToCart: 0,
+        initiateCheckout: 0,
+        completeRegistration: 0,
+        messagingConversations: 0,
+        sends: Number(el.sends || 0),
+        opens: Number(el.opens || 0),
         raw: el as unknown as Record<string, unknown>,
       };
     });

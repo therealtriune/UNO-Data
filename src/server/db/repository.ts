@@ -252,7 +252,8 @@ export class Repository {
     }
 
     const batchList = Array.from(deduped.values());
-    const chunkSize = 100;
+    const chunkSize = 50;
+    const colsPerRow = 55;
     let total = 0;
 
     for (let i = 0; i < batchList.length; i += chunkSize) {
@@ -261,18 +262,21 @@ export class Repository {
       const placeholders: string[] = [];
 
       chunk.forEach((row, idx) => {
-        const base = idx * 23;
-        placeholders.push(
-          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16},$${base + 17},$${base + 18},$${base + 19},$${base + 20},$${base + 21},$${base + 22},$${base + 23})`
-        );
+        const base = idx * colsPerRow;
+        const nums: string[] = [];
+        for (let c = 1; c <= colsPerRow; c++) nums.push(`$${base + c}`);
+        placeholders.push(`(${nums.join(',')})`);
         values.push(
           row.connectionId,
           row.source,
           row.accountId || '',
           row.accountName || '',
           row.date,
+          row.campaignGroup || '',
           row.campaignId || '',
           row.campaign || '',
+          row.objective || '',
+          row.buyingType || '',
           row.adgroupId || '',
           row.adgroupName || '',
           row.adId || '',
@@ -280,14 +284,43 @@ export class Repository {
           row.channel || '',
           row.currency || 'USD',
           Number(row.impressions || 0),
+          Number(row.reach || 0),
+          Number(row.frequency || 0),
           Number(row.clicks || 0),
+          Number(row.uniqueClicks || 0),
+          Number(row.linkClicks || 0),
+          Number(row.outboundClicks || 0),
+          Number(row.landingPageViews || 0),
           Number(row.spend || 0),
+          Number(row.engagements || 0),
+          Number(row.reactions || 0),
+          Number(row.comments || 0),
+          Number(row.shares || 0),
+          Number(row.saves || 0),
+          Number(row.follows || 0),
+          Number(row.companyPageClicks || 0),
+          Number(row.otherEngagements || 0),
+          Number(row.videoViews || 0),
+          Number(row.videoThruplays || 0),
+          Number(row.videoP25 || 0),
+          Number(row.videoP50 || 0),
+          Number(row.videoP75 || 0),
+          Number(row.videoP100 || 0),
           Number(row.conversions || 0),
+          Number(row.postClickConversions || 0),
+          Number(row.postViewConversions || 0),
           Number(row.revenue || 0),
           Number(row.sessions || 0),
           Number(row.users || 0),
           Number(row.pageviews || 0),
           Number(row.leads || 0),
+          Number(row.leadFormOpens || 0),
+          Number(row.addToCart || 0),
+          Number(row.initiateCheckout || 0),
+          Number(row.completeRegistration || 0),
+          Number(row.messagingConversations || 0),
+          Number(row.sends || 0),
+          Number(row.opens || 0),
           row.raw ? JSON.stringify(row.raw) : null
         );
       });
@@ -295,27 +328,65 @@ export class Repository {
       await this.db.query(
         `INSERT INTO metrics_daily (
           connection_id, source, account_id, account_name, date,
-          campaign_id, campaign, adgroup_id, adgroup_name, ad_id, ad_name,
-          channel, currency, impressions, clicks, spend, conversions, revenue,
-          sessions, users, pageviews, leads, raw_json
+          campaign_group, campaign_id, campaign, objective, buying_type,
+          adgroup_id, adgroup_name, ad_id, ad_name, channel, currency,
+          impressions, reach, frequency, clicks, unique_clicks, link_clicks, outbound_clicks, landing_page_views,
+          spend, engagements, reactions, comments, shares, saves, follows, company_page_clicks, other_engagements,
+          video_views, video_thruplays, video_p25, video_p50, video_p75, video_p100,
+          conversions, post_click_conversions, post_view_conversions, revenue,
+          sessions, users, pageviews, leads, lead_form_opens,
+          add_to_cart, initiate_checkout, complete_registration, messaging_conversations,
+          sends, opens, raw_json
         ) VALUES ${placeholders.join(',')}
         ON CONFLICT (connection_id, source, account_id, date, campaign_id, adgroup_id, ad_id)
         DO UPDATE SET
           account_name = EXCLUDED.account_name,
+          campaign_group = EXCLUDED.campaign_group,
           campaign = EXCLUDED.campaign,
+          objective = EXCLUDED.objective,
+          buying_type = EXCLUDED.buying_type,
           adgroup_name = EXCLUDED.adgroup_name,
           ad_name = EXCLUDED.ad_name,
           channel = EXCLUDED.channel,
           currency = EXCLUDED.currency,
           impressions = EXCLUDED.impressions,
+          reach = EXCLUDED.reach,
+          frequency = EXCLUDED.frequency,
           clicks = EXCLUDED.clicks,
+          unique_clicks = EXCLUDED.unique_clicks,
+          link_clicks = EXCLUDED.link_clicks,
+          outbound_clicks = EXCLUDED.outbound_clicks,
+          landing_page_views = EXCLUDED.landing_page_views,
           spend = EXCLUDED.spend,
+          engagements = EXCLUDED.engagements,
+          reactions = EXCLUDED.reactions,
+          comments = EXCLUDED.comments,
+          shares = EXCLUDED.shares,
+          saves = EXCLUDED.saves,
+          follows = EXCLUDED.follows,
+          company_page_clicks = EXCLUDED.company_page_clicks,
+          other_engagements = EXCLUDED.other_engagements,
+          video_views = EXCLUDED.video_views,
+          video_thruplays = EXCLUDED.video_thruplays,
+          video_p25 = EXCLUDED.video_p25,
+          video_p50 = EXCLUDED.video_p50,
+          video_p75 = EXCLUDED.video_p75,
+          video_p100 = EXCLUDED.video_p100,
           conversions = EXCLUDED.conversions,
+          post_click_conversions = EXCLUDED.post_click_conversions,
+          post_view_conversions = EXCLUDED.post_view_conversions,
           revenue = EXCLUDED.revenue,
           sessions = EXCLUDED.sessions,
           users = EXCLUDED.users,
           pageviews = EXCLUDED.pageviews,
           leads = EXCLUDED.leads,
+          lead_form_opens = EXCLUDED.lead_form_opens,
+          add_to_cart = EXCLUDED.add_to_cart,
+          initiate_checkout = EXCLUDED.initiate_checkout,
+          complete_registration = EXCLUDED.complete_registration,
+          messaging_conversations = EXCLUDED.messaging_conversations,
+          sends = EXCLUDED.sends,
+          opens = EXCLUDED.opens,
           raw_json = EXCLUDED.raw_json,
           synced_at = NOW()`,
         values

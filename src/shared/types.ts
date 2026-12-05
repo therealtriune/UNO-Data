@@ -39,8 +39,11 @@ export interface NormalizedMetricRow {
   accountId: string;
   accountName: string;
   date: string; // YYYY-MM-DD
+  campaignGroup?: string;
   campaignId: string;
   campaign: string;
+  objective?: string;
+  buyingType?: string;
   adgroupId: string;
   adgroupName: string;
   adId: string;
@@ -48,14 +51,43 @@ export interface NormalizedMetricRow {
   channel: string;
   currency: string;
   impressions: number;
+  reach?: number;
+  frequency?: number;
   clicks: number;
+  uniqueClicks?: number;
+  linkClicks?: number;
+  outboundClicks?: number;
+  landingPageViews?: number;
   spend: number;
+  engagements?: number;
+  reactions?: number;
+  comments?: number;
+  shares?: number;
+  saves?: number;
+  follows?: number;
+  companyPageClicks?: number;
+  otherEngagements?: number;
+  videoViews?: number;
+  videoThruplays?: number;
+  videoP25?: number;
+  videoP50?: number;
+  videoP75?: number;
+  videoP100?: number;
   conversions: number;
+  postClickConversions?: number;
+  postViewConversions?: number;
   revenue: number;
   sessions: number;
   users: number;
   pageviews: number;
   leads: number;
+  leadFormOpens?: number;
+  addToCart?: number;
+  initiateCheckout?: number;
+  completeRegistration?: number;
+  messagingConversations?: number;
+  sends?: number;
+  opens?: number;
   raw?: Record<string, unknown>;
 }
 
