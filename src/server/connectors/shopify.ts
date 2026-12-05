@@ -1,13 +1,80 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
-const SHOPIFY_VERSION = '2024-10';
+const SHOPIFY_VERSION = '2026-10';
 
 function normalizeShopDomain(input: string): string {
   return input
     .trim()
     .replace(/^https?:\/\//i, '')
     .replace(/\/.*$/, '');
+}
+
+async function resolveShopifyAccessToken(
+  shopDomain: string,
+  credentials: Record<string, unknown>,
+  config: AppConfig
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  const currentToken = String(credentials.accessToken || '').trim();
+  const expiresAt = Number(credentials.expiresAt || 0);
+  const needsRefresh = !currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000);
+
+  // 1. Shopify Dev Dashboard (2026+) Client Credentials Grant (auto-mints & refreshes 24h tokens)
+  const appClientId = String(credentials.clientId || '').trim();
+  const appClientSecret = String(credentials.clientSecret || '').trim();
+  if (appClientId && appClientSecret && needsRefresh) {
+    const body = new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: appClientId,
+      client_secret: appClientSecret,
+    });
+    const res = await fetchJsonWithRetry<{ access_token: string; expires_in?: number; scope?: string }>(
+      `https://${shopDomain}/admin/oauth/access_token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      }
+    );
+    const updatedCredentials = {
+      ...credentials,
+      accessToken: res.access_token,
+      expiresAt: res.expires_in ? Date.now() + res.expires_in * 1000 : Date.now() + 23 * 60 * 60 * 1000,
+    };
+    return { accessToken: res.access_token, updatedCredentials };
+  }
+
+  // 2. Expiring Offline OAuth Token Refresh (Shopify Dec 2026+)
+  const refreshToken = String(credentials.refreshToken || '').trim();
+  const oauthClientId = appClientId || config.oauth.shopify.clientId;
+  const oauthClientSecret = appClientSecret || config.oauth.shopify.clientSecret;
+  if (refreshToken && oauthClientId && oauthClientSecret && needsRefresh) {
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: oauthClientId,
+      client_secret: oauthClientSecret,
+      refresh_token: refreshToken,
+    });
+    const res = await fetchJsonWithRetry<{
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+    }>(`https://${shopDomain}/admin/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    const updatedCredentials = {
+      ...credentials,
+      accessToken: res.access_token,
+      refreshToken: res.refresh_token || refreshToken,
+      expiresAt: res.expires_in ? Date.now() + res.expires_in * 1000 : null,
+    };
+    return { accessToken: res.access_token, updatedCredentials };
+  }
+
+  return { accessToken: currentToken };
 }
 
 export const shopifyConnector: ConnectorAdapter = {
@@ -35,18 +102,19 @@ export const shopifyConnector: ConnectorAdapter = {
       throw new Error('SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, and shopDomain are required.');
     }
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string }>(
-      `https://${shopDomain}/admin/oauth/access_token`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          code,
-        }),
-      }
-    );
+    const tokenRes = await fetchJsonWithRetry<{
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+    }>(`https://${shopDomain}/admin/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+      }),
+    });
 
     return {
       name: `Shopify — ${shopDomain}`,
@@ -56,19 +124,29 @@ export const shopifyConnector: ConnectorAdapter = {
       credentials: {
         shopDomain,
         accessToken: tokenRes.access_token,
+        refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
       },
     };
   },
 
-  async fetchMetrics({ connection, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
     const shopDomain = normalizeShopDomain(String(connection.credentials.shopDomain || connection.accountId || ''));
-    const accessToken = String(connection.credentials.accessToken || '');
-    if (!shopDomain || !accessToken) {
-      throw new Error('Shopify requires shopDomain and Admin API accessToken.');
+    if (!shopDomain) {
+      throw new Error('Shopify requires a Shop Domain (e.g. my-store.myshopify.com).');
+    }
+
+    const { accessToken, updatedCredentials } = await resolveShopifyAccessToken(
+      shopDomain,
+      connection.credentials,
+      config
+    );
+    if (!accessToken) {
+      throw new Error('Shopify requires either Dev Dashboard Client ID + Client Secret or an Admin API Access Token.');
     }
 
     const buckets = new Map<string, NormalizedMetricRow>();
@@ -139,6 +217,6 @@ export const shopifyConnector: ConnectorAdapter = {
       nextUrl = nextMatch ? nextMatch[1] : null;
     }
 
-    return { rows: Array.from(buckets.values()) };
+    return { rows: Array.from(buckets.values()), updatedCredentials };
   },
 };

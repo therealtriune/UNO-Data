@@ -125,7 +125,27 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     oauthEnvVars: ['SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'],
     manualFields: [
       { key: 'shopDomain', label: 'Shop Domain', placeholder: 'my-store.myshopify.com', required: true },
-      { key: 'accessToken', label: 'Admin API Access Token', placeholder: 'shpat_...', secret: true, required: true },
+      {
+        key: 'clientId',
+        label: 'Dev Dashboard Client ID (2026+)',
+        placeholder: 'Found in dev.shopify.com → Settings → Credentials',
+        required: false,
+        helpText: 'Recommended for new Shopify Dev Dashboard apps (auto-refreshes 24h tokens).',
+      },
+      {
+        key: 'clientSecret',
+        label: 'Dev Dashboard Client Secret (2026+)',
+        placeholder: 'shpss_...',
+        secret: true,
+        required: false,
+      },
+      {
+        key: 'accessToken',
+        label: 'OR Legacy Admin API Access Token',
+        placeholder: 'shpat_... (only for pre-2026 admin custom apps)',
+        secret: true,
+        required: false,
+      },
     ],
     defaultLookbackDays: 60,
     docsUrl: 'https://shopify.dev/docs/api/admin-rest',
