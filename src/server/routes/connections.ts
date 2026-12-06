@@ -59,9 +59,23 @@ export function createConnectionsRouter(
 
       const def = CONNECTOR_DEFINITIONS[data.connectorId];
       const creds = data.credentials || {};
+      const rawStoreHost = creds.storeUrl
+        ? String(creds.storeUrl)
+            .trim()
+            .replace(/^https?:\/\//i, '')
+            .replace(/\/.*$/, '')
+        : '';
       const derivedAccountId =
         data.accountId ||
-        String(creds.accountId || creds.customerId || creds.propertyId || creds.advertiserId || creds.shopDomain || '') ||
+        String(
+          creds.accountId ||
+            creds.customerId ||
+            creds.propertyId ||
+            creds.advertiserId ||
+            creds.shopDomain ||
+            rawStoreHost ||
+            ''
+        ) ||
         null;
 
       let conn = await repo.createConnection({

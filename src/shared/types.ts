@@ -5,6 +5,7 @@ export type ConnectorId =
   | 'tiktok_ads'
   | 'linkedin_ads'
   | 'shopify'
+  | 'woocommerce'
   | 'stripe'
   | 'hubspot'
   | 'salesforce';

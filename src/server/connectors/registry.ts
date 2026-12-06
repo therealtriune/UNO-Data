@@ -6,6 +6,7 @@ import { ga4Connector } from './ga4.js';
 import { tiktokAdsConnector } from './tiktok-ads.js';
 import { linkedinAdsConnector } from './linkedin-ads.js';
 import { shopifyConnector } from './shopify.js';
+import { woocommerceConnector } from './woocommerce.js';
 import { stripeConnector } from './stripe.js';
 import { hubspotConnector } from './hubspot.js';
 import { salesforceConnector } from './salesforce.js';
@@ -17,6 +18,7 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   tiktok_ads: tiktokAdsConnector,
   linkedin_ads: linkedinAdsConnector,
   shopify: shopifyConnector,
+  woocommerce: woocommerceConnector,
   stripe: stripeConnector,
   hubspot: hubspotConnector,
   salesforce: salesforceConnector,

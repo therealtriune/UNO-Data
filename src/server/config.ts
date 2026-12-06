@@ -88,6 +88,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.hubspot.clientId && config.oauth.hubspot.clientSecret);
     case 'salesforce':
       return Boolean(config.oauth.salesforce.clientId && config.oauth.salesforce.clientSecret);
+    case 'woocommerce':
     case 'stripe':
       return false;
   }

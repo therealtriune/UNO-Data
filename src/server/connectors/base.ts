@@ -182,6 +182,14 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'shop_sub', name: 'Subscriptions — Recurring', adgroup: 'Recharge', ad: 'Monthly Renewal', channel: 'Ecommerce', dailySpend: 0, ctr: 0, cpc: 0, cvr: 1, aov: 89, sessionsBase: 26 },
     ],
   },
+  woocommerce: {
+    accountId: 'shop.unomarketing.net',
+    accountName: 'UNO Store (WooCommerce)',
+    campaigns: [
+      { id: 'woo_checkout', name: 'WooCommerce — Paid Social UTM', adgroup: 'meta / paid_social', ad: 'Store Checkout', channel: 'Ecommerce', dailySpend: 0, ctr: 0, cpc: 0, cvr: 1, aov: 132, sessionsBase: 34 },
+      { id: 'woo_organic', name: 'WooCommerce (google / organic)', adgroup: 'google / organic', ad: 'Store Checkout', channel: 'Ecommerce', dailySpend: 0, ctr: 0, cpc: 0, cvr: 1, aov: 118, sessionsBase: 22 },
+    ],
+  },
   stripe: {
     accountId: 'acct_1UNOProdLive',
     accountName: 'UNO Billing (Stripe)',
