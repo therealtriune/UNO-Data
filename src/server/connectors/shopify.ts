@@ -102,18 +102,21 @@ export const shopifyConnector: ConnectorAdapter = {
       throw new Error('SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, and shopDomain are required.');
     }
 
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      expiring: '1',
+    });
+
     const tokenRes = await fetchJsonWithRetry<{
       access_token: string;
       refresh_token?: string;
       expires_in?: number;
     }>(`https://${shopDomain}/admin/oauth/access_token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
-        code,
-      }),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
     });
 
     return {
