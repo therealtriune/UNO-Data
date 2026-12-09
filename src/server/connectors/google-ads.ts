@@ -2,7 +2,28 @@ import type { NormalizedMetricRow } from '../../shared/types.js';
 import { refreshGoogleOAuthToken } from '../destinations/google-auth.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
-const GOOGLE_ADS_API = 'https://googleads.googleapis.com/v18';
+const GOOGLE_ADS_VERSION = process.env.GOOGLE_ADS_API_VERSION?.trim() || 'v26';
+const GOOGLE_ADS_API = `https://googleads.googleapis.com/${GOOGLE_ADS_VERSION}`;
+
+function buildGoogleAdsHeaders(
+  accessToken: string,
+  developerToken?: string,
+  loginCustomerId?: string
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  };
+  // Developer tokens were sunset by Google on Sep 9, 2026 (access now lives on the GCP project);
+  // keep sending the header only if explicitly provided for legacy setups.
+  if (developerToken?.trim()) {
+    headers['developer-token'] = developerToken.trim();
+  }
+  if (loginCustomerId?.trim()) {
+    headers['login-customer-id'] = loginCustomerId.replace(/-/g, '').trim();
+  }
+  return headers;
+}
 
 export const googleAdsConnector: ConnectorAdapter = {
   id: 'google_ads',
@@ -46,22 +67,15 @@ export const googleAdsConnector: ConnectorAdapter = {
     );
 
     let customerId: string | null = null;
-    if (developerToken) {
-      try {
-        const listRes = await fetchJsonWithRetry<{ resourceNames?: string[] }>(
-          `${GOOGLE_ADS_API}/customers:listAccessibleCustomers`,
-          {
-            headers: {
-              Authorization: `Bearer ${tokenRes.access_token}`,
-              'developer-token': developerToken,
-            },
-          }
-        );
-        const first = listRes.resourceNames?.[0];
-        if (first) customerId = first.replace('customers/', '');
-      } catch {
-        // User can set customerId manually if MCC discovery fails
-      }
+    try {
+      const listRes = await fetchJsonWithRetry<{ resourceNames?: string[] }>(
+        `${GOOGLE_ADS_API}/customers:listAccessibleCustomers`,
+        { headers: buildGoogleAdsHeaders(tokenRes.access_token, developerToken) }
+      );
+      const first = listRes.resourceNames?.[0];
+      if (first) customerId = first.replace('customers/', '');
+    } catch {
+      // User can pick customerId via Select Account modal
     }
 
     return {
@@ -80,7 +94,6 @@ export const googleAdsConnector: ConnectorAdapter = {
   async discoverAccounts({ connection, config }) {
     if (connection.authMode === 'demo') return [];
     const developerToken = String(connection.credentials.developerToken || config.oauth.google.developerToken || '');
-    if (!developerToken) throw new Error('GOOGLE_ADS_DEVELOPER_TOKEN is required to list Google Ads accounts.');
 
     let accessToken = String(connection.credentials.accessToken || '');
     if (connection.credentials.refreshToken && config.oauth.google.clientId && config.oauth.google.clientSecret) {
@@ -94,18 +107,50 @@ export const googleAdsConnector: ConnectorAdapter = {
 
     const listRes = await fetchJsonWithRetry<{ resourceNames?: string[] }>(
       `${GOOGLE_ADS_API}/customers:listAccessibleCustomers`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'developer-token': developerToken,
-        },
-      }
+      { headers: buildGoogleAdsHeaders(accessToken, developerToken) }
     );
 
-    return (listRes.resourceNames || []).map((rn) => {
-      const id = rn.replace('customers/', '');
-      return { id, name: `Google Ads Customer ${id}` };
-    });
+    const rootIds = (listRes.resourceNames || []).map((rn) => rn.replace('customers/', '')).filter(Boolean);
+    const seen = new Map<string, { id: string; name: string; currency?: string; extra?: string }>();
+
+    // Inspect each accessible customer (and any MCC child accounts) for human-readable names & currency
+    for (const rootId of rootIds.slice(0, 25)) {
+      try {
+        const chunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
+          `${GOOGLE_ADS_API}/customers/${rootId}/googleAds:searchStream`,
+          {
+            method: 'POST',
+            headers: buildGoogleAdsHeaders(accessToken, developerToken, rootId),
+            body: JSON.stringify({
+              query: `SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.status = 'ENABLED'`,
+            }),
+          }
+        );
+
+        for (const chunk of Array.isArray(chunks) ? chunks : []) {
+          for (const entry of chunk.results || []) {
+            const cc = (entry.customerClient || {}) as Record<string, unknown>;
+            const id = String(cc.id || '');
+            if (!id) continue;
+            const isMgr = Boolean(cc.manager);
+            const name = String(cc.descriptiveName || `Google Ads ${id}`);
+            const currency = cc.currencyCode ? String(cc.currencyCode) : undefined;
+            const extraParts = [currency, isMgr ? 'Manager (MCC)' : id !== rootId ? `MCC ${rootId}` : 'Direct'].filter(
+              Boolean
+            );
+            if (!seen.has(id) || (!isMgr && seen.get(id)?.extra?.includes('Manager'))) {
+              seen.set(id, { id, name, currency, extra: extraParts.join(' · ') });
+            }
+          }
+        }
+      } catch {
+        if (!seen.has(rootId)) {
+          seen.set(rootId, { id: rootId, name: `Google Ads Customer ${rootId}` });
+        }
+      }
+    }
+
+    return Array.from(seen.values());
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
@@ -118,8 +163,8 @@ export const googleAdsConnector: ConnectorAdapter = {
     const loginCustomerId = String(connection.credentials.loginCustomerId || '').replace(/-/g, '');
     const refreshToken = String(connection.credentials.refreshToken || '');
 
-    if (!customerId || !developerToken) {
-      throw new Error('Google Ads requires customerId and GOOGLE_ADS_DEVELOPER_TOKEN.');
+    if (!customerId) {
+      throw new Error('Google Ads requires a 10-digit Customer ID. Open Configure to select an account.');
     }
 
     let accessToken = String(connection.credentials.accessToken || '');
@@ -135,6 +180,7 @@ export const googleAdsConnector: ConnectorAdapter = {
       throw new Error('Google Ads requires an OAuth access or refresh token.');
     }
 
+    // Query at campaign level so Search, Performance Max (PMax), Display, Shopping, and YouTube campaigns are all included
     const gaql = `
       SELECT
         segments.date,
@@ -143,26 +189,20 @@ export const googleAdsConnector: ConnectorAdapter = {
         customer.currency_code,
         campaign.id,
         campaign.name,
-        ad_group.id,
-        ad_group.name,
+        campaign.advertising_channel_type,
         metrics.impressions,
         metrics.clicks,
         metrics.cost_micros,
         metrics.conversions,
-        metrics.conversions_value
-      FROM ad_group
+        metrics.conversions_value,
+        metrics.interactions,
+        metrics.video_views
+      FROM campaign
       WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'
         AND metrics.impressions > 0
     `.trim();
 
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${accessToken}`,
-      'developer-token': developerToken,
-      'Content-Type': 'application/json',
-    };
-    if (loginCustomerId) {
-      headers['login-customer-id'] = loginCustomerId;
-    }
+    const headers = buildGoogleAdsHeaders(accessToken, developerToken, loginCustomerId || undefined);
 
     const chunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
       `${GOOGLE_ADS_API}/customers/${customerId}/googleAds:searchStream`,
@@ -173,31 +213,43 @@ export const googleAdsConnector: ConnectorAdapter = {
       }
     );
 
+    const CHANNEL_MAP: Record<string, string> = {
+      SEARCH: 'Paid Search',
+      PERFORMANCE_MAX: 'Performance Max',
+      VIDEO: 'YouTube Ads',
+      DISPLAY: 'Display',
+      SHOPPING: 'Shopping',
+      DEMAND_GEN: 'Demand Gen',
+    };
+
     const rows: NormalizedMetricRow[] = [];
     for (const chunk of Array.isArray(chunks) ? chunks : []) {
       for (const entry of chunk.results || []) {
         const segments = (entry.segments || {}) as Record<string, unknown>;
         const customer = (entry.customer || {}) as Record<string, unknown>;
         const campaign = (entry.campaign || {}) as Record<string, unknown>;
-        const adGroup = (entry.adGroup || {}) as Record<string, unknown>;
         const metrics = (entry.metrics || {}) as Record<string, unknown>;
+        const channelType = String(campaign.advertisingChannelType || '');
 
         rows.push({
           source: 'google_ads',
           connectionId: connection.id,
           accountId: String(customer.id || customerId),
-          accountName: String(customer.descriptiveName || connection.accountName || customerId),
+          accountName: String(connection.accountName || customer.descriptiveName || customerId),
           date: String(segments.date),
           campaignId: String(campaign.id || ''),
           campaign: String(campaign.name || ''),
-          adgroupId: String(adGroup.id || ''),
-          adgroupName: String(adGroup.name || ''),
+          objective: channelType,
+          adgroupId: '',
+          adgroupName: channelType || 'Campaign',
           adId: '',
           adName: '',
-          channel: 'Paid Search',
+          channel: CHANNEL_MAP[channelType] || 'Paid Search',
           currency: String(customer.currencyCode || connection.currency || 'USD'),
           impressions: Number(metrics.impressions || 0),
           clicks: Number(metrics.clicks || 0),
+          engagements: Number(metrics.interactions || 0),
+          videoViews: Number(metrics.videoViews || 0),
           spend: Number((Number(metrics.costMicros || 0) / 1_000_000).toFixed(4)),
           conversions: Number(metrics.conversions || 0),
           revenue: Number(metrics.conversionsValue || 0),
