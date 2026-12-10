@@ -63,8 +63,12 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  getOverview: (datePreset: string) =>
-    request<OverviewData>(`/api/overview?date_preset=${encodeURIComponent(datePreset)}`),
+  getOverview: (datePreset: string, filters?: { source?: string; account?: string }) => {
+    const params = new URLSearchParams({ date_preset: datePreset });
+    if (filters?.source && filters.source !== 'all') params.set('source', filters.source);
+    if (filters?.account && filters.account !== 'all') params.set('account', filters.account);
+    return request<OverviewData>(`/api/overview?${params.toString()}`);
+  },
   getSystemStatus: () => request<SystemStatus>('/api/system/status'),
 
   listConnections: () => request<{ connections: ConnectionSummary[] }>('/api/connections'),

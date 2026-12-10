@@ -277,61 +277,131 @@ export class QueryService {
     };
   }
 
-  async getOverview(datePreset = 'last_30d'): Promise<OverviewData> {
+  async getOverview(
+    datePreset = 'last_30d',
+    filters?: { sources?: string[]; accounts?: string[] }
+  ): Promise<OverviewData> {
     const { dateFrom, dateTo } = resolveDateRange(datePreset);
 
-    const [kpiRes, byDateRes, bySourceRes, connCount, destCount, schedCount, totalRowsRes, recentRuns] =
-      await Promise.all([
-        this.repo.db.query<Record<string, unknown>>(
-          `SELECT
-            COALESCE(SUM(spend), 0) AS spend,
-            COALESCE(SUM(revenue), 0) AS revenue,
-            COALESCE(SUM(impressions), 0) AS impressions,
-            COALESCE(SUM(clicks), 0) AS clicks,
-            COALESCE(SUM(conversions), 0) AS conversions,
-            COALESCE(SUM(sessions), 0) AS sessions,
-            COALESCE(SUM(leads), 0) AS leads
-          FROM metrics_daily
-          WHERE date >= $1 AND date <= $2`,
-          [dateFrom, dateTo]
-        ),
-        this.repo.db.query<Record<string, unknown>>(
-          `SELECT
-            date,
-            COALESCE(SUM(spend), 0) AS spend,
-            COALESCE(SUM(revenue), 0) AS revenue,
-            COALESCE(SUM(clicks), 0) AS clicks,
-            COALESCE(SUM(impressions), 0) AS impressions,
-            COALESCE(SUM(conversions), 0) AS conversions,
-            COALESCE(SUM(sessions), 0) AS sessions
-          FROM metrics_daily
-          WHERE date >= $1 AND date <= $2
-          GROUP BY date
-          ORDER BY date ASC`,
-          [dateFrom, dateTo]
-        ),
-        this.repo.db.query<Record<string, unknown>>(
-          `SELECT
-            source,
-            COALESCE(SUM(spend), 0) AS spend,
-            COALESCE(SUM(revenue), 0) AS revenue,
-            COALESCE(SUM(clicks), 0) AS clicks,
-            COALESCE(SUM(impressions), 0) AS impressions,
-            COALESCE(SUM(conversions), 0) AS conversions,
-            COALESCE(SUM(sessions), 0) AS sessions,
-            COALESCE(SUM(leads), 0) AS leads
-          FROM metrics_daily
-          WHERE date >= $1 AND date <= $2
-          GROUP BY source
-          ORDER BY SUM(spend) DESC, SUM(revenue) DESC`,
-          [dateFrom, dateTo]
-        ),
-        this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM connections'),
-        this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM destinations'),
-        this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM schedules WHERE enabled = TRUE'),
-        this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM metrics_daily'),
-        this.repo.listSyncRuns(10),
-      ]);
+    const validSources = (filters?.sources || [])
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'all' && isConnectorId(s));
+    const validAccounts = (filters?.accounts || [])
+      .map((a) => a.trim())
+      .filter((a) => a && a !== 'all');
+
+    const where: string[] = ['date >= $1', 'date <= $2'];
+    const params: unknown[] = [dateFrom, dateTo];
+
+    if (validSources.length > 0) {
+      params.push(validSources);
+      where.push(`source = ANY($${params.length}::text[])`);
+    }
+    if (validAccounts.length > 0) {
+      params.push(validAccounts);
+      where.push(`(account_id = ANY($${params.length}::text[]) OR account_name = ANY($${params.length}::text[]))`);
+    }
+
+    const whereSql = where.join(' AND ');
+
+    const [
+      kpiRes,
+      byDateRes,
+      bySourceRes,
+      byAccountRes,
+      availableSourcesRes,
+      availableAccountsRes,
+      connCount,
+      destCount,
+      schedCount,
+      totalRowsRes,
+      filteredRowsRes,
+      recentRuns,
+    ] = await Promise.all([
+      this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          COALESCE(SUM(spend), 0) AS spend,
+          COALESCE(SUM(revenue), 0) AS revenue,
+          COALESCE(SUM(impressions), 0) AS impressions,
+          COALESCE(SUM(clicks), 0) AS clicks,
+          COALESCE(SUM(conversions), 0) AS conversions,
+          COALESCE(SUM(sessions), 0) AS sessions,
+          COALESCE(SUM(leads), 0) AS leads
+        FROM metrics_daily
+        WHERE ${whereSql}`,
+        params
+      ),
+      this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          date,
+          COALESCE(SUM(spend), 0) AS spend,
+          COALESCE(SUM(revenue), 0) AS revenue,
+          COALESCE(SUM(clicks), 0) AS clicks,
+          COALESCE(SUM(impressions), 0) AS impressions,
+          COALESCE(SUM(conversions), 0) AS conversions,
+          COALESCE(SUM(sessions), 0) AS sessions
+        FROM metrics_daily
+        WHERE ${whereSql}
+        GROUP BY date
+        ORDER BY date ASC`,
+        params
+      ),
+      this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          source,
+          COALESCE(SUM(spend), 0) AS spend,
+          COALESCE(SUM(revenue), 0) AS revenue,
+          COALESCE(SUM(clicks), 0) AS clicks,
+          COALESCE(SUM(impressions), 0) AS impressions,
+          COALESCE(SUM(conversions), 0) AS conversions,
+          COALESCE(SUM(sessions), 0) AS sessions,
+          COALESCE(SUM(leads), 0) AS leads
+        FROM metrics_daily
+        WHERE ${whereSql}
+        GROUP BY source
+        ORDER BY SUM(spend) DESC, SUM(revenue) DESC`,
+        params
+      ),
+      this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          source,
+          account_id,
+          account_name,
+          COALESCE(SUM(spend), 0) AS spend,
+          COALESCE(SUM(revenue), 0) AS revenue,
+          COALESCE(SUM(clicks), 0) AS clicks,
+          COALESCE(SUM(impressions), 0) AS impressions,
+          COALESCE(SUM(conversions), 0) AS conversions,
+          COALESCE(SUM(sessions), 0) AS sessions,
+          COALESCE(SUM(leads), 0) AS leads
+        FROM metrics_daily
+        WHERE ${whereSql}
+        GROUP BY source, account_id, account_name
+        ORDER BY SUM(spend) DESC, SUM(revenue) DESC, account_name ASC`,
+        params
+      ),
+      this.repo.db.query<{ source: string }>(
+        `SELECT DISTINCT source FROM metrics_daily
+         UNION
+         SELECT DISTINCT connector_id AS source FROM connections
+         ORDER BY source ASC`
+      ),
+      this.repo.db.query<{ source: string; account_id: string; account_name: string }>(
+        `SELECT DISTINCT source, account_id, account_name
+         FROM metrics_daily
+         WHERE account_name <> '' OR account_id <> ''
+         ORDER BY account_name ASC, source ASC`
+      ),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM connections'),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM destinations'),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM schedules WHERE enabled = TRUE'),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM metrics_daily'),
+      this.repo.db.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM metrics_daily WHERE ${whereSql}`,
+        params
+      ),
+      this.repo.listSyncRuns(10),
+    ]);
 
     const k = kpiRes.rows[0] || {};
     const spend = Number(Number(k.spend || 0).toFixed(2));
@@ -385,11 +455,46 @@ export class QueryService {
           cpa: safeDiv(sSpend, sConv),
         };
       }),
+      byAccount: byAccountRes.rows.map((r) => {
+        const aSpend = Number(Number(r.spend || 0).toFixed(2));
+        const aRev = Number(Number(r.revenue || 0).toFixed(2));
+        const aImpr = Math.round(Number(r.impressions || 0));
+        const aClicks = Math.round(Number(r.clicks || 0));
+        const aConv = Number(Number(r.conversions || 0).toFixed(2));
+        return {
+          source: String(r.source) as ConnectorId,
+          accountId: String(r.account_id || ''),
+          accountName: String(r.account_name || r.account_id || 'Unknown Account'),
+          spend: aSpend,
+          revenue: aRev,
+          clicks: aClicks,
+          impressions: aImpr,
+          conversions: aConv,
+          sessions: Math.round(Number(r.sessions || 0)),
+          leads: Math.round(Number(r.leads || 0)),
+          roas: safeDiv(aRev, aSpend),
+          ctr: safeDiv(aClicks, aImpr, 100),
+          cpa: safeDiv(aSpend, aConv),
+        };
+      }),
+      availableFilters: {
+        sources: availableSourcesRes.rows
+          .map((r) => String(r.source))
+          .filter((s): s is ConnectorId => isConnectorId(s)),
+        accounts: availableAccountsRes.rows
+          .filter((r) => isConnectorId(String(r.source)))
+          .map((r) => ({
+            source: String(r.source) as ConnectorId,
+            accountId: String(r.account_id || ''),
+            accountName: String(r.account_name || r.account_id || 'Unknown Account'),
+          })),
+      },
       counts: {
         connections: Number(connCount.rows[0]?.count || 0),
         destinations: Number(destCount.rows[0]?.count || 0),
         schedules: Number(schedCount.rows[0]?.count || 0),
         totalRows: Number(totalRowsRes.rows[0]?.count || 0),
+        filteredRows: Number(filteredRowsRes.rows[0]?.count || 0),
       },
       recentRuns,
     };

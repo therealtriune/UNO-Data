@@ -16,7 +16,11 @@ export function createOverviewRouter(
   router.get('/overview', async (req, res) => {
     try {
       const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d';
-      const data = await queryService.getOverview(datePreset);
+      const sourceParam = typeof req.query.source === 'string' ? req.query.source : '';
+      const accountParam = typeof req.query.account === 'string' ? req.query.account : '';
+      const sources = sourceParam ? sourceParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const accounts = accountParam ? accountParam.split(',').map((a) => a.trim()).filter(Boolean) : undefined;
+      const data = await queryService.getOverview(datePreset, { sources, accounts });
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

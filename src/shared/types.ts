@@ -200,11 +200,35 @@ export interface OverviewData {
     ctr: number;
     cpa: number;
   }>;
+  byAccount?: Array<{
+    source: ConnectorId;
+    accountId: string;
+    accountName: string;
+    spend: number;
+    revenue: number;
+    clicks: number;
+    impressions: number;
+    conversions: number;
+    sessions: number;
+    leads: number;
+    roas: number;
+    ctr: number;
+    cpa: number;
+  }>;
+  availableFilters?: {
+    sources: ConnectorId[];
+    accounts: Array<{
+      source: ConnectorId;
+      accountId: string;
+      accountName: string;
+    }>;
+  };
   counts: {
     connections: number;
     destinations: number;
     schedules: number;
     totalRows: number;
+    filteredRows?: number;
   };
   recentRuns: SyncRunRecord[];
 }

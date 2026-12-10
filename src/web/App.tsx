@@ -110,6 +110,8 @@ export const App: React.FC = () => {
   }, []);
 
   const [datePreset, setDatePreset] = useState('last_30d');
+  const [overviewSource, setOverviewSource] = useState('all');
+  const [overviewAccount, setOverviewAccount] = useState('all');
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [connections, setConnections] = useState<ConnectionSummary[]>([]);
   const [destinations, setDestinations] = useState<DestinationSummary[]>([]);
@@ -130,10 +132,10 @@ export const App: React.FC = () => {
   }, []);
 
   const loadAll = useCallback(
-    async (preset = datePreset) => {
+    async (preset = datePreset, source = overviewSource, account = overviewAccount) => {
       try {
         const [ov, conns, dests, scheds, runRes, keyRes, sys] = await Promise.all([
-          api.getOverview(preset),
+          api.getOverview(preset, { source, account }),
           api.listConnections(),
           api.listDestinations(),
           api.listSchedules(),
@@ -154,7 +156,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [datePreset]
+    [datePreset, overviewSource, overviewAccount]
   );
 
   useEffect(() => {
@@ -216,7 +218,33 @@ export const App: React.FC = () => {
 
   const handleDatePresetChange = (nextPreset: string) => {
     setDatePreset(nextPreset);
-    void api.getOverview(nextPreset).then(setOverview);
+    void api.getOverview(nextPreset, { source: overviewSource, account: overviewAccount }).then(setOverview);
+  };
+
+  const handleOverviewSourceChange = (nextSource: string) => {
+    setOverviewSource(nextSource);
+    let nextAccount = overviewAccount;
+    if (nextSource !== 'all' && nextAccount !== 'all') {
+      const stillMatches = (overview?.availableFilters?.accounts || []).some(
+        (a) => a.source === nextSource && (a.accountName === nextAccount || a.accountId === nextAccount)
+      );
+      if (!stillMatches) {
+        nextAccount = 'all';
+        setOverviewAccount('all');
+      }
+    }
+    void api.getOverview(datePreset, { source: nextSource, account: nextAccount }).then(setOverview);
+  };
+
+  const handleOverviewAccountChange = (nextAccount: string) => {
+    setOverviewAccount(nextAccount);
+    void api.getOverview(datePreset, { source: overviewSource, account: nextAccount }).then(setOverview);
+  };
+
+  const handleResetOverviewFilters = () => {
+    setOverviewSource('all');
+    setOverviewAccount('all');
+    void api.getOverview(datePreset, { source: 'all', account: 'all' }).then(setOverview);
   };
 
   const handleLoadDemoSuite = async () => {
@@ -444,7 +472,12 @@ export const App: React.FC = () => {
             <OverviewPage
               overview={overview}
               datePreset={datePreset}
+              selectedSource={overviewSource}
+              selectedAccount={overviewAccount}
               onDatePresetChange={handleDatePresetChange}
+              onSourceChange={handleOverviewSourceChange}
+              onAccountChange={handleOverviewAccountChange}
+              onResetFilters={handleResetOverviewFilters}
               onLoadDemoSuite={handleLoadDemoSuite}
               onSyncAll={handleSyncAll}
               onNavigate={(tab) => navigateToTab(tab as TabId)}
