@@ -4,6 +4,7 @@ export type ConnectorId =
   | 'ga4'
   | 'tiktok_ads'
   | 'linkedin_ads'
+  | 'linkedin_organic'
   | 'shopify'
   | 'woocommerce'
   | 'stripe'

@@ -174,6 +174,13 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'li_cmp_2', name: 'Thought Leadership — Retargeting', adgroup: 'Website Visitors 90d', ad: 'Founder_Post_02', channel: 'Paid Social', dailySpend: 90, ctr: 0.014, cpc: 4.1, cvr: 0.072, aov: 520, leadsRatio: 1.2 },
     ],
   },
+  linkedin_organic: {
+    accountId: '98204115',
+    accountName: 'UNO Marketing Creative (LinkedIn Page)',
+    campaigns: [
+      { id: 'li_org_98204115', name: 'UNO Marketing Creative — Organic Page', adgroup: 'Company Page', ad: '', channel: 'Organic Social', dailySpend: 0, ctr: 0.032, cpc: 0, cvr: 0, aov: 0, sessionsBase: 2600 },
+    ],
+  },
   shopify: {
     accountId: 'uno-store.myshopify.com',
     accountName: 'UNO Flagship Store (Shopify)',
@@ -295,6 +302,53 @@ export function generateDemoMetrics(
           conversions,
           revenue,
           sessions,
+          users,
+          pageviews,
+          leads: 0,
+          raw: { demo: true },
+        });
+      } else if (connection.connectorId === 'linkedin_organic') {
+        const impressions = Math.max(100, Math.round((cmp.sessionsBase || 2000) * weekdayFactor * variance));
+        const reach = Math.round(impressions * (0.64 + r2 * 0.14));
+        const clicks = Math.max(1, Math.round(impressions * (cmp.ctr || 0.03) * qualityVar));
+        const reactions = Math.max(1, Math.round(impressions * (0.014 + r1 * 0.01)));
+        const comments = Math.round(reactions * (0.12 + r2 * 0.08));
+        const shares = Math.round(reactions * (0.09 + r1 * 0.06));
+        const follows = Math.max(0, Math.round(impressions * (0.002 + r2 * 0.002)));
+        const pageviews = Math.round(clicks * (1.3 + r1 * 0.5));
+        const users = Math.round(pageviews * 0.72);
+
+        rows.push({
+          source: 'linkedin_organic',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignGroup: 'Organic Social',
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          objective: 'COMMUNITY_MANAGEMENT',
+          buyingType: 'ORGANIC',
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: cmp.channel,
+          currency: connection.currency || 'USD',
+          impressions,
+          reach,
+          frequency: reach > 0 ? Number((impressions / reach).toFixed(4)) : 0,
+          clicks,
+          linkClicks: clicks,
+          spend: 0,
+          engagements: clicks + reactions + comments + shares,
+          reactions,
+          comments,
+          shares,
+          follows,
+          conversions: 0,
+          revenue: 0,
+          sessions: 0,
           users,
           pageviews,
           leads: 0,

@@ -15,6 +15,7 @@ export interface AppConfig {
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
     tiktok: { appId?: string; appSecret?: string };
     linkedin: { clientId?: string; clientSecret?: string };
+    linkedinOrganic: { clientId?: string; clientSecret?: string };
     shopify: { clientId?: string; clientSecret?: string };
     hubspot: { clientId?: string; clientSecret?: string };
     salesforce: { clientId?: string; clientSecret?: string; loginUrl: string };
@@ -53,6 +54,10 @@ export function loadConfig(): AppConfig {
         clientId: process.env.LINKEDIN_CLIENT_ID?.trim(),
         clientSecret: process.env.LINKEDIN_CLIENT_SECRET?.trim(),
       },
+      linkedinOrganic: {
+        clientId: process.env.LINKEDIN_ORGANIC_CLIENT_ID?.trim(),
+        clientSecret: process.env.LINKEDIN_ORGANIC_CLIENT_SECRET?.trim(),
+      },
       shopify: {
         clientId: process.env.SHOPIFY_CLIENT_ID?.trim(),
         clientSecret: process.env.SHOPIFY_CLIENT_SECRET?.trim(),
@@ -82,6 +87,11 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.tiktok.appId && config.oauth.tiktok.appSecret);
     case 'linkedin_ads':
       return Boolean(config.oauth.linkedin.clientId && config.oauth.linkedin.clientSecret);
+    case 'linkedin_organic':
+      return Boolean(
+        (config.oauth.linkedinOrganic.clientId || config.oauth.linkedin.clientId) &&
+          (config.oauth.linkedinOrganic.clientSecret || config.oauth.linkedin.clientSecret)
+      );
     case 'shopify':
       return Boolean(config.oauth.shopify.clientId && config.oauth.shopify.clientSecret);
     case 'hubspot':
@@ -104,6 +114,12 @@ export function getOAuthSetupStatus(config: AppConfig) {
     missingEnvVars: def.oauthEnvVars.filter((v) => {
       if (v === 'META_CLIENT_ID') return !config.oauth.meta.clientId;
       if (v === 'META_CLIENT_SECRET') return !config.oauth.meta.clientSecret;
+      if (v === 'LINKEDIN_ORGANIC_CLIENT_ID') {
+        return !(config.oauth.linkedinOrganic.clientId || config.oauth.linkedin.clientId);
+      }
+      if (v === 'LINKEDIN_ORGANIC_CLIENT_SECRET') {
+        return !(config.oauth.linkedinOrganic.clientSecret || config.oauth.linkedin.clientSecret);
+      }
       return !process.env[v]?.trim();
     }),
     callbackUrl: def.supportsOAuth ? `${config.appUrl}/api/connections/oauth/${def.id}/callback` : null,

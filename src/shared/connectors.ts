@@ -112,6 +112,23 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     defaultLookbackDays: 30,
     docsUrl: 'https://learn.microsoft.com/en-us/linkedin/marketing/',
   },
+  linkedin_organic: {
+    id: 'linkedin_organic',
+    name: 'LinkedIn Organic',
+    shortName: 'LI Organic',
+    category: 'analytics',
+    description: 'Company Page organic post impressions, reach, clicks, reactions, comments, shares, follower gains, and page views via Community Management API.',
+    color: '#0A66C2',
+    supportsOAuth: true,
+    supportsToken: true,
+    oauthEnvVars: ['LINKEDIN_ORGANIC_CLIENT_ID', 'LINKEDIN_ORGANIC_CLIENT_SECRET'],
+    manualFields: [
+      { key: 'accessToken', label: 'Access Token', placeholder: 'AQV...', secret: true, required: true, helpText: 'OAuth token with rw_organization_admin & r_organization_social scopes.' },
+      { key: 'accountId', label: 'Organization (Company Page) ID', placeholder: 'e.g. 2414183 (from linkedin.com/company/<id>/admin)', required: true },
+    ],
+    defaultLookbackDays: 90,
+    docsUrl: 'https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/share-statistics',
+  },
   shopify: {
     id: 'shopify',
     name: 'Shopify',

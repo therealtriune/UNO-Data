@@ -25,6 +25,7 @@ describe('UNO Data full API integration', () => {
       google: {},
       tiktok: {},
       linkedin: {},
+      linkedinOrganic: {},
       shopify: {},
       hubspot: {},
       salesforce: { loginUrl: 'https://login.salesforce.com' },
