@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, Play, Terminal } from 'lucide-react';
+import { Check, Copy, Download, Layers, Play, Terminal } from 'lucide-react';
 import { CONNECTOR_LIST } from '../../shared/connectors';
 import {
   DATE_PRESETS,
@@ -8,7 +8,7 @@ import {
   FIELD_PRESETS,
   type FieldCategory,
 } from '../../shared/fields';
-import type { ApiKeySummary, ConnectionSummary, DatePreset } from '../../shared/types';
+import type { ApiKeySummary, BreakdownType, ConnectionSummary, DatePreset } from '../../shared/types';
 import { api } from '../api';
 
 interface Props {
@@ -28,8 +28,21 @@ const FIELD_GROUPS: Array<{ id: FieldCategory; label: string }> = [
   { id: 'derived', label: 'Derived KPIs' },
 ];
 
+const BREAKDOWN_OPTIONS: Array<{ value: 'all' | BreakdownType; label: string }> = [
+  { value: 'all', label: 'All Breakdowns' },
+  { value: 'geo', label: 'Geo (Country / Region)' },
+  { value: 'device', label: 'Device (Mobile / Desktop / Tablet)' },
+  { value: 'placement', label: 'Placement (Platform / Position)' },
+  { value: 'age_gender', label: 'Age & Gender' },
+  { value: 'search_term', label: 'Search Terms / Queries' },
+];
+
+const BREAKDOWN_SOURCES = CONNECTOR_LIST.filter((c) => c.supportsBreakdowns);
+
 export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestRawKey, appUrl, onToast }) => {
+  const [datasetMode, setDatasetMode] = useState<'metrics' | 'breakdowns'>('metrics');
   const [connector, setConnector] = useState<string>('all');
+  const [breakdownType, setBreakdownType] = useState<'all' | BreakdownType>('all');
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [datePreset, setDatePreset] = useState<DatePreset>('last_30d');
@@ -73,43 +86,65 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
   const keyPlaceholder = latestRawKey || (apiKeys[0] ? `${apiKeys[0].keyPrefix}...YOUR_API_KEY` : 'YOUR_API_KEY');
   const baseOrigin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : appUrl;
 
+  const endpointPath = datasetMode === 'breakdowns' ? '/api/v1/breakdowns' : `/api/v1/${connector}`;
+
   const queryParamsString = useMemo(() => {
     const qs = new URLSearchParams();
     qs.set('api_key', keyPlaceholder);
     qs.set('date_preset', datePreset);
-    qs.set('fields', fields.join(','));
+    if (datasetMode === 'breakdowns') {
+      if (breakdownType !== 'all') qs.set('breakdown_type', breakdownType);
+      if (connector !== 'all') qs.set('source', connector);
+    } else {
+      qs.set('fields', fields.join(','));
+    }
     if (clientFilter !== 'all') qs.set('client', clientFilter);
     if (accountFilter !== 'all') qs.set('accounts', accountFilter);
     if (groupBy) qs.set('group_by', groupBy);
     if (format !== 'json') qs.set('format', format);
     return qs.toString();
-  }, [keyPlaceholder, datePreset, fields, clientFilter, accountFilter, groupBy, format]);
+  }, [datasetMode, breakdownType, connector, keyPlaceholder, datePreset, fields, clientFilter, accountFilter, groupBy, format]);
 
-  const fullUrl = `${baseOrigin}/api/v1/${connector}?${queryParamsString}`;
+  const fullUrl = `${baseOrigin}${endpointPath}?${queryParamsString}`;
 
   const sheetsUrl = useMemo(() => {
     const qs = new URLSearchParams();
     qs.set('api_key', keyPlaceholder);
     qs.set('date_preset', datePreset);
-    qs.set('fields', fields.join(','));
+    if (datasetMode === 'breakdowns') {
+      if (breakdownType !== 'all') qs.set('breakdown_type', breakdownType);
+      if (connector !== 'all') qs.set('source', connector);
+    } else {
+      qs.set('fields', fields.join(','));
+    }
     if (clientFilter !== 'all') qs.set('client', clientFilter);
     if (accountFilter !== 'all') qs.set('accounts', accountFilter);
     if (groupBy) qs.set('group_by', groupBy);
     qs.set('format', 'csv');
-    return `${baseOrigin}/api/v1/${connector}?${qs.toString()}`;
-  }, [baseOrigin, connector, keyPlaceholder, datePreset, fields, clientFilter, accountFilter, groupBy]);
+    return `${baseOrigin}${endpointPath}?${qs.toString()}`;
+  }, [baseOrigin, endpointPath, datasetMode, breakdownType, connector, keyPlaceholder, datePreset, fields, clientFilter, accountFilter, groupBy]);
 
   const snippetContent = useMemo(() => {
     if (snippetTab === 'url') return fullUrl;
     if (snippetTab === 'sheets') return `=IMPORTDATA("${sheetsUrl}")`;
     if (snippetTab === 'curl') return `curl -s "${fullUrl}" | jq '.data[:5]'`;
+
     const whereParts: string[] = [];
+    if (datasetMode === 'breakdowns' && breakdownType !== 'all') {
+      whereParts.push(`breakdown_type = '${breakdownType}'`);
+    }
     if (connector !== 'all') whereParts.push(`source = '${connector}'`);
     if (clientFilter !== 'all') whereParts.push(`client_name = '${clientFilter.replace(/'/g, "''")}'`);
     if (accountFilter !== 'all') whereParts.push(`account_name = '${accountFilter.replace(/'/g, "''")}'`);
     const sqlWhere = whereParts.length > 0 ? `\nWHERE ${whereParts.join(' AND ')}` : '';
-    return `-- Looker Studio Direct PostgreSQL Custom Query (Recommended)\nSELECT * FROM uno_looker_metrics${sqlWhere};\n\n-- Or Apps Script Connector\nBase URL: ${baseOrigin}\nAPI Key: ${keyPlaceholder}\nPlatform Filter: ${connector}`;
-  }, [snippetTab, fullUrl, sheetsUrl, baseOrigin, keyPlaceholder, connector, clientFilter, accountFilter]);
+    const viewName = datasetMode === 'breakdowns' ? 'uno_looker_breakdowns' : 'uno_looker_metrics';
+
+    return `-- Looker Studio Direct PostgreSQL Custom Query (Recommended)\nSELECT * FROM ${viewName}${sqlWhere};${
+      datasetMode === 'metrics'
+        ? `\n\n-- Or Apps Script Connector\nBase URL: ${baseOrigin}\nAPI Key: ${keyPlaceholder}\nPlatform Filter: ${connector}`
+        : ''
+    }`;
+  }, [snippetTab, fullUrl, sheetsUrl, baseOrigin, keyPlaceholder, datasetMode, breakdownType, connector, clientFilter, accountFilter]);
 
   const toggleField = (id: string) => {
     setFields((prev) =>
@@ -121,7 +156,12 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
     const qs = new URLSearchParams();
     qs.set('preview', '1');
     qs.set('date_preset', datePreset);
-    qs.set('fields', fields.join(','));
+    if (datasetMode === 'breakdowns') {
+      if (breakdownType !== 'all') qs.set('breakdown_type', breakdownType);
+      if (connector !== 'all') qs.set('source', connector);
+    } else {
+      qs.set('fields', fields.join(','));
+    }
     if (clientFilter !== 'all') qs.set('client', clientFilter);
     if (accountFilter !== 'all') qs.set('accounts', accountFilter);
     if (groupBy) qs.set('group_by', groupBy);
@@ -133,7 +173,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
   const runPreview = async () => {
     setLoading(true);
     try {
-      const res = await api.previewWindsorQuery(`/api/v1/${connector}?${buildPreviewParams()}`);
+      const res = await api.previewWindsorQuery(`${endpointPath}?${buildPreviewParams()}`);
       setRawPreview(res.text);
 
       if (format === 'json') {
@@ -142,7 +182,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
         setRowCount(parsed.meta?.row_count ?? (parsed.data?.length || 0));
       } else {
         setPreviewRows([]);
-        setRowCount(res.text ? res.text.trim().split('\n').length - (format === 'csv' ? 1 : 0) : 0);
+        setRowCount(res.text ? Math.max(0, res.text.trim().split('\n').length - (format === 'csv' ? 1 : 0)) : 0);
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Preview query failed', 'error');
@@ -154,12 +194,15 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
   const handleDownloadCsv = async () => {
     setDownloading(true);
     try {
-      const res = await api.previewWindsorQuery(`/api/v1/${connector}?${buildPreviewParams('csv', '50000')}`);
+      const res = await api.previewWindsorQuery(`${endpointPath}?${buildPreviewParams('csv', '50000')}`);
       const blob = new Blob([res.text], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `uno-data-${connector}-${datePreset}.csv`;
+      a.download =
+        datasetMode === 'breakdowns'
+          ? `uno-breakdowns-${breakdownType}-${datePreset}.csv`
+          : `uno-data-${connector}-${datePreset}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -175,7 +218,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
   useEffect(() => {
     void runPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connector, clientFilter, accountFilter, datePreset, format, groupBy]);
+  }, [datasetMode, breakdownType, connector, clientFilter, accountFilter, datePreset, format, groupBy]);
 
   const copySnippet = async () => {
     try {
@@ -188,6 +231,12 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
     }
   };
 
+  const previewColumns = useMemo(() => {
+    if (datasetMode === 'metrics') return fields;
+    if (previewRows.length > 0) return Object.keys(previewRows[0]);
+    return ['date', 'source', 'account_name', 'breakdown_type', 'dimension_1', 'dimension_2', 'spend', 'impressions', 'clicks', 'conversions', 'revenue'];
+  }, [datasetMode, fields, previewRows]);
+
   return (
     <>
       <section className="panel">
@@ -195,11 +244,37 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
           <div>
             <h2 className="panel-title">Unified Data Query Builder</h2>
             <p className="panel-desc">
-              Query <span className="mono">/api/v1/all</span> across every connected platform. Filter by client or account
-              and export JSON, CSV, or NDJSON with live ROAS, CTR, CPC, CPA, and CPL calculations.
+              Query <span className="mono">/api/v1/all</span> for daily campaign performance or{' '}
+              <span className="mono">/api/v1/breakdowns</span> for Geo, Device, Placement, Age/Gender &amp; Search Terms.
             </p>
           </div>
-          <div className="flex-row" style={{ gap: 8 }}>
+          <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <div className="chip-bar">
+              <button
+                type="button"
+                id="explorer-mode-metrics"
+                className={`chip ${datasetMode === 'metrics' ? 'selected' : ''}`}
+                onClick={() => {
+                  setDatasetMode('metrics');
+                  setGroupBy('');
+                }}
+              >
+                Daily Metrics
+              </button>
+              <button
+                type="button"
+                id="explorer-mode-breakdowns"
+                className={`chip ${datasetMode === 'breakdowns' ? 'selected' : ''}`}
+                onClick={() => {
+                  setDatasetMode('breakdowns');
+                  setConnector('all');
+                  setGroupBy('');
+                }}
+              >
+                <Layers size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
+                Granular Breakdowns
+              </button>
+            </div>
             <button
               type="button"
               id="btn-download-csv"
@@ -225,24 +300,42 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="grid-4">
-            <div className="field-group">
-              <label className="field-label">Connector Endpoint</label>
-              <select
-                className="select"
-                value={connector}
-                onChange={(e) => {
-                  setConnector(e.target.value);
-                  setAccountFilter('all');
-                }}
-              >
-                <option value="all">/api/v1/all (Blended)</option>
-                {CONNECTOR_LIST.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    /api/v1/{c.id} ({c.name})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {datasetMode === 'breakdowns' ? (
+              <div className="field-group">
+                <label className="field-label">Breakdown Dimension</label>
+                <select
+                  id="explorer-breakdown-type"
+                  className="select"
+                  value={breakdownType}
+                  onChange={(e) => setBreakdownType(e.target.value as 'all' | BreakdownType)}
+                >
+                  {BREAKDOWN_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="field-group">
+                <label className="field-label">Connector Endpoint</label>
+                <select
+                  className="select"
+                  value={connector}
+                  onChange={(e) => {
+                    setConnector(e.target.value);
+                    setAccountFilter('all');
+                  }}
+                >
+                  <option value="all">/api/v1/all (Blended)</option>
+                  {CONNECTOR_LIST.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      /api/v1/{c.id} ({c.name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="field-group">
               <label className="field-label">Date Preset</label>
@@ -257,16 +350,26 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
 
             <div className="field-group">
               <label className="field-label">Group By (Optional)</label>
-              <select className="select" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
-                <option value="">Raw daily campaign grain</option>
-                <option value="date,source">Date + Source</option>
-                <option value="client_name,source">Client + Source</option>
-                <option value="source">Source rollup</option>
-                <option value="source,account_name">Source + Account</option>
-                <option value="source,campaign">Source + Campaign</option>
-                <option value="channel">Channel rollup</option>
-                <option value="date">Daily blended total</option>
-              </select>
+              {datasetMode === 'breakdowns' ? (
+                <select className="select" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+                  <option value="">Raw daily breakdown rows</option>
+                  <option value="breakdown_type,dimension_1,dimension_2">Breakdown + Dim 1 + Dim 2</option>
+                  <option value="source,breakdown_type,dimension_1">Source + Breakdown + Dim 1</option>
+                  <option value="date,breakdown_type,dimension_1">Date + Breakdown + Dim 1</option>
+                  <option value="campaign,dimension_1">Campaign + Dim 1</option>
+                </select>
+              ) : (
+                <select className="select" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+                  <option value="">Raw daily campaign grain</option>
+                  <option value="date,source">Date + Source</option>
+                  <option value="client_name,source">Client + Source</option>
+                  <option value="source">Source rollup</option>
+                  <option value="source,account_name">Source + Account</option>
+                  <option value="source,campaign">Source + Campaign</option>
+                  <option value="channel">Channel rollup</option>
+                  <option value="date">Daily blended total</option>
+                </select>
+              )}
             </div>
 
             <div className="field-group">
@@ -283,8 +386,28 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
             </div>
           </div>
 
-          {(availableClients.length > 0 || availableAccounts.length > 0) && (
-            <div className="grid-form-2">
+          {(datasetMode === 'breakdowns' || availableClients.length > 0 || availableAccounts.length > 0) && (
+            <div className={datasetMode === 'breakdowns' ? 'grid-3' : 'grid-form-2'}>
+              {datasetMode === 'breakdowns' && (
+                <div className="field-group">
+                  <label className="field-label">Platform Filter (Optional)</label>
+                  <select
+                    className="select"
+                    value={connector}
+                    onChange={(e) => {
+                      setConnector(e.target.value);
+                      setAccountFilter('all');
+                    }}
+                  >
+                    <option value="all">All Breakdown Sources</option>
+                    {BREAKDOWN_SOURCES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="field-group">
                 <label className="field-label">Client Filter (Optional)</label>
                 <select
@@ -321,52 +444,54 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
             </div>
           )}
 
-          {/* Field Presets + Categorized Field Picker */}
-          <div className="field-group" style={{ gap: 10 }}>
-            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <label className="field-label">Selected Fields ({fields.length})</label>
-              <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>Presets:</span>
-                {FIELD_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setFields(preset.fields)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+          {/* Field Presets + Categorized Field Picker (Daily Metrics mode) */}
+          {datasetMode === 'metrics' && (
+            <div className="field-group" style={{ gap: 10 }}>
+              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <label className="field-label">Selected Fields ({fields.length})</label>
+                <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>Presets:</span>
+                  {FIELD_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setFields(preset.fields)}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid-2" style={{ gap: 10 }}>
+                {FIELD_GROUPS.map((group) => {
+                  const groupFields = FIELD_CATALOG.filter((f) => f.category === group.id);
+                  const selectedInGroup = groupFields.filter((f) => fields.includes(f.id)).length;
+                  return (
+                    <div className="field-category-block" key={group.id}>
+                      <div className="field-category-title">
+                        {group.label} ({selectedInGroup}/{groupFields.length})
+                      </div>
+                      <div className="chip-bar">
+                        {groupFields.map((f) => (
+                          <button
+                            type="button"
+                            key={f.id}
+                            className={`chip mono ${fields.includes(f.id) ? 'selected' : ''}`}
+                            onClick={() => toggleField(f.id)}
+                            title={`${f.label}: ${f.description}`}
+                          >
+                            {f.id}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-
-            <div className="grid-2" style={{ gap: 10 }}>
-              {FIELD_GROUPS.map((group) => {
-                const groupFields = FIELD_CATALOG.filter((f) => f.category === group.id);
-                const selectedInGroup = groupFields.filter((f) => fields.includes(f.id)).length;
-                return (
-                  <div className="field-category-block" key={group.id}>
-                    <div className="field-category-title">
-                      {group.label} ({selectedInGroup}/{groupFields.length})
-                    </div>
-                    <div className="chip-bar">
-                      {groupFields.map((f) => (
-                        <button
-                          type="button"
-                          key={f.id}
-                          className={`chip mono ${fields.includes(f.id) ? 'selected' : ''}`}
-                          onClick={() => toggleField(f.id)}
-                          title={`${f.label}: ${f.description}`}
-                        >
-                          {f.id}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
           <div>
             <div className="flex-between" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
@@ -414,7 +539,9 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Live Output Preview</h2>
+            <h2 className="panel-title">
+              {datasetMode === 'breakdowns' ? 'Granular Breakdowns Preview' : 'Live Output Preview'}
+            </h2>
             <p className="panel-desc">
               Showing up to 100 rows ({rowCount} returned for {datePreset})
             </p>
@@ -430,7 +557,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
               <table className="data-table">
                 <thead>
                   <tr>
-                    {fields.map((f) => (
+                    {previewColumns.map((f) => (
                       <th key={f} className="mono">
                         {f}
                       </th>
@@ -440,11 +567,21 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                 <tbody>
                   {previewRows.slice(0, 50).map((row, idx) => (
                     <tr key={idx}>
-                      {fields.map((f) => (
+                      {previewColumns.map((f) => (
                         <td
                           key={f}
-                          className={typeof row[f] === 'number' ? 'num mono' : f === 'date' || f === 'source' ? 'mono' : ''}
-                          style={f === 'date' || f === 'source' ? { whiteSpace: 'nowrap' } : undefined}
+                          className={
+                            typeof row[f] === 'number'
+                              ? 'num mono'
+                              : f === 'date' || f === 'source' || f === 'breakdown_type'
+                              ? 'mono'
+                              : ''
+                          }
+                          style={
+                            f === 'date' || f === 'source' || f === 'breakdown_type'
+                              ? { whiteSpace: 'nowrap' }
+                              : undefined
+                          }
                         >
                           {row[f] === '' || row[f] === null || row[f] === undefined ? '—' : String(row[f])}
                         </td>
@@ -455,7 +592,11 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
               </table>
             ) : (
               <div className="empty-state">
-                <p>No rows match this query. Connect a source or adjust your active filters.</p>
+                <p>
+                  {datasetMode === 'breakdowns'
+                    ? 'No breakdown rows yet. Open Sources → Configure on a Meta Ads, Google Ads, Microsoft Ads, GA4, or Search Console connection and toggle on "Include Granular Breakdowns", then click Save & Sync Now.'
+                    : 'No rows match this query. Connect a source or adjust your active filters.'}
+                </p>
               </div>
             )}
           </div>

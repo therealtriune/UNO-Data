@@ -33,6 +33,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const [clientName, setClientName] = useState(connection.clientName || '');
   const [loginCustomerId, setLoginCustomerId] = useState('');
   const [lookbackDays, setLookbackDays] = useState(connection.lookbackDays || 30);
+  const [includeBreakdowns, setIncludeBreakdowns] = useState(Boolean(connection.includeBreakdowns));
 
   const [accounts, setAccounts] = useState<DiscoveredAccount[]>([]);
   const [addedIds, setAddedIds] = useState<string[]>(existingAccountIds);
@@ -49,8 +50,12 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const idLabel =
     connection.connectorId === 'ga4'
       ? 'GA4 Property ID (numeric)'
+      : connection.connectorId === 'google_search_console'
+      ? 'Search Console Site Property URL'
       : connection.connectorId === 'google_ads'
       ? 'Google Ads Customer ID'
+      : connection.connectorId === 'microsoft_ads'
+      ? 'Microsoft Ads Account ID (AID)'
       : connection.connectorId === 'meta_ads'
       ? 'Meta Ad Account ID'
       : connection.connectorId === 'tiktok_ads'
@@ -62,8 +67,12 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const idPlaceholder =
     connection.connectorId === 'ga4'
       ? 'e.g. 391044821 (found in GA4 Admin → Property Details)'
+      : connection.connectorId === 'google_search_console'
+      ? 'e.g. sc-domain:example.com or https://example.com/'
       : connection.connectorId === 'google_ads'
       ? 'e.g. 123-456-7890'
+      : connection.connectorId === 'microsoft_ads'
+      ? 'e.g. 180945123'
       : connection.connectorId === 'meta_ads'
       ? 'e.g. act_123456789'
       : connection.connectorId === 'linkedin_organic'
@@ -167,6 +176,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
         clientName: clientName.trim(),
         loginCustomerId: loginCustomerId.trim() || undefined,
         lookbackDays: Number(lookbackDays) || 30,
+        includeBreakdowns: def.supportsBreakdowns ? includeBreakdowns : false,
         syncNow,
         background: true,
       });
@@ -390,6 +400,48 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               <span className="field-help">Rolling window pulled on scheduled refreshes.</span>
             </div>
           </div>
+
+          {def.supportsBreakdowns && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                cursor: 'pointer',
+                fontSize: 12.5,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={includeBreakdowns}
+                onChange={(e) => setIncludeBreakdowns(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <div>
+                <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>
+                  Include Granular Breakdowns
+                </div>
+                <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+                  Sync{' '}
+                  {(def.supportedBreakdownTypes || [])
+                    .map((t) =>
+                      t === 'age_gender'
+                        ? 'Age & Gender'
+                        : t === 'search_term'
+                        ? 'Search Terms'
+                        : t.charAt(0).toUpperCase() + t.slice(1)
+                    )
+                    .join(' · ')}{' '}
+                  into <span className="mono">uno_looker_breakdowns</span> &amp;{' '}
+                  <span className="mono">/api/v1/breakdowns</span> (click <strong>Save &amp; Sync Now</strong> to pull immediately).
+                </div>
+              </div>
+            </label>
+          )}
 
           {connection.accountId && (
             <div className="backfill-box">

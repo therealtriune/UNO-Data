@@ -18,6 +18,8 @@ export interface ConnectorDefinition {
   color: string;
   supportsOAuth: boolean;
   supportsToken: boolean;
+  supportsBreakdowns?: boolean;
+  supportedBreakdownTypes?: Array<'geo' | 'device' | 'placement' | 'age_gender' | 'search_term'>;
   oauthEnvVars: string[];
   manualFields: ManualFieldSpec[];
   defaultLookbackDays: number;
@@ -30,10 +32,12 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     name: 'Meta Ads',
     shortName: 'Meta',
     category: 'paid_media',
-    description: 'Facebook & Instagram campaign, ad set, and ad-level insights via Marketing API v21.0.',
+    description: 'Facebook & Instagram campaign, ad set, and ad-level insights + Geo, Device, Placement & Age/Gender breakdowns via Marketing API v21.0.',
     color: '#1877F2',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['geo', 'device', 'placement', 'age_gender'],
     oauthEnvVars: ['META_CLIENT_ID', 'META_CLIENT_SECRET'],
     manualFields: [
       { key: 'accessToken', label: 'System User Access Token', placeholder: 'EAA...', secret: true, required: true, helpText: 'Long-lived Meta System User token with ads_read permission.' },
@@ -47,10 +51,12 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     name: 'Google Ads',
     shortName: 'Google Ads',
     category: 'paid_media',
-    description: 'Search, Performance Max, Shopping, and YouTube ad performance via Google Ads API v26.',
+    description: 'Search, Performance Max, Shopping, and YouTube ad performance + Device, Geo & Search Term breakdowns via Google Ads API v26.',
     color: '#0F9D58',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['device', 'geo', 'search_term'],
     oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
       { key: 'refreshToken', label: 'OAuth Refresh Token', placeholder: '1//0g...', secret: true, required: true },
@@ -60,15 +66,38 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     defaultLookbackDays: 30,
     docsUrl: 'https://developers.google.com/google-ads/api/docs/start',
   },
+  microsoft_ads: {
+    id: 'microsoft_ads',
+    name: 'Microsoft Ads (Bing)',
+    shortName: 'Bing Ads',
+    category: 'paid_media',
+    description: 'Microsoft Advertising / Bing Search & Audience campaign spend, clicks, conversions, revenue + Device, Geo & Search Terms via Reporting API v13.',
+    color: '#00809D',
+    supportsOAuth: true,
+    supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['device', 'geo', 'search_term'],
+    oauthEnvVars: ['MICROSOFT_ADS_CLIENT_ID', 'MICROSOFT_ADS_CLIENT_SECRET', 'MICROSOFT_ADS_DEVELOPER_TOKEN'],
+    manualFields: [
+      { key: 'refreshToken', label: 'Microsoft OAuth Refresh Token', placeholder: 'M.C5...', secret: true, required: true },
+      { key: 'developerToken', label: 'Developer Token (Optional if set in Railway)', placeholder: 'BBD37VB98', secret: true, required: false },
+      { key: 'customerId', label: 'Customer ID (CID)', placeholder: 'e.g. 142098765', required: true },
+      { key: 'accountId', label: 'Account ID (AID)', placeholder: 'e.g. 180945123', required: true },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://learn.microsoft.com/en-us/advertising/reporting-service/reporting-service-reference?view=bingads-13',
+  },
   ga4: {
     id: 'ga4',
     name: 'Google Analytics 4',
     shortName: 'GA4',
     category: 'analytics',
-    description: 'Sessions, users, pageviews, conversions, and revenue by source/medium/campaign via GA4 Data API.',
+    description: 'Sessions, users, pageviews, conversions, and revenue by source/medium/campaign + Geo & Device breakdowns via GA4 Data API.',
     color: '#E37400',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['geo', 'device'],
     oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
       { key: 'serviceAccountJson', label: 'Google Service Account JSON', placeholder: '{"type":"service_account",...}', secret: true, required: false, helpText: 'Upload your downloaded .json key file below — UNO Data will extract its email and auto-discover GA4 properties.' },
@@ -77,6 +106,26 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     ],
     defaultLookbackDays: 30,
     docsUrl: 'https://developers.google.com/analytics/devguides/reporting/data/v1',
+  },
+  google_search_console: {
+    id: 'google_search_console',
+    name: 'Google Search Console',
+    shortName: 'GSC',
+    category: 'analytics',
+    description: 'Organic Google Search clicks, impressions, CTR, average position, landing pages + Search Queries, Geo & Device breakdowns via Search Console API v1.',
+    color: '#458CF5',
+    supportsOAuth: true,
+    supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['search_term', 'geo', 'device'],
+    oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+    manualFields: [
+      { key: 'serviceAccountJson', label: 'Google Service Account JSON', placeholder: '{"type":"service_account",...}', secret: true, required: false, helpText: 'Works immediately with zero OAuth review — add the service account email as a user in Search Console Settings → Users and permissions.' },
+      { key: 'siteUrl', label: 'Site Property URL (Optional — auto-discovered if blank)', placeholder: 'sc-domain:example.com or https://example.com/', required: false },
+      { key: 'refreshToken', label: 'OAuth Refresh Token (Only if not using Service Account)', placeholder: '1//0g...', secret: true, required: false },
+    ],
+    defaultLookbackDays: 90,
+    docsUrl: 'https://developers.google.com/webmaster-tools/v1/api_reference_index',
   },
   tiktok_ads: {
     id: 'tiktok_ads',
@@ -217,6 +266,35 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     ],
     defaultLookbackDays: 60,
     docsUrl: 'https://docs.stripe.com/api',
+  },
+  klaviyo: {
+    id: 'klaviyo',
+    name: 'Klaviyo',
+    shortName: 'Klaviyo',
+    category: 'crm',
+    description: 'Email & SMS campaign and automated flow sends, opens, clicks, attributed conversions, and revenue via Klaviyo Reporting API (2026-10-15).',
+    color: '#1A1A1A',
+    supportsOAuth: false,
+    supportsToken: true,
+    oauthEnvVars: [],
+    manualFields: [
+      {
+        key: 'apiKey',
+        label: 'Private API Key (Read-Only)',
+        placeholder: 'pk_...',
+        secret: true,
+        required: true,
+        helpText: 'Create in Klaviyo → Settings → API Keys with read access to Campaigns, Flows, Metrics, and Reporting.',
+      },
+      {
+        key: 'conversionMetricId',
+        label: 'Conversion Metric ID (Optional — auto-detects Placed Order)',
+        placeholder: 'Leave blank to auto-detect Placed Order',
+        required: false,
+      },
+    ],
+    defaultLookbackDays: 60,
+    docsUrl: 'https://developers.klaviyo.com/en/reference/reporting',
   },
   hubspot: {
     id: 'hubspot',

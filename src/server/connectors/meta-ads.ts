@@ -1,5 +1,10 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import type { BreakdownType, NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoBreakdowns,
+  generateDemoMetrics,
+} from './base.js';
 
 const GRAPH_VERSION = 'v21.0';
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
@@ -113,7 +118,10 @@ export const metaAdsConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        breakdowns: connection.includeBreakdowns ? generateDemoBreakdowns(connection, dateFrom, dateTo) : [],
+      };
     }
 
     const accessToken = String(connection.credentials.accessToken || '');
@@ -339,6 +347,86 @@ export const metaAdsConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows };
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      const bdSpecs: Array<{
+        type: BreakdownType;
+        param: string;
+        dim1: string;
+        dim2?: string;
+      }> = [
+        { type: 'geo', param: 'country', dim1: 'country' },
+        { type: 'device', param: 'device_platform', dim1: 'device_platform' },
+        { type: 'placement', param: 'publisher_platform,platform_position', dim1: 'publisher_platform', dim2: 'platform_position' },
+        { type: 'age_gender', param: 'age,gender', dim1: 'age', dim2: 'gender' },
+      ];
+      const bdFields =
+        'date_start,account_id,account_name,account_currency,campaign_id,campaign_name,impressions,reach,clicks,spend,actions,action_values';
+
+      for (const spec of bdSpecs) {
+        try {
+          for (const win of windows) {
+            const params = new URLSearchParams({
+              level: 'campaign',
+              time_increment: '1',
+              time_range: JSON.stringify({ since: win.since, until: win.until }),
+              breakdowns: spec.param,
+              fields: bdFields,
+              limit: '500',
+              access_token: accessToken,
+            });
+            let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
+            while (nextUrl) {
+              const page: {
+                data?: Array<Record<string, unknown>>;
+                paging?: { next?: string };
+              } = await fetchJsonWithRetry(nextUrl);
+              for (const item of page.data || []) {
+                const d1 = String(item[spec.dim1] || '').trim();
+                if (!d1) continue;
+                const d2 = spec.dim2 ? String(item[spec.dim2] || '').trim() : '';
+                breakdowns.push({
+                  source: 'meta_ads',
+                  connectionId: connection.id,
+                  accountId: String(item.account_id || actId),
+                  accountName: String(connection.accountName || item.account_name || actId),
+                  date: String(item.date_start),
+                  breakdownType: spec.type,
+                  dimension1: d1,
+                  dimension2: d2,
+                  campaignId: String(item.campaign_id || ''),
+                  campaign: String(item.campaign_name || ''),
+                  currency: String(item.account_currency || connection.currency || 'USD'),
+                  spend: Number(item.spend || 0),
+                  impressions: Number(item.impressions || 0),
+                  reach: Number(item.reach || 0),
+                  clicks: Number(item.clicks || 0),
+                  conversions: pickAction(item.actions, [
+                    'purchase',
+                    'omni_purchase',
+                    'offsite_conversion.fb_pixel_purchase',
+                  ]),
+                  revenue: pickAction(item.action_values, [
+                    'purchase',
+                    'omni_purchase',
+                    'offsite_conversion.fb_pixel_purchase',
+                  ]),
+                  leads: pickAction(item.actions, [
+                    'lead',
+                    'onsite_conversion.lead_grouped',
+                    'offsite_conversion.fb_pixel_lead',
+                  ]),
+                });
+              }
+              nextUrl = page.paging?.next || null;
+            }
+          }
+        } catch (err) {
+          console.warn(`[meta_ads] Breakdown ${spec.type} skipped:`, err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    return { rows, breakdowns };
   },
 };

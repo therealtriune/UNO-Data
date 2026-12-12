@@ -45,6 +45,7 @@ const DEST_CARDS: Array<{
 
 const LOOKER_SQL_ALL = `SELECT * FROM uno_looker_metrics;`;
 const LOOKER_SQL_CLIENT = `SELECT * FROM uno_looker_metrics\nWHERE client_name = 'Keck Medicine USC';`;
+const LOOKER_SQL_BREAKDOWNS = `-- Filter breakdown_type by: 'geo', 'device', 'placement', 'age_gender', or 'search_term'\nSELECT * FROM uno_looker_breakdowns\nWHERE breakdown_type IN ('geo', 'device', 'placement', 'age_gender', 'search_term');`;
 
 export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onToast }) => {
   const [modalType, setModalType] = useState<DestinationType | null>(null);
@@ -297,6 +298,22 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
               </div>
               <div className="code-box">{LOOKER_SQL_CLIENT}</div>
             </div>
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <div className="flex-between" style={{ marginBottom: 6 }}>
+              <span className="field-label">
+                Granular Breakdowns View — Geo, Device, Placement, Age/Gender &amp; Search Terms
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void copySnippet('pg-breakdowns', LOOKER_SQL_BREAKDOWNS, 'breakdowns view SQL')}
+              >
+                {copiedId === 'pg-breakdowns' ? <Check size={12} /> : <Copy size={12} />}
+                Copy
+              </button>
+            </div>
+            <div className="code-box">{LOOKER_SQL_BREAKDOWNS}</div>
           </div>
         </div>
       </section>

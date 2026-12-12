@@ -8,6 +8,7 @@ import type {
   DatePreset,
   DestinationSummary,
   DestinationType,
+  NormalizedBreakdownRow,
   NormalizedMetricRow,
   ScheduleRecord,
   SyncMode,
@@ -79,6 +80,7 @@ export class Repository {
     accountId?: string | null;
     accountName?: string | null;
     clientName?: string | null;
+    includeBreakdowns?: boolean;
     currency?: string;
     lookbackDays?: number;
     credentials: Record<string, unknown>;
@@ -90,11 +92,15 @@ export class Repository {
     );
     const sortOrder = Number(maxRes.rows[0]?.next_order ?? 0);
     const cleanClient = input.clientName?.trim() || null;
+    const includeBreakdowns =
+      input.includeBreakdowns !== undefined
+        ? Boolean(input.includeBreakdowns)
+        : input.connectorId === 'google_search_console';
     await this.db.query(
       `INSERT INTO connections (
         id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
-        currency, lookback_days, encrypted_credentials, sort_order
-      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10,$11)`,
+        include_breakdowns, currency, lookback_days, encrypted_credentials, sort_order
+      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         id,
         input.connectorId,
@@ -103,6 +109,7 @@ export class Repository {
         input.accountId ?? null,
         input.accountName ?? null,
         cleanClient,
+        includeBreakdowns,
         input.currency || 'USD',
         input.lookbackDays ?? 30,
         encrypted,
@@ -148,6 +155,7 @@ export class Repository {
       accountId?: string | null;
       accountName?: string | null;
       clientName?: string | null;
+      includeBreakdowns?: boolean;
       lookbackDays?: number;
       credentials?: Record<string, unknown>;
     }
@@ -162,6 +170,10 @@ export class Repository {
 
     const hasClientPatch = patch.clientName !== undefined;
     const nextClientName = hasClientPatch ? (patch.clientName?.trim() || null) : existing.clientName ?? null;
+    const nextIncludeBreakdowns =
+      patch.includeBreakdowns !== undefined
+        ? Boolean(patch.includeBreakdowns)
+        : Boolean(existing.includeBreakdowns);
 
     await this.db.query(
       `UPDATE connections
@@ -169,8 +181,9 @@ export class Repository {
            account_id = COALESCE($3, account_id),
            account_name = COALESCE($4, account_name),
            client_name = $5,
-           lookback_days = COALESCE($6, lookback_days),
-           encrypted_credentials = $7,
+           include_breakdowns = $6,
+           lookback_days = COALESCE($7, lookback_days),
+           encrypted_credentials = $8,
            updated_at = NOW()
        WHERE id = $1`,
       [
@@ -179,6 +192,7 @@ export class Repository {
         patch.accountId !== undefined ? patch.accountId : null,
         patch.accountName !== undefined ? patch.accountName : null,
         nextClientName,
+        nextIncludeBreakdowns,
         patch.lookbackDays ?? null,
         encrypted,
       ]
@@ -187,6 +201,10 @@ export class Repository {
     if (patch.accountName && patch.accountName.trim()) {
       await this.db.query(
         'UPDATE metrics_daily SET account_name = $2 WHERE connection_id = $1',
+        [id, patch.accountName.trim()]
+      );
+      await this.db.query(
+        'UPDATE metrics_breakdowns SET account_name = $2 WHERE connection_id = $1',
         [id, patch.accountName.trim()]
       );
     }
@@ -259,6 +277,7 @@ export class Repository {
       accountId: r.account_id ? String(r.account_id) : null,
       accountName: r.account_name ? String(r.account_name) : null,
       clientName: r.client_name ? String(r.client_name) : null,
+      includeBreakdowns: Boolean(r.include_breakdowns),
       tokenExpiresAt: this.extractTokenExpiry(r.encrypted_credentials),
       currency: String(r.currency || 'USD'),
       lookbackDays: Number(r.lookback_days || 30),
@@ -430,6 +449,96 @@ export class Repository {
           sends = EXCLUDED.sends,
           opens = EXCLUDED.opens,
           raw_json = EXCLUDED.raw_json,
+          synced_at = NOW()`,
+        values
+      );
+      total += chunk.length;
+    }
+
+    return total;
+  }
+
+  async upsertBreakdowns(rows: NormalizedBreakdownRow[]): Promise<number> {
+    if (rows.length === 0) return 0;
+
+    const deduped = new Map<string, NormalizedBreakdownRow>();
+    for (const row of rows) {
+      const key = [
+        row.connectionId,
+        row.source,
+        row.accountId || '',
+        row.date,
+        row.breakdownType,
+        row.dimension1 || '',
+        row.dimension2 || '',
+        row.campaignId || '',
+      ].join('|');
+      deduped.set(key, row);
+    }
+
+    const batchList = Array.from(deduped.values());
+    const chunkSize = 80;
+    const colsPerRow = 22;
+    let total = 0;
+
+    for (let i = 0; i < batchList.length; i += chunkSize) {
+      const chunk = batchList.slice(i, i + chunkSize);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+
+      chunk.forEach((row, idx) => {
+        const base = idx * colsPerRow;
+        const p = Array.from({ length: colsPerRow }, (_, k) => `$${base + k + 1}`).join(',');
+        placeholders.push(`(${p})`);
+        values.push(
+          row.connectionId,
+          row.source,
+          row.accountId || '',
+          row.accountName || '',
+          row.date,
+          row.breakdownType,
+          row.dimension1 || '',
+          row.dimension2 || '',
+          row.campaignId || '',
+          row.campaign || '',
+          row.currency || 'USD',
+          Number(row.spend || 0),
+          Number(row.impressions || 0),
+          Number(row.reach || 0),
+          Number(row.clicks || 0),
+          Number(row.conversions || 0),
+          Number(row.revenue || 0),
+          Number(row.leads || 0),
+          Number(row.sessions || 0),
+          Number(row.users || 0),
+          Number(row.pageviews || 0),
+          Number(row.positionSum || 0)
+        );
+      });
+
+      await this.db.query(
+        `INSERT INTO metrics_breakdowns (
+          connection_id, source, account_id, account_name, date,
+          breakdown_type, dimension_1, dimension_2, campaign_id, campaign, currency,
+          spend, impressions, reach, clicks, conversions, revenue, leads,
+          sessions, users, pageviews, position_sum
+        ) VALUES ${placeholders.join(',')}
+        ON CONFLICT (connection_id, source, account_id, date, breakdown_type, dimension_1, dimension_2, campaign_id)
+        DO UPDATE SET
+          account_name = EXCLUDED.account_name,
+          campaign = EXCLUDED.campaign,
+          currency = EXCLUDED.currency,
+          spend = EXCLUDED.spend,
+          impressions = EXCLUDED.impressions,
+          reach = EXCLUDED.reach,
+          clicks = EXCLUDED.clicks,
+          conversions = EXCLUDED.conversions,
+          revenue = EXCLUDED.revenue,
+          leads = EXCLUDED.leads,
+          sessions = EXCLUDED.sessions,
+          users = EXCLUDED.users,
+          pageviews = EXCLUDED.pageviews,
+          position_sum = EXCLUDED.position_sum,
           synced_at = NOW()`,
         values
       );

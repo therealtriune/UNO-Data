@@ -2,6 +2,8 @@ export type ConnectorId =
   | 'meta_ads'
   | 'google_ads'
   | 'ga4'
+  | 'google_search_console'
+  | 'microsoft_ads'
   | 'tiktok_ads'
   | 'linkedin_ads'
   | 'linkedin_organic'
@@ -9,9 +11,12 @@ export type ConnectorId =
   | 'woocommerce'
   | 'stripe'
   | 'hubspot'
+  | 'klaviyo'
   | 'salesforce';
 
 export type ConnectorCategory = 'paid_media' | 'analytics' | 'commerce' | 'crm';
+
+export type BreakdownType = 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term';
 
 export type ConnectionAuthMode = 'oauth' | 'token' | 'demo';
 
@@ -26,6 +31,7 @@ export interface ConnectionSummary {
   accountId: string | null;
   accountName: string | null;
   clientName?: string | null;
+  includeBreakdowns?: boolean;
   tokenExpiresAt?: number | null;
   currency: string;
   lookbackDays: number;
@@ -35,6 +41,31 @@ export interface ConnectionSummary {
   sortOrder?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NormalizedBreakdownRow {
+  source: ConnectorId;
+  connectionId: string;
+  accountId: string;
+  accountName: string;
+  date: string; // YYYY-MM-DD
+  breakdownType: BreakdownType;
+  dimension1: string; // e.g. country, device, publisher_platform, age, search query
+  dimension2?: string; // e.g. region, platform_position, gender, landing page
+  campaignId?: string;
+  campaign?: string;
+  currency: string;
+  spend?: number;
+  impressions?: number;
+  reach?: number;
+  clicks?: number;
+  conversions?: number;
+  revenue?: number;
+  leads?: number;
+  sessions?: number;
+  users?: number;
+  pageviews?: number;
+  positionSum?: number; // impression-weighted position sum for GSC avg_position
 }
 
 export interface NormalizedMetricRow {

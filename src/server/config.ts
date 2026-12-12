@@ -14,6 +14,7 @@ export interface AppConfig {
   oauth: {
     meta: { clientId?: string; clientSecret?: string };
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
+    microsoftAds: { clientId?: string; clientSecret?: string; developerToken?: string };
     tiktok: { appId?: string; appSecret?: string };
     linkedin: { clientId?: string; clientSecret?: string };
     linkedinOrganic: { clientId?: string; clientSecret?: string };
@@ -47,6 +48,11 @@ export function loadConfig(): AppConfig {
         clientId: process.env.GOOGLE_CLIENT_ID?.trim(),
         clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim(),
         developerToken: process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim(),
+      },
+      microsoftAds: {
+        clientId: process.env.MICROSOFT_ADS_CLIENT_ID?.trim(),
+        clientSecret: process.env.MICROSOFT_ADS_CLIENT_SECRET?.trim(),
+        developerToken: process.env.MICROSOFT_ADS_DEVELOPER_TOKEN?.trim(),
       },
       tiktok: {
         appId: process.env.TIKTOK_APP_ID?.trim(),
@@ -82,9 +88,15 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'meta_ads':
       return Boolean(config.oauth.meta.clientId && config.oauth.meta.clientSecret);
     case 'google_ads':
-      return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
     case 'ga4':
+    case 'google_search_console':
       return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
+    case 'microsoft_ads':
+      return Boolean(
+        config.oauth.microsoftAds.clientId &&
+          config.oauth.microsoftAds.clientSecret &&
+          config.oauth.microsoftAds.developerToken
+      );
     case 'tiktok_ads':
       return Boolean(config.oauth.tiktok.appId && config.oauth.tiktok.appSecret);
     case 'linkedin_ads':
@@ -102,6 +114,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.salesforce.clientId && config.oauth.salesforce.clientSecret);
     case 'woocommerce':
     case 'stripe':
+    case 'klaviyo':
       return false;
   }
 }

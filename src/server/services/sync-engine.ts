@@ -156,6 +156,9 @@ export class SyncEngine {
       }
 
       const rowsProcessed = await this.repo.upsertMetrics(result.rows);
+      if (result.breakdowns && result.breakdowns.length > 0) {
+        await this.repo.upsertBreakdowns(result.breakdowns);
+      }
       const durationMs = Date.now() - startMs;
 
       await this.repo.updateConnectionStatus(conn.id, 'connected', {

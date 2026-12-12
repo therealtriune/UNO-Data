@@ -14,6 +14,7 @@ const createManualSchema = z.object({
   accountId: z.string().optional(),
   accountName: z.string().optional(),
   clientName: z.string().max(120).optional(),
+  includeBreakdowns: z.boolean().optional(),
   currency: z.string().max(8).optional(),
   lookbackDays: z.number().int().min(1).max(1095).optional(),
   credentials: z.record(z.unknown()).optional(),
@@ -70,6 +71,7 @@ export function createConnectionsRouter(
         data.accountId ||
         String(
           creds.accountId ||
+            creds.siteUrl ||
             creds.customerId ||
             creds.propertyId ||
             creds.advertiserId ||
@@ -88,12 +90,16 @@ export function createConnectionsRouter(
         accountId: derivedAccountId,
         accountName: data.accountName || derivedAccountId,
         clientName: data.clientName?.trim() || null,
+        includeBreakdowns:
+          data.includeBreakdowns !== undefined
+            ? data.includeBreakdowns
+            : data.connectorId === 'google_search_console',
         currency: data.currency || 'USD',
         lookbackDays: data.lookbackDays ?? def.defaultLookbackDays,
         credentials: creds,
       });
 
-      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 Service Account)
+      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 / GSC Service Account)
       if (!derivedAccountId && data.authMode === 'token') {
         const adapter = getConnectorAdapter(data.connectorId);
         if (adapter.discoverAccounts) {
@@ -104,6 +110,8 @@ export function createConnectionsRouter(
               const credPatch: Record<string, unknown> =
                 data.connectorId === 'ga4'
                   ? { propertyId: first.id }
+                  : data.connectorId === 'google_search_console'
+                  ? { siteUrl: first.id }
                   : data.connectorId === 'google_ads'
                   ? { customerId: first.id }
                   : { accountId: first.id };
@@ -173,6 +181,7 @@ export function createConnectionsRouter(
         const conn = await repo.createConnection({
           connectorId,
           name: `${def.name} (Sandbox Demo)`,
+          includeBreakdowns: Boolean(def.supportsBreakdowns),
           authMode: 'demo',
           lookbackDays: 90,
           credentials: { demo: true },
@@ -251,6 +260,7 @@ export function createConnectionsRouter(
       const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : undefined;
       const accountName = typeof body.accountName === 'string' ? body.accountName.trim() : undefined;
       const clientName = typeof body.clientName === 'string' ? body.clientName.trim() : undefined;
+      const includeBreakdowns = typeof body.includeBreakdowns === 'boolean' ? body.includeBreakdowns : undefined;
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
       const lookbackDays = typeof body.lookbackDays === 'number' ? body.lookbackDays : undefined;
       const loginCustomerId = typeof body.loginCustomerId === 'string' ? body.loginCustomerId.trim() : undefined;
@@ -258,6 +268,7 @@ export function createConnectionsRouter(
       const credPatch: Record<string, unknown> = {};
       if (accountId !== undefined) {
         if (conn.connectorId === 'ga4') credPatch.propertyId = accountId.replace(/^properties\//, '');
+        else if (conn.connectorId === 'google_search_console') credPatch.siteUrl = accountId;
         else if (conn.connectorId === 'google_ads') credPatch.customerId = accountId;
         else if (conn.connectorId === 'tiktok_ads') credPatch.advertiserId = accountId;
         else if (conn.connectorId === 'shopify') credPatch.shopDomain = accountId;
@@ -272,6 +283,7 @@ export function createConnectionsRouter(
         accountId: accountId !== undefined ? accountId.replace(/^properties\//, '') : undefined,
         accountName,
         clientName,
+        includeBreakdowns,
         lookbackDays,
         credentials: Object.keys(credPatch).length > 0 ? credPatch : undefined,
       });
@@ -323,6 +335,7 @@ export function createConnectionsRouter(
 
       const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
+      else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
       else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
       else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
       else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
@@ -335,6 +348,7 @@ export function createConnectionsRouter(
         accountId: rawAccountId,
         accountName,
         clientName: typeof body.clientName === 'string' ? body.clientName.trim() || null : sourceConn.clientName ?? null,
+        includeBreakdowns: sourceConn.includeBreakdowns,
         currency: sourceConn.currency,
         lookbackDays: sourceConn.lookbackDays,
         credentials: nextCreds,
@@ -390,6 +404,7 @@ export function createConnectionsRouter(
         const name = String(item.name || `${def.shortName} — ${accountName}`).trim();
         const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
         if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
+        else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
         else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
         else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
         else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
@@ -402,6 +417,7 @@ export function createConnectionsRouter(
           accountId: rawAccountId,
           accountName,
           clientName: sourceConn.clientName ?? null,
+          includeBreakdowns: sourceConn.includeBreakdowns,
           currency: sourceConn.currency,
           lookbackDays: sourceConn.lookbackDays,
           credentials: nextCreds,

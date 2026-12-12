@@ -76,12 +76,13 @@ export const OverviewPage: React.FC<Props> = ({
 
   const isOrganicScope = selectedSource === 'linkedin_organic';
   const isAnalyticsScope = selectedSource === 'ga4';
+  const isSearchConsoleScope = selectedSource === 'google_search_console';
 
   // Auto-select the most useful chart mode when switching to an organic or analytics platform
   useEffect(() => {
     if (selectedSource === 'linkedin_organic') {
       setChartMode('engagement');
-    } else if (selectedSource === 'ga4') {
+    } else if (selectedSource === 'ga4' || selectedSource === 'google_search_console') {
       setChartMode('traffic');
     }
   }, [selectedSource]);
@@ -131,6 +132,47 @@ export const OverviewPage: React.FC<Props> = ({
     : 'vs prior period';
 
   const kpiCards = useMemo(() => {
+    if (isSearchConsoleScope) {
+      return [
+        {
+          label: 'Organic Clicks',
+          value: formatNumber(kpis?.clicks || 0),
+          meta: 'Google Search clicks',
+          delta: calcDelta(kpis?.clicks || 0, prev?.clicks),
+        },
+        {
+          label: 'Search Impressions',
+          value: formatNumber(kpis?.impressions || 0),
+          meta: 'Total SERP impressions',
+          delta: calcDelta(kpis?.impressions || 0, prev?.impressions),
+        },
+        {
+          label: 'Average CTR',
+          value: `${formatDecimal(kpis?.ctr || 0, 2)}%`,
+          meta: 'Clicks / Impressions',
+          delta: calcDelta(kpis?.ctr || 0, prev?.ctr),
+        },
+        {
+          label: 'Stored Page Rows',
+          value: formatNumber(displayedRowCount),
+          meta: 'Daily landing page grain',
+          delta: null,
+        },
+        {
+          label: 'Active Properties',
+          value: formatNumber(filteredAccountOptions.length || overview?.counts.connections || 0),
+          meta: 'Verified Search Console sites',
+          delta: null,
+        },
+        {
+          label: 'Query Breakdowns',
+          value: 'Enabled',
+          meta: 'Inspect in API Explorer → Breakdowns',
+          delta: null,
+        },
+      ];
+    }
+
     if (isOrganicScope) {
       return [
         {
@@ -254,7 +296,17 @@ export const OverviewPage: React.FC<Props> = ({
         delta: calcDelta(kpis?.leads || 0, prev?.leads),
       },
     ];
-  }, [isOrganicScope, isAnalyticsScope, kpis, prev, hasActiveFilter, displayedRowCount, overview?.counts.connections]);
+  }, [
+    isSearchConsoleScope,
+    isOrganicScope,
+    isAnalyticsScope,
+    kpis,
+    prev,
+    hasActiveFilter,
+    displayedRowCount,
+    filteredAccountOptions.length,
+    overview?.counts.connections,
+  ]);
 
   const legendLabels = useMemo(() => {
     if (chartMode === 'finance') return { primary: 'Revenue', secondary: 'Ad Spend' };
@@ -272,9 +324,9 @@ export const OverviewPage: React.FC<Props> = ({
               All Your Data <em>In One Place.</em>
             </h2>
             <p>
-              Connect live Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, WooCommerce, Stripe, HubSpot, and Salesforce
-              accounts — or load our 6-channel Sandbox Demo Stack (90 days of realistic blended campaign data) to test the
-              Unified API, Google Sheets formulas, Looker Studio connector, and warehouse sync immediately.
+              Connect live Meta Ads, Google Ads, Microsoft Ads, GA4, Google Search Console, TikTok, LinkedIn, Shopify,
+              WooCommerce, Stripe, Klaviyo, HubSpot, and Salesforce accounts — or load our Sandbox Demo Stack to test the
+              Unified API, Granular Breakdowns, Google Sheets formulas, and Looker Studio views immediately.
             </p>
           </div>
           <div className="flex-row">

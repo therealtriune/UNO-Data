@@ -1,6 +1,11 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
 import { refreshGoogleOAuthToken } from '../destinations/google-auth.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoBreakdowns,
+  generateDemoMetrics,
+} from './base.js';
 
 const GOOGLE_ADS_VERSION = process.env.GOOGLE_ADS_API_VERSION?.trim() || 'v26';
 const GOOGLE_ADS_API = `https://googleads.googleapis.com/${GOOGLE_ADS_VERSION}`;
@@ -155,7 +160,10 @@ export const googleAdsConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        breakdowns: connection.includeBreakdowns ? generateDemoBreakdowns(connection, dateFrom, dateTo) : [],
+      };
     }
 
     const customerId = String(connection.credentials.customerId || connection.accountId || '').replace(/-/g, '');
@@ -262,6 +270,155 @@ export const googleAdsConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows };
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      const accountLabel = connection.accountName || customerId;
+      const defaultCurrency = connection.currency || 'USD';
+      const COUNTRY_CRITERION_ISO: Record<string, string> = {
+        '2840': 'US',
+        '2124': 'CA',
+        '2826': 'GB',
+        '2036': 'AU',
+        '2484': 'MX',
+        '2276': 'DE',
+        '2250': 'FR',
+        '2392': 'JP',
+        '2076': 'BR',
+        '2356': 'IN',
+        '2528': 'NL',
+        '2724': 'ES',
+        '2380': 'IT',
+      };
+
+      const runGaql = async (query: string): Promise<Array<Record<string, unknown>>> => {
+        const resChunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
+          `${GOOGLE_ADS_API}/customers/${customerId}/googleAds:searchStream`,
+          { method: 'POST', headers, body: JSON.stringify({ query }) }
+        );
+        const flat: Array<Record<string, unknown>> = [];
+        for (const c of Array.isArray(resChunks) ? resChunks : []) {
+          for (const entry of c.results || []) flat.push(entry);
+        }
+        return flat;
+      };
+
+      // 1) Device breakdown
+      try {
+        const devEntries = await runGaql(`
+          SELECT segments.date, segments.device, customer.id, customer.descriptive_name, customer.currency_code,
+                 campaign.id, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros,
+                 metrics.conversions, metrics.conversions_value
+          FROM campaign
+          WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}' AND metrics.impressions > 0
+        `.trim());
+        for (const entry of devEntries) {
+          const segments = (entry.segments || {}) as Record<string, unknown>;
+          const customer = (entry.customer || {}) as Record<string, unknown>;
+          const campaign = (entry.campaign || {}) as Record<string, unknown>;
+          const metrics = (entry.metrics || {}) as Record<string, unknown>;
+          const device = String(segments.device || '').toLowerCase();
+          if (!device) continue;
+          breakdowns.push({
+            source: 'google_ads',
+            connectionId: connection.id,
+            accountId: String(customer.id || customerId),
+            accountName: String(connection.accountName || customer.descriptiveName || accountLabel),
+            date: String(segments.date),
+            breakdownType: 'device',
+            dimension1: device,
+            campaignId: String(campaign.id || ''),
+            campaign: String(campaign.name || ''),
+            currency: String(customer.currencyCode || defaultCurrency),
+            spend: Number((Number(metrics.costMicros || 0) / 1_000_000).toFixed(4)),
+            impressions: Number(metrics.impressions || 0),
+            clicks: Number(metrics.clicks || 0),
+            conversions: Number(metrics.conversions || 0),
+            revenue: Number(metrics.conversionsValue || 0),
+          });
+        }
+      } catch (err) {
+        console.warn('[google_ads] Device breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+
+      // 2) Geo breakdown (country criterion)
+      try {
+        const geoEntries = await runGaql(`
+          SELECT segments.date, geographic_view.country_criterion_id, customer.id, customer.descriptive_name,
+                 customer.currency_code, campaign.id, campaign.name, metrics.impressions, metrics.clicks,
+                 metrics.cost_micros, metrics.conversions, metrics.conversions_value
+          FROM geographic_view
+          WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}' AND metrics.impressions > 0
+        `.trim());
+        for (const entry of geoEntries) {
+          const segments = (entry.segments || {}) as Record<string, unknown>;
+          const geoView = (entry.geographicView || {}) as Record<string, unknown>;
+          const customer = (entry.customer || {}) as Record<string, unknown>;
+          const campaign = (entry.campaign || {}) as Record<string, unknown>;
+          const metrics = (entry.metrics || {}) as Record<string, unknown>;
+          const rawCountry = String(geoView.countryCriterionId || '');
+          if (!rawCountry) continue;
+          breakdowns.push({
+            source: 'google_ads',
+            connectionId: connection.id,
+            accountId: String(customer.id || customerId),
+            accountName: String(connection.accountName || customer.descriptiveName || accountLabel),
+            date: String(segments.date),
+            breakdownType: 'geo',
+            dimension1: COUNTRY_CRITERION_ISO[rawCountry] || rawCountry,
+            campaignId: String(campaign.id || ''),
+            campaign: String(campaign.name || ''),
+            currency: String(customer.currencyCode || defaultCurrency),
+            spend: Number((Number(metrics.costMicros || 0) / 1_000_000).toFixed(4)),
+            impressions: Number(metrics.impressions || 0),
+            clicks: Number(metrics.clicks || 0),
+            conversions: Number(metrics.conversions || 0),
+            revenue: Number(metrics.conversionsValue || 0),
+          });
+        }
+      } catch (err) {
+        console.warn('[google_ads] Geo breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+
+      // 3) Search Term breakdown
+      try {
+        const stEntries = await runGaql(`
+          SELECT segments.date, search_term_view.search_term, customer.id, customer.descriptive_name,
+                 customer.currency_code, campaign.id, campaign.name, metrics.impressions, metrics.clicks,
+                 metrics.cost_micros, metrics.conversions, metrics.conversions_value
+          FROM search_term_view
+          WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}' AND metrics.impressions > 0
+        `.trim());
+        for (const entry of stEntries) {
+          const segments = (entry.segments || {}) as Record<string, unknown>;
+          const stView = (entry.searchTermView || {}) as Record<string, unknown>;
+          const customer = (entry.customer || {}) as Record<string, unknown>;
+          const campaign = (entry.campaign || {}) as Record<string, unknown>;
+          const metrics = (entry.metrics || {}) as Record<string, unknown>;
+          const term = String(stView.searchTerm || '').trim();
+          if (!term) continue;
+          breakdowns.push({
+            source: 'google_ads',
+            connectionId: connection.id,
+            accountId: String(customer.id || customerId),
+            accountName: String(connection.accountName || customer.descriptiveName || accountLabel),
+            date: String(segments.date),
+            breakdownType: 'search_term',
+            dimension1: term,
+            campaignId: String(campaign.id || ''),
+            campaign: String(campaign.name || ''),
+            currency: String(customer.currencyCode || defaultCurrency),
+            spend: Number((Number(metrics.costMicros || 0) / 1_000_000).toFixed(4)),
+            impressions: Number(metrics.impressions || 0),
+            clicks: Number(metrics.clicks || 0),
+            conversions: Number(metrics.conversions || 0),
+            revenue: Number(metrics.conversionsValue || 0),
+          });
+        }
+      } catch (err) {
+        console.warn('[google_ads] Search term breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    return { rows, breakdowns };
   },
 };

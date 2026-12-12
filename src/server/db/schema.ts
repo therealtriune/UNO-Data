@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS connections (
   account_id TEXT,
   account_name TEXT,
   client_name TEXT,
+  include_breakdowns BOOLEAN NOT NULL DEFAULT FALSE,
   currency TEXT NOT NULL DEFAULT 'USD',
   lookback_days INTEGER NOT NULL DEFAULT 30,
   encrypted_credentials TEXT NOT NULL,
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS connections (
 
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS client_name TEXT;
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS include_breakdowns BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_connections_connector ON connections (connector_id);
 CREATE INDEX IF NOT EXISTS idx_connections_client ON connections (client_name);
@@ -184,6 +186,68 @@ SELECT
   COALESCE(c.client_name, '') AS client_name
 FROM metrics_daily m
 LEFT JOIN connections c ON c.id = m.connection_id;
+
+CREATE TABLE IF NOT EXISTS metrics_breakdowns (
+  id BIGSERIAL PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL,
+  breakdown_type TEXT NOT NULL,
+  dimension_1 TEXT NOT NULL DEFAULT '',
+  dimension_2 TEXT NOT NULL DEFAULT '',
+  campaign_id TEXT NOT NULL DEFAULT '',
+  campaign TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'USD',
+  spend DOUBLE PRECISION NOT NULL DEFAULT 0,
+  impressions DOUBLE PRECISION NOT NULL DEFAULT 0,
+  reach DOUBLE PRECISION NOT NULL DEFAULT 0,
+  clicks DOUBLE PRECISION NOT NULL DEFAULT 0,
+  conversions DOUBLE PRECISION NOT NULL DEFAULT 0,
+  revenue DOUBLE PRECISION NOT NULL DEFAULT 0,
+  leads DOUBLE PRECISION NOT NULL DEFAULT 0,
+  sessions DOUBLE PRECISION NOT NULL DEFAULT 0,
+  users DOUBLE PRECISION NOT NULL DEFAULT 0,
+  pageviews DOUBLE PRECISION NOT NULL DEFAULT 0,
+  position_sum DOUBLE PRECISION NOT NULL DEFAULT 0,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_breakdowns_grain
+  ON metrics_breakdowns (connection_id, source, account_id, date, breakdown_type, dimension_1, dimension_2, campaign_id);
+
+CREATE INDEX IF NOT EXISTS idx_metrics_breakdowns_type_date ON metrics_breakdowns (breakdown_type, date);
+CREATE INDEX IF NOT EXISTS idx_metrics_breakdowns_source_type_date ON metrics_breakdowns (source, breakdown_type, date);
+
+DROP VIEW IF EXISTS uno_looker_breakdowns;
+CREATE VIEW uno_looker_breakdowns AS
+SELECT
+  b.date::date AS date,
+  COALESCE(c.client_name, '') AS client_name,
+  b.source,
+  b.account_id,
+  b.account_name,
+  b.breakdown_type,
+  b.dimension_1,
+  b.dimension_2,
+  b.campaign_id,
+  b.campaign,
+  b.currency,
+  b.spend,
+  b.impressions,
+  b.reach,
+  b.clicks,
+  b.conversions,
+  b.revenue,
+  b.leads,
+  b.sessions,
+  b.users,
+  b.pageviews,
+  b.position_sum,
+  CASE WHEN b.impressions > 0 THEN ROUND((b.position_sum / b.impressions)::numeric, 2)::double precision ELSE 0 END AS avg_position
+FROM metrics_breakdowns b
+LEFT JOIN connections c ON c.id = b.connection_id;
 
 CREATE TABLE IF NOT EXISTS destinations (
   id TEXT PRIMARY KEY,

@@ -1,6 +1,11 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
 import { getGoogleServiceAccountAccessToken, refreshGoogleOAuthToken } from '../destinations/google-auth.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoBreakdowns,
+  generateDemoMetrics,
+} from './base.js';
 
 export const ga4Connector: ConnectorAdapter = {
   id: 'ga4',
@@ -131,7 +136,10 @@ export const ga4Connector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        breakdowns: connection.includeBreakdowns ? generateDemoBreakdowns(connection, dateFrom, dateTo) : [],
+      };
     }
 
     const propertyId = String(connection.credentials.propertyId || connection.accountId || '').replace(/^properties\//, '');
@@ -226,6 +234,76 @@ export const ga4Connector: ConnectorAdapter = {
       };
     });
 
-    return { rows };
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      const accountName = connection.accountName || `Property ${propertyId}`;
+      const currency = connection.currency || 'USD';
+      const bdReports: Array<{
+        type: 'geo' | 'device';
+        dimensions: Array<{ name: string }>;
+        hasDim2: boolean;
+      }> = [
+        { type: 'geo', dimensions: [{ name: 'date' }, { name: 'country' }, { name: 'region' }], hasDim2: true },
+        { type: 'device', dimensions: [{ name: 'date' }, { name: 'deviceCategory' }], hasDim2: false },
+      ];
+
+      for (const spec of bdReports) {
+        try {
+          const bdRes = await fetchJsonWithRetry<{
+            rows?: Array<{
+              dimensionValues: Array<{ value: string }>;
+              metricValues: Array<{ value: string }>;
+            }>;
+          }>(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              dateRanges: [{ startDate: dateFrom, endDate: dateTo }],
+              dimensions: spec.dimensions,
+              metrics: [
+                { name: 'sessions' },
+                { name: 'totalUsers' },
+                { name: 'screenPageViews' },
+                { name: 'conversions' },
+                { name: 'totalRevenue' },
+              ],
+              limit: 50000,
+            }),
+          });
+
+          for (const row of bdRes.rows || []) {
+            const rawDate = row.dimensionValues[0]?.value || '';
+            const isoDate =
+              rawDate.length === 8 ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate;
+            const d1 = row.dimensionValues[1]?.value || '';
+            const d2 = spec.hasDim2 ? row.dimensionValues[2]?.value || '' : '';
+            if (!isoDate || !d1) continue;
+            breakdowns.push({
+              source: 'ga4',
+              connectionId: connection.id,
+              accountId: propertyId,
+              accountName,
+              date: isoDate,
+              breakdownType: spec.type,
+              dimension1: spec.type === 'device' ? d1.toLowerCase() : d1,
+              dimension2: d2 === '(not set)' ? '' : d2,
+              currency,
+              sessions: Number(row.metricValues[0]?.value || 0),
+              users: Number(row.metricValues[1]?.value || 0),
+              pageviews: Number(row.metricValues[2]?.value || 0),
+              conversions: Number(row.metricValues[3]?.value || 0),
+              revenue: Number(row.metricValues[4]?.value || 0),
+            });
+          }
+        } catch (err) {
+          console.warn(`[ga4] Breakdown ${spec.type} skipped:`, err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    return { rows, breakdowns };
   },
 };

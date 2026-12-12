@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
 import type { ConnectorDefinition } from '../../shared/connectors';
 import { api, type SystemStatus } from '../api';
+import { PlatformIcon } from './PlatformIcon';
 import { ServiceAccountUploadField } from './ServiceAccountUploadField';
 
 interface Props {
@@ -18,6 +19,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
   const [tab, setTab] = useState<'oauth' | 'token' | 'demo'>(defaultTab);
   const [name, setName] = useState(`${connector.name} Production`);
   const [lookbackDays, setLookbackDays] = useState(connector.defaultLookbackDays);
+  const [includeBreakdowns, setIncludeBreakdowns] = useState(connector.id === 'google_search_console');
   const [shopDomain, setShopDomain] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -45,6 +47,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
         name: name.trim() || connector.name,
         authMode: 'token',
         lookbackDays: Number(lookbackDays) || connector.defaultLookbackDays,
+        includeBreakdowns: connector.supportsBreakdowns ? includeBreakdowns : false,
         credentials: fields,
         syncNow: true,
         background: true,
@@ -71,6 +74,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
         name: `${connector.name} (Sandbox Demo)`,
         authMode: 'demo',
         lookbackDays: 90,
+        includeBreakdowns: Boolean(connector.supportsBreakdowns),
         credentials: { demo: true },
         syncNow: true,
       });
@@ -88,9 +92,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
       <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="modal-header">
           <div className="flex-row">
-            <div className="connector-icon" style={{ background: connector.color, width: 30, height: 30, fontSize: 11 }}>
-              {connector.shortName.slice(0, 2).toUpperCase()}
-            </div>
+            <PlatformIcon connectorId={connector.id} size={32} />
             <div>
               <h2>Connect {connector.name}</h2>
             </div>
@@ -261,6 +263,43 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                   {f.helpText && <span className="field-help">{f.helpText}</span>}
                 </div>
               ))}
+
+              {connector.supportsBreakdowns && (
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={includeBreakdowns}
+                    onChange={(e) => setIncludeBreakdowns(e.target.checked)}
+                    style={{ marginTop: 2 }}
+                  />
+                  <span>
+                    <strong>Sync granular breakdowns</strong> (
+                    {(connector.supportedBreakdownTypes || [])
+                      .map((t) =>
+                        t === 'age_gender'
+                          ? 'Age & Gender'
+                          : t === 'search_term'
+                          ? 'Search Terms'
+                          : t.charAt(0).toUpperCase() + t.slice(1)
+                      )
+                      .join(', ')}
+                    ) into <span className="mono">uno_looker_breakdowns</span> &amp;{' '}
+                    <span className="mono">/api/v1/breakdowns</span>.
+                  </span>
+                </label>
+              )}
             </form>
           )}
 

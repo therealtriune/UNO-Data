@@ -401,6 +401,15 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                             <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                               <span style={{ fontWeight: 600 }}>{conn.name}</span>
                               {conn.clientName && <span className="client-pill">{conn.clientName}</span>}
+                              {conn.includeBreakdowns && (
+                                <span
+                                  className="badge badge-neutral"
+                                  style={{ fontSize: 10.5, padding: '1px 6px' }}
+                                  title="Syncing granular breakdown dimensions into uno_looker_breakdowns"
+                                >
+                                  Breakdowns
+                                </span>
+                              )}
                             </div>
                             <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
                               {conn.connectorId}

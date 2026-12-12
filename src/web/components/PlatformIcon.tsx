@@ -107,6 +107,34 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             <path d="M13.5 6.8V8.6M16.2 14.1L17.8 15.5M10.2 13L7.8 13.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
         );
+      case 'microsoft_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="4" width="7" height="7" rx="1.4" fill="currentColor" opacity="0.95" />
+            <rect x="13" y="4" width="7" height="7" rx="1.4" fill="currentColor" opacity="0.82" />
+            <rect x="4" y="13" width="7" height="7" rx="1.4" fill="currentColor" opacity="0.82" />
+            <rect x="13" y="13" width="7" height="7" rx="1.4" fill="currentColor" opacity="0.95" />
+          </svg>
+        );
+      case 'google_search_console':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" strokeWidth="2.2" />
+            <path d="M14.8 14.8L19.5 19.5" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
+            <path d="M8.5 12L10 10.2L11.3 11.2L13 8.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      case 'klaviyo':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M5 6.5H19L15.4 12L19 17.5H5V6.5Z"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+          </svg>
+        );
       case 'salesforce':
         return (
           <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">

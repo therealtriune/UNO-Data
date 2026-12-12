@@ -1,4 +1,4 @@
-import type { ConnectorId, NormalizedMetricRow } from '../../shared/types.js';
+import type { ConnectorId, NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { StoredConnection } from '../db/repository.js';
 import { formatIsoDate } from '../../shared/fields.js';
@@ -13,6 +13,7 @@ export interface OAuthExchangeResult {
 
 export interface ConnectorSyncResult {
   rows: NormalizedMetricRow[];
+  breakdowns?: NormalizedBreakdownRow[];
   updatedCredentials?: Record<string, unknown>;
 }
 
@@ -149,6 +150,14 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'gads_cmp_3', name: 'Performance Max — All Products', adgroup: 'Feed Only', ad: 'PMax_Asset_Main', channel: 'Paid Search', dailySpend: 290, ctr: 0.026, cpc: 1.12, cvr: 0.059, aov: 142 },
     ],
   },
+  microsoft_ads: {
+    accountId: '180945123',
+    accountName: 'UNO Bing Search (Microsoft Ads)',
+    campaigns: [
+      { id: 'ms_cmp_1', name: 'Bing Search — Brand Exact', adgroup: 'Brand Core', ad: 'RSA_Brand', channel: 'Paid Search', dailySpend: 68, ctr: 0.118, cpc: 0.48, cvr: 0.105, aov: 162 },
+      { id: 'ms_cmp_2', name: 'Bing Search — High-Intent Desktop', adgroup: 'Non-Brand Exact', ad: 'RSA_Commercial', channel: 'Paid Search', dailySpend: 135, ctr: 0.044, cpc: 1.72, cvr: 0.064, aov: 174 },
+    ],
+  },
   ga4: {
     accountId: 'prop_391044821',
     accountName: 'unoent.com — GA4 Production',
@@ -156,6 +165,14 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'ga4_organic', name: 'google / organic', adgroup: 'Organic Search', ad: '(not set)', channel: 'Organic Search', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0.034, aov: 132, sessionsBase: 1450 },
       { id: 'ga4_direct', name: '(direct) / (none)', adgroup: 'Direct', ad: '(not set)', channel: 'Direct', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0.048, aov: 146, sessionsBase: 860 },
       { id: 'ga4_email', name: 'klaviyo / email — Weekly Digest', adgroup: 'Lifecycle', ad: 'Newsletter', channel: 'Email', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0.064, aov: 158, sessionsBase: 410 },
+    ],
+  },
+  google_search_console: {
+    accountId: 'sc-domain:unomarketing.net',
+    accountName: 'unomarketing.net (Search Console)',
+    campaigns: [
+      { id: 'gsc_home', name: 'https://www.unomarketing.net/', adgroup: 'Organic Search', ad: '', channel: 'Organic Search', dailySpend: 0, ctr: 0.058, cpc: 0, cvr: 0, aov: 0, sessionsBase: 4800 },
+      { id: 'gsc_services', name: 'https://www.unomarketing.net/services', adgroup: 'Organic Search', ad: '', channel: 'Organic Search', dailySpend: 0, ctr: 0.036, cpc: 0, cvr: 0, aov: 0, sessionsBase: 2900 },
     ],
   },
   tiktok_ads: {
@@ -203,6 +220,15 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
     campaigns: [
       { id: 'stripe_pro', name: 'Pro Plan Subscriptions', adgroup: 'Monthly Recurring', ad: 'Invoice Paid', channel: 'Billing', dailySpend: 0, ctr: 0, cpc: 0, cvr: 1, aov: 199, sessionsBase: 19 },
       { id: 'stripe_ent', name: 'Enterprise Annual Contracts', adgroup: 'Annual Invoices', ad: 'Wire/Card', channel: 'Billing', dailySpend: 0, ctr: 0, cpc: 0, cvr: 1, aov: 1200, sessionsBase: 3 },
+    ],
+  },
+  klaviyo: {
+    accountId: 'klaviyo_prod',
+    accountName: 'UNO Lifecycle (Klaviyo)',
+    campaigns: [
+      { id: 'kl_flow_welcome', name: 'Flow — Welcome Series', adgroup: 'Email Flow', ad: 'Welcome #1', channel: 'Email & SMS', dailySpend: 0, ctr: 0.048, cpc: 0, cvr: 0.032, aov: 138, sessionsBase: 1450 },
+      { id: 'kl_flow_cart', name: 'Flow — Abandoned Checkout', adgroup: 'Email Flow', ad: 'Cart Reminder', channel: 'Email & SMS', dailySpend: 0, ctr: 0.068, cpc: 0, cvr: 0.085, aov: 152, sessionsBase: 620 },
+      { id: 'kl_cmp_drop', name: 'Campaign — Weekly Drop Newsletter', adgroup: 'Email Campaign', ad: 'Newsletter', channel: 'Email & SMS', dailySpend: 0, ctr: 0.034, cpc: 0, cvr: 0.018, aov: 129, sessionsBase: 3200 },
     ],
   },
   hubspot: {
@@ -307,6 +333,67 @@ export function generateDemoMetrics(
           leads: 0,
           raw: { demo: true },
         });
+      } else if (connection.connectorId === 'google_search_console') {
+        const impressions = Math.max(120, Math.round((cmp.sessionsBase || 3000) * weekdayFactor * variance));
+        const clicks = Math.max(5, Math.round(impressions * (cmp.ctr || 0.04) * qualityVar));
+        rows.push({
+          source: 'google_search_console',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: '',
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: 'Organic Search',
+          currency: connection.currency || 'USD',
+          impressions,
+          clicks,
+          spend: 0,
+          conversions: 0,
+          revenue: 0,
+          sessions: 0,
+          users: 0,
+          pageviews: 0,
+          leads: 0,
+          raw: { demo: true },
+        });
+      } else if (connection.connectorId === 'klaviyo') {
+        const sends = Math.max(50, Math.round((cmp.sessionsBase || 1000) * weekdayFactor * variance));
+        const opens = Math.round(sends * (0.36 + r1 * 0.14));
+        const clicks = Math.max(1, Math.round(sends * (cmp.ctr || 0.04) * qualityVar));
+        const conversions = Number((clicks * (cmp.cvr || 0.04) * qualityVar).toFixed(2));
+        const revenue = Number((conversions * (cmp.aov || 140)).toFixed(2));
+        rows.push({
+          source: 'klaviyo',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: cmp.ad,
+          channel: 'Email & SMS',
+          currency: connection.currency || 'USD',
+          impressions: sends,
+          clicks,
+          spend: 0,
+          sends,
+          opens,
+          conversions,
+          revenue,
+          sessions: 0,
+          users: 0,
+          pageviews: 0,
+          leads: 0,
+          raw: { demo: true },
+        });
       } else if (connection.connectorId === 'linkedin_organic') {
         const impressions = Math.max(100, Math.round((cmp.sessionsBase || 2000) * weekdayFactor * variance));
         const reach = Math.round(impressions * (0.64 + r2 * 0.14));
@@ -355,7 +442,7 @@ export function generateDemoMetrics(
           raw: { demo: true },
         });
       } else {
-        // Shopify, Stripe, HubSpot, Salesforce
+        // Shopify, WooCommerce, Stripe, HubSpot, Salesforce
         const volume = Math.max(1, Math.round((cmp.sessionsBase || 15) * weekdayFactor * variance));
         const isCrm = connection.connectorId === 'hubspot' || connection.connectorId === 'salesforce';
         const leads = isCrm ? volume : 0;
@@ -386,6 +473,156 @@ export function generateDemoMetrics(
           pageviews: 0,
           leads,
           raw: { demo: true },
+        });
+      }
+    }
+  }
+
+  return rows;
+}
+
+export function generateDemoBreakdowns(
+  connection: StoredConnection,
+  dateFrom: string,
+  dateTo: string
+): NormalizedBreakdownRow[] {
+  const blueprint = DEMO_BLUEPRINTS[connection.connectorId];
+  const dates = enumerateDates(dateFrom, dateTo).slice(-14); // keep demo breakdown payload snappy
+  const accountId = connection.accountId || blueprint.accountId;
+  const accountName = connection.accountName || blueprint.accountName;
+  const currency = connection.currency || 'USD';
+  const rows: NormalizedBreakdownRow[] = [];
+
+  const geos = [
+    { d1: 'US', d2: 'California', weight: 0.48 },
+    { d1: 'US', d2: 'New York', weight: 0.22 },
+    { d1: 'US', d2: 'Texas', weight: 0.16 },
+    { d1: 'CA', d2: 'Ontario', weight: 0.14 },
+  ];
+  const devices = [
+    { d1: 'mobile', weight: 0.62 },
+    { d1: 'desktop', weight: 0.33 },
+    { d1: 'tablet', weight: 0.05 },
+  ];
+  const placements = [
+    { d1: 'instagram', d2: 'reels', weight: 0.36 },
+    { d1: 'instagram', d2: 'feed', weight: 0.24 },
+    { d1: 'facebook', d2: 'feed', weight: 0.28 },
+    { d1: 'facebook', d2: 'stories', weight: 0.12 },
+  ];
+  const ageGenders = [
+    { d1: '25-34', d2: 'female', weight: 0.28 },
+    { d1: '25-34', d2: 'male', weight: 0.24 },
+    { d1: '35-44', d2: 'female', weight: 0.26 },
+    { d1: '35-44', d2: 'male', weight: 0.22 },
+  ];
+  const queries = [
+    { d1: 'uno marketing agency', pos: 2.1, weight: 0.32 },
+    { d1: 'performance marketing analytics', pos: 5.4, weight: 0.28 },
+    { d1: 'looker studio ad reporting', pos: 7.8, weight: 0.22 },
+    { d1: 'digital advertising los angeles', pos: 9.2, weight: 0.18 },
+  ];
+
+  for (const date of dates) {
+    const r = 0.8 + seededRand(`${connection.id}:${date}:bd`) * 0.4;
+    if (connection.connectorId === 'meta_ads') {
+      for (const g of geos) {
+        rows.push({
+          source: 'meta_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'geo', dimension1: g.d1, dimension2: g.d2, currency,
+          spend: Number((450 * g.weight * r).toFixed(2)),
+          impressions: Math.round(22000 * g.weight * r),
+          reach: Math.round(16000 * g.weight * r),
+          clicks: Math.round(410 * g.weight * r),
+          conversions: Number((18 * g.weight * r).toFixed(2)),
+          revenue: Number((2400 * g.weight * r).toFixed(2)),
+        });
+      }
+      for (const p of placements) {
+        rows.push({
+          source: 'meta_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'placement', dimension1: p.d1, dimension2: p.d2, currency,
+          spend: Number((450 * p.weight * r).toFixed(2)),
+          impressions: Math.round(22000 * p.weight * r),
+          clicks: Math.round(410 * p.weight * r),
+          conversions: Number((18 * p.weight * r).toFixed(2)),
+          revenue: Number((2400 * p.weight * r).toFixed(2)),
+        });
+      }
+      for (const ag of ageGenders) {
+        rows.push({
+          source: 'meta_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'age_gender', dimension1: ag.d1, dimension2: ag.d2, currency,
+          spend: Number((450 * ag.weight * r).toFixed(2)),
+          impressions: Math.round(22000 * ag.weight * r),
+          clicks: Math.round(410 * ag.weight * r),
+          conversions: Number((18 * ag.weight * r).toFixed(2)),
+          revenue: Number((2400 * ag.weight * r).toFixed(2)),
+        });
+      }
+    } else if (connection.connectorId === 'google_ads' || connection.connectorId === 'microsoft_ads') {
+      for (const dev of devices) {
+        rows.push({
+          source: connection.connectorId, connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'device', dimension1: dev.d1, currency,
+          spend: Number((320 * dev.weight * r).toFixed(2)),
+          impressions: Math.round(8500 * dev.weight * r),
+          clicks: Math.round(280 * dev.weight * r),
+          conversions: Number((14 * dev.weight * r).toFixed(2)),
+          revenue: Number((2100 * dev.weight * r).toFixed(2)),
+        });
+      }
+      for (const q of queries) {
+        rows.push({
+          source: connection.connectorId, connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'search_term', dimension1: q.d1, currency,
+          spend: Number((220 * q.weight * r).toFixed(2)),
+          impressions: Math.round(4200 * q.weight * r),
+          clicks: Math.round(160 * q.weight * r),
+          conversions: Number((9 * q.weight * r).toFixed(2)),
+          revenue: Number((1450 * q.weight * r).toFixed(2)),
+        });
+      }
+    } else if (connection.connectorId === 'google_search_console') {
+      for (const q of queries) {
+        const impr = Math.round(3500 * q.weight * r);
+        rows.push({
+          source: 'google_search_console', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'search_term', dimension1: q.d1, currency,
+          impressions: impr,
+          clicks: Math.round(impr * 0.045),
+          positionSum: Number((impr * q.pos).toFixed(2)),
+        });
+      }
+      for (const dev of devices) {
+        const impr = Math.round(3500 * dev.weight * r);
+        rows.push({
+          source: 'google_search_console', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'device', dimension1: dev.d1, currency,
+          impressions: impr,
+          clicks: Math.round(impr * 0.045),
+          positionSum: Number((impr * 5.2).toFixed(2)),
+        });
+      }
+    } else if (connection.connectorId === 'ga4') {
+      for (const dev of devices) {
+        rows.push({
+          source: 'ga4', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'device', dimension1: dev.d1, currency,
+          sessions: Math.round(2200 * dev.weight * r),
+          users: Math.round(1700 * dev.weight * r),
+          pageviews: Math.round(5400 * dev.weight * r),
+          conversions: Number((65 * dev.weight * r).toFixed(2)),
+          revenue: Number((8200 * dev.weight * r).toFixed(2)),
+        });
+      }
+      for (const g of geos) {
+        rows.push({
+          source: 'ga4', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'geo', dimension1: g.d1, dimension2: g.d2, currency,
+          sessions: Math.round(2200 * g.weight * r),
+          users: Math.round(1700 * g.weight * r),
+          pageviews: Math.round(5400 * g.weight * r),
         });
       }
     }

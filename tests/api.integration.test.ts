@@ -24,6 +24,7 @@ describe('UNO Data full API integration', () => {
     oauth: {
       meta: {},
       google: {},
+      microsoftAds: {},
       tiktok: {},
       linkedin: {},
       linkedinOrganic: {},
@@ -170,5 +171,54 @@ describe('UNO Data full API integration', () => {
     expect(apiRes.status).toBe(200);
     expect(apiRes.body.data.length).toBeGreaterThan(0);
     expect(apiRes.body.data[0].client_name).toBe('Keck Medicine USC');
+  });
+
+  it('syncs Google Search Console, Microsoft Ads, and Klaviyo and queries /api/v1/breakdowns in JSON & CSV', async () => {
+    for (const connectorId of ['google_search_console', 'microsoft_ads', 'klaviyo'] as const) {
+      const createRes = await request(app).post('/api/connections').send({
+        connectorId,
+        name: `${connectorId} Sandbox`,
+        authMode: 'demo',
+        includeBreakdowns: true,
+        lookbackDays: 30,
+        credentials: { demo: true },
+        syncNow: true,
+      });
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.syncResult?.rowsProcessed).toBeGreaterThan(0);
+    }
+
+    // Verify Klaviyo sends & opens flow through /api/v1/klaviyo
+    const klRes = await request(app)
+      .get('/api/v1/klaviyo')
+      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'date,source,campaign,sends,opens,clicks,revenue' });
+    expect(klRes.status).toBe(200);
+    expect(klRes.body.data.length).toBeGreaterThan(0);
+    expect(klRes.body.data[0].sends).toBeGreaterThan(0);
+    expect(klRes.body.data[0].opens).toBeGreaterThan(0);
+
+    // Verify /api/v1/breakdowns returns search_term with avg_position for GSC
+    const gscBdRes = await request(app)
+      .get('/api/v1/breakdowns')
+      .query({
+        api_key: apiKey,
+        source: 'google_search_console',
+        breakdown_type: 'search_term',
+        date_preset: 'last_14d',
+        group_by: 'breakdown_type,dimension_1',
+      });
+    expect(gscBdRes.status).toBe(200);
+    expect(gscBdRes.body.data.length).toBeGreaterThan(0);
+    expect(gscBdRes.body.data[0].breakdown_type).toBe('search_term');
+    expect(gscBdRes.body.data[0].avg_position).toBeGreaterThan(0);
+
+    // Verify /api/v1/breakdowns CSV export across geo / device / placement / age_gender / search_term
+    const csvBdRes = await request(app)
+      .get('/api/v1/breakdowns')
+      .query({ api_key: apiKey, date_preset: 'last_14d', format: 'csv' });
+    expect(csvBdRes.status).toBe(200);
+    expect(csvBdRes.headers['content-type']).toContain('text/csv');
+    expect(csvBdRes.text).toContain('breakdown_type');
+    expect(csvBdRes.text).toContain('dimension_1');
   });
 });

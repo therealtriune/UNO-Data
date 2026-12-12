@@ -637,4 +637,214 @@ export class QueryService {
       recentRuns,
     };
   }
+
+  async queryBreakdowns(options: {
+    breakdownTypes?: string[];
+    sources?: string[];
+    accounts?: string[];
+    clients?: string[];
+    datePreset?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    groupBy?: string[];
+    limit?: number;
+    offset?: number;
+  }): Promise<{
+    rows: Array<Record<string, unknown>>;
+    fields: string[];
+    dateFrom: string;
+    dateTo: string;
+    total: number;
+  }> {
+    const { dateFrom, dateTo } = resolveDateRange(options.datePreset, options.dateFrom, options.dateTo);
+    const allowedTypes = new Set(['geo', 'device', 'placement', 'age_gender', 'search_term']);
+    const validTypes = (options.breakdownTypes || []).map((t) => t.trim()).filter((t) => allowedTypes.has(t));
+    const validSources = (options.sources || [])
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'all' && isConnectorId(s));
+    const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
+    const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
+
+    const where: string[] = ['b.date >= $1', 'b.date <= $2'];
+    const params: unknown[] = [dateFrom, dateTo];
+
+    if (validTypes.length > 0) {
+      params.push(validTypes);
+      where.push(`b.breakdown_type = ANY($${params.length}::text[])`);
+    }
+    if (validSources.length > 0) {
+      params.push(validSources);
+      where.push(`b.source = ANY($${params.length}::text[])`);
+    }
+    if (validAccounts.length > 0) {
+      params.push(validAccounts);
+      where.push(`(b.account_id = ANY($${params.length}::text[]) OR b.account_name = ANY($${params.length}::text[]))`);
+    }
+    if (validClients.length > 0) {
+      params.push(validClients);
+      where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
+    }
+
+    const whereSql = where.join(' AND ');
+    const limit = Math.min(Math.max(Number(options.limit || 5000), 1), 50000);
+    const offset = Math.max(Number(options.offset || 0), 0);
+
+    const allowedGroupDims = new Set([
+      'date',
+      'client_name',
+      'source',
+      'account_id',
+      'account_name',
+      'breakdown_type',
+      'dimension_1',
+      'dimension_2',
+      'campaign',
+    ]);
+    const groupDims = (options.groupBy || []).map((g) => g.trim()).filter((g) => allowedGroupDims.has(g));
+
+    const dimExpr = (d: string) => (d === 'client_name' ? "COALESCE(c.client_name, '')" : `b.${d}`);
+
+    let rawRows: Array<Record<string, unknown>>;
+    if (groupDims.length > 0) {
+      const selectDims = groupDims.map((d) => `${dimExpr(d)} AS ${d}`).join(', ');
+      const groupCols = groupDims.map((d) => dimExpr(d)).join(', ');
+      const res = await this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          ${selectDims},
+          COALESCE(SUM(b.spend), 0) AS spend,
+          COALESCE(SUM(b.impressions), 0) AS impressions,
+          COALESCE(SUM(b.reach), 0) AS reach,
+          COALESCE(SUM(b.clicks), 0) AS clicks,
+          COALESCE(SUM(b.conversions), 0) AS conversions,
+          COALESCE(SUM(b.revenue), 0) AS revenue,
+          COALESCE(SUM(b.leads), 0) AS leads,
+          COALESCE(SUM(b.sessions), 0) AS sessions,
+          COALESCE(SUM(b.users), 0) AS users,
+          COALESCE(SUM(b.pageviews), 0) AS pageviews,
+          COALESCE(SUM(b.position_sum), 0) AS position_sum
+        FROM metrics_breakdowns b
+        LEFT JOIN connections c ON c.id = b.connection_id
+        WHERE ${whereSql}
+        GROUP BY ${groupCols}
+        ORDER BY SUM(b.spend) DESC, SUM(b.clicks) DESC, SUM(b.impressions) DESC
+        LIMIT ${limit} OFFSET ${offset}`,
+        params
+      );
+      rawRows = res.rows;
+    } else {
+      const res = await this.repo.db.query<Record<string, unknown>>(
+        `SELECT
+          b.date,
+          COALESCE(c.client_name, '') AS client_name,
+          b.source,
+          b.account_id,
+          b.account_name,
+          b.breakdown_type,
+          b.dimension_1,
+          b.dimension_2,
+          b.campaign_id,
+          b.campaign,
+          b.currency,
+          b.spend,
+          b.impressions,
+          b.reach,
+          b.clicks,
+          b.conversions,
+          b.revenue,
+          b.leads,
+          b.sessions,
+          b.users,
+          b.pageviews,
+          b.position_sum
+        FROM metrics_breakdowns b
+        LEFT JOIN connections c ON c.id = b.connection_id
+        WHERE ${whereSql}
+        ORDER BY b.date DESC, b.spend DESC, b.clicks DESC, b.impressions DESC
+        LIMIT ${limit} OFFSET ${offset}`,
+        params
+      );
+      rawRows = res.rows;
+    }
+
+    const baseFields =
+      groupDims.length > 0
+        ? [
+            ...groupDims,
+            'spend',
+            'impressions',
+            'clicks',
+            'ctr',
+            'cpc',
+            'conversions',
+            'revenue',
+            'roas',
+            'sessions',
+            'avg_position',
+          ]
+        : [
+            'date',
+            'client_name',
+            'source',
+            'account_name',
+            'breakdown_type',
+            'dimension_1',
+            'dimension_2',
+            'campaign',
+            'spend',
+            'impressions',
+            'reach',
+            'clicks',
+            'ctr',
+            'cpc',
+            'conversions',
+            'revenue',
+            'roas',
+            'leads',
+            'sessions',
+            'users',
+            'pageviews',
+            'avg_position',
+          ];
+
+    const rows = rawRows.map((r) => {
+      const spend = Number(Number(r.spend || 0).toFixed(2));
+      const impressions = Math.round(Number(r.impressions || 0));
+      const reach = Math.round(Number(r.reach || 0));
+      const clicks = Math.round(Number(r.clicks || 0));
+      const conversions = Number(Number(r.conversions || 0).toFixed(2));
+      const revenue = Number(Number(r.revenue || 0).toFixed(2));
+      const positionSum = Number(r.position_sum || 0);
+      const enriched: Record<string, unknown> = {
+        ...r,
+        spend,
+        impressions,
+        reach,
+        clicks,
+        conversions,
+        revenue,
+        leads: Math.round(Number(r.leads || 0)),
+        sessions: Math.round(Number(r.sessions || 0)),
+        users: Math.round(Number(r.users || 0)),
+        pageviews: Math.round(Number(r.pageviews || 0)),
+        ctr: safeDiv(clicks, impressions, 100),
+        cpc: safeDiv(spend, clicks),
+        cpa: safeDiv(spend, conversions),
+        roas: safeDiv(revenue, spend),
+        avg_position: impressions > 0 ? Number((positionSum / impressions).toFixed(2)) : 0,
+      };
+      const out: Record<string, unknown> = {};
+      for (const f of baseFields) {
+        out[f] = enriched[f] ?? '';
+      }
+      return out;
+    });
+
+    return {
+      rows,
+      fields: baseFields,
+      dateFrom,
+      dateTo,
+      total: rows.length,
+    };
+  }
 }
