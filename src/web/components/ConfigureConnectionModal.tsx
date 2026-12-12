@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, X } from 'lucide-react';
+import { History, Plus, RefreshCw, X } from 'lucide-react';
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { ConnectionSummary } from '../../shared/types';
 import { api } from '../api';
@@ -7,6 +7,7 @@ import { api } from '../api';
 interface Props {
   connection: ConnectionSummary;
   existingAccountIds?: string[];
+  existingClients?: string[];
   onClose: () => void;
   onSaved: (message: string, kind?: 'success' | 'error') => void;
 }
@@ -21,6 +22,7 @@ interface DiscoveredAccount {
 export const ConfigureConnectionModal: React.FC<Props> = ({
   connection,
   existingAccountIds = [],
+  existingClients = [],
   onClose,
   onSaved,
 }) => {
@@ -28,6 +30,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const [name, setName] = useState(connection.name);
   const [accountId, setAccountId] = useState(connection.accountId || '');
   const [accountName, setAccountName] = useState(connection.accountName || '');
+  const [clientName, setClientName] = useState(connection.clientName || '');
   const [loginCustomerId, setLoginCustomerId] = useState('');
   const [lookbackDays, setLookbackDays] = useState(connection.lookbackDays || 30);
 
@@ -37,6 +40,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [bulkAdding, setBulkAdding] = useState(false);
+  const [backfillingDays, setBackfillingDays] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +55,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'Meta Ad Account ID'
       : connection.connectorId === 'tiktok_ads'
       ? 'TikTok Advertiser ID'
+      : connection.connectorId === 'linkedin_organic'
+      ? 'LinkedIn Organization (Company Page) ID'
       : 'Account / Property ID';
 
   const idPlaceholder =
@@ -60,6 +66,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'e.g. 123-456-7890'
       : connection.connectorId === 'meta_ads'
       ? 'e.g. act_123456789'
+      : connection.connectorId === 'linkedin_organic'
+      ? 'e.g. 2414183'
       : 'Account ID';
 
   const runDiscovery = async () => {
@@ -134,6 +142,20 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
     }
   };
 
+  const handleBackfill = async (days: number) => {
+    setBackfillingDays(days);
+    setError(null);
+    try {
+      await api.syncConnection(connection.id, days, true);
+      onSaved(`Started ${days}-day historical backfill for "${connection.name}" in the background.`, 'success');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackfillingDays(null);
+    }
+  };
+
   const persistChanges = async (syncNow: boolean) => {
     setError(null);
     setSaving(true);
@@ -142,6 +164,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
         name: name.trim(),
         accountId: accountId.trim(),
         accountName: accountName.trim() || name.trim() || accountId.trim(),
+        clientName: clientName.trim(),
         loginCustomerId: loginCustomerId.trim() || undefined,
         lookbackDays: Number(lookbackDays) || 30,
         syncNow,
@@ -214,7 +237,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               </div>
 
               {accounts.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
                   {accounts.map((acc) => {
                     const isCurrent = acc.id === connection.accountId;
                     const isSelected = accountId === acc.id;
@@ -337,17 +360,63 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="field-group">
-            <label className="field-label">Lookback Window (Days)</label>
-            <input
-              type="number"
-              min={1}
-              max={1095}
-              className="input"
-              value={lookbackDays}
-              onChange={(e) => setLookbackDays(Number(e.target.value))}
-            />
+          <div className="grid-form-2">
+            <div className="field-group">
+              <label className="field-label">Client / Workspace Tag (Optional)</label>
+              <input
+                className="input"
+                list="uno-existing-clients"
+                placeholder="e.g. Keck Medicine USC"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+              />
+              <datalist id="uno-existing-clients">
+                {existingClients.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              <span className="field-help">Group Meta, LinkedIn, GA4 &amp; Google Ads into one client filter + Looker client_name column.</span>
+            </div>
+            <div className="field-group">
+              <label className="field-label">Default Sync Lookback (Days)</label>
+              <input
+                type="number"
+                min={1}
+                max={1095}
+                className="input"
+                value={lookbackDays}
+                onChange={(e) => setLookbackDays(Number(e.target.value))}
+              />
+              <span className="field-help">Rolling window pulled on scheduled refreshes.</span>
+            </div>
           </div>
+
+          {connection.accountId && (
+            <div className="backfill-box">
+              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div className="flex-row" style={{ gap: 6, fontWeight: 600, fontSize: 12.5 }}>
+                  <History size={14} style={{ color: 'var(--teal)' }} />
+                  One-Time Historical Backfill
+                </div>
+                <div className="flex-row" style={{ gap: 6 }}>
+                  {[90, 180, 365].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={backfillingDays !== null || saving}
+                      onClick={() => void handleBackfill(days)}
+                    >
+                      {backfillingDays === days ? 'Starting…' : `Pull ${days}d`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <span className="field-help">
+                Pulls historical rows once in the background without changing your daily lookback setting above.
+              </span>
+            </div>
+          )}
         </form>
 
         <div className="modal-footer">
@@ -370,3 +439,4 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
     </div>
   );
 };
+

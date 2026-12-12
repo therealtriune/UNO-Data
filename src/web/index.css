@@ -1250,6 +1250,147 @@ a:hover {
 }
 
 /* ============================================================================
+   Upgraded UI Utilities (Grids, Deltas, Danger Buttons, Search, Active Rows)
+   ============================================================================ */
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.btn-danger {
+  background: var(--status-err);
+  color: var(--warm-white);
+  border-color: var(--status-err);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #a82f23;
+  border-color: #a82f23;
+}
+
+.kpi-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.delta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.delta-up {
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+}
+
+.delta-down {
+  background: var(--status-err-bg);
+  color: var(--status-err);
+}
+
+.delta-flat {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+}
+
+.table-row-active {
+  background: var(--accent-primary-soft) !important;
+}
+
+.table-row-active td:first-child {
+  box-shadow: inset 3px 0 0 var(--coral);
+}
+
+.search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.search-wrap svg {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.search-input {
+  padding-left: 32px !important;
+  min-width: 210px;
+}
+
+.client-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-secondary-soft);
+  color: var(--teal);
+  white-space: nowrap;
+}
+
+.date-range-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+}
+
+.date-range-inputs input[type='date'] {
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-primary);
+  outline: none;
+  padding: 2px 0;
+}
+
+.backfill-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-category-block {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--warm-white);
+}
+
+.field-category-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
+}
+
+/* ============================================================================
    Responsive Breakpoints
    ============================================================================ */
 
@@ -1257,7 +1398,8 @@ a:hover {
   .kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .connector-grid {
+  .connector-grid,
+  .grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1302,6 +1444,7 @@ a:hover {
   }
   .connector-grid,
   .grid-2,
+  .grid-4,
   .grid-form-2,
   .landing-grid {
     grid-template-columns: 1fr;

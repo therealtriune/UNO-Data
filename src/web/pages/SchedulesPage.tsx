@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Clock, Play, Plus, Trash2 } from 'lucide-react';
 import type { ConnectionSummary, DestinationSummary, ScheduleRecord, SyncRunRecord } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { ScheduleModal } from '../components/ScheduleModal';
 
 interface Props {
@@ -23,6 +24,8 @@ export const SchedulesPage: React.FC<Props> = ({
 }) => {
   const [showModal, setShowModal] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [deletingSched, setDeletingSched] = useState<ScheduleRecord | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   const handleToggle = async (sched: ScheduleRecord) => {
     try {
@@ -47,13 +50,18 @@ export const SchedulesPage: React.FC<Props> = ({
     }
   };
 
-  const handleDelete = async (sched: ScheduleRecord) => {
+  const confirmDeleteSchedule = async () => {
+    if (!deletingSched) return;
+    setDeletingBusy(true);
     try {
-      await api.deleteSchedule(sched.id);
-      onToast(`Deleted schedule "${sched.name}"`, 'success');
+      await api.deleteSchedule(deletingSched.id);
+      onToast(`Deleted schedule "${deletingSched.name}"`, 'success');
+      setDeletingSched(null);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
@@ -137,7 +145,8 @@ export const SchedulesPage: React.FC<Props> = ({
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
-                          onClick={() => void handleDelete(sched)}
+                          onClick={() => setDeletingSched(sched)}
+                          title="Delete schedule"
                         >
                           <Trash2 size={13} />
                         </button>
@@ -239,6 +248,17 @@ export const SchedulesPage: React.FC<Props> = ({
             onToast(msg, 'success');
             void onRefresh();
           }}
+        />
+      )}
+
+      {deletingSched && (
+        <ConfirmModal
+          title="Delete Schedule?"
+          description={`Permanently delete schedule "${deletingSched.name}" (${deletingSched.cronExpression})? Automated syncs under this schedule will stop immediately.`}
+          confirmLabel="Delete Schedule"
+          busy={deletingBusy}
+          onConfirm={confirmDeleteSchedule}
+          onCancel={() => setDeletingSched(null)}
         />
       )}
     </>

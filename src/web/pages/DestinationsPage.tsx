@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BarChart3, Check, Copy, Database, FileSpreadsheet, Play, PlugZap, Plus, Trash2 } from 'lucide-react';
 import type { DestinationSummary, DestinationType } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { DestinationModal } from '../components/DestinationModal';
 
 interface Props {
@@ -37,17 +38,22 @@ const DEST_CARDS: Array<{
   {
     type: 'looker_studio',
     title: 'Looker Studio Connector',
-    desc: 'Zero-fee Apps Script Community Connector pulling live blended metrics straight into Looker Studio.',
+    desc: 'Connect natively via PostgreSQL (recommended, zero OAuth blocks) or via Apps Script Community Connector.',
     icon: <BarChart3 size={18} />,
   },
 ];
 
+const LOOKER_SQL_ALL = `SELECT * FROM uno_looker_metrics;`;
+const LOOKER_SQL_CLIENT = `SELECT * FROM uno_looker_metrics\nWHERE client_name = 'Keck Medicine USC';`;
+
 export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onToast }) => {
   const [modalType, setModalType] = useState<DestinationType | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletingDest, setDeletingDest] = useState<DestinationSummary | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [lookerBundle, setLookerBundle] = useState<{ codeGs: string; manifestJson: string } | null>(null);
   const [lookerTab, setLookerTab] = useState<'code' | 'manifest'>('code');
-  const [copiedLooker, setCopiedLooker] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     void api
@@ -82,29 +88,32 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
     }
   };
 
-  const handleDelete = async (dest: DestinationSummary) => {
+  const confirmDeleteDest = async () => {
+    if (!deletingDest) return;
+    setDeletingBusy(true);
     try {
-      await api.deleteDestination(dest.id);
-      onToast(`Removed destination "${dest.name}"`, 'success');
+      await api.deleteDestination(deletingDest.id);
+      onToast(`Removed destination "${deletingDest.name}"`, 'success');
+      setDeletingDest(null);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
-  const copyLookerCode = async () => {
-    if (!lookerBundle) return;
-    const content = lookerTab === 'code' ? lookerBundle.codeGs : lookerBundle.manifestJson;
-    await navigator.clipboard.writeText(content);
-    setCopiedLooker(true);
-    onToast(`Copied ${lookerTab === 'code' ? 'Code.gs' : 'appsscript.json'}`, 'success');
-    setTimeout(() => setCopiedLooker(false), 1800);
+  const copySnippet = async (id: string, text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    onToast(`Copied ${label}`, 'success');
+    setTimeout(() => setCopiedId(null), 1800);
   };
 
   return (
     <>
-      {/* Quick Add Destination Types */}
-      <section className="connector-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      {/* Quick Add Destination Types (Responsive 4-col grid) */}
+      <section className="grid-4">
         {DEST_CARDS.map((card) => (
           <article className="connector-card" key={card.type}>
             <div className="flex-row">
@@ -221,7 +230,8 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => void handleDelete(dest)}
+                            onClick={() => setDeletingDest(dest)}
+                            title="Delete destination"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -236,11 +246,58 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
             <div className="empty-state">
               <h3>No warehouse or sheet destinations yet</h3>
               <p>
-                Add a Google Sheet, PostgreSQL database, or BigQuery table above — or use the ready-to-deploy Looker Studio
-                Community Connector below.
+                Add a Google Sheet, PostgreSQL database, or BigQuery table above — or connect Looker Studio directly to
+                your UNO Data PostgreSQL view below.
               </p>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Looker Studio Direct PostgreSQL (Recommended) */}
+      <section className="panel">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <div className="flex-row" style={{ gap: 8 }}>
+              <h2 className="panel-title">Looker Studio — Direct PostgreSQL View</h2>
+              <span className="badge badge-ok">Recommended</span>
+            </div>
+            <p className="panel-desc">
+              Use Google&apos;s built-in <strong>PostgreSQL</strong> connector in Looker Studio with your Railway Public TCP Proxy credentials. Works across external org emails with zero OAuth blocks and exposes all 54 columns including <span className="mono">client_name</span>.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void copySnippet('pg-all', LOOKER_SQL_ALL, 'PostgreSQL view query')}
+          >
+            {copiedId === 'pg-all' ? <Check size={13} /> : <Copy size={13} />}
+            {copiedId === 'pg-all' ? 'Copied' : 'Copy SQL'}
+          </button>
+        </div>
+        <div className="panel-body">
+          <div className="grid-2" style={{ gap: 12 }}>
+            <div>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                All Connected Platforms &amp; Accounts
+              </div>
+              <div className="code-box">{LOOKER_SQL_ALL}</div>
+            </div>
+            <div>
+              <div className="flex-between" style={{ marginBottom: 6 }}>
+                <span className="field-label">Scoped to One Client Tag</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void copySnippet('pg-client', LOOKER_SQL_CLIENT, 'client-scoped SQL')}
+                >
+                  {copiedId === 'pg-client' ? <Check size={12} /> : <Copy size={12} />}
+                  Copy
+                </button>
+              </div>
+              <div className="code-box">{LOOKER_SQL_CLIENT}</div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -248,15 +305,26 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Looker Studio Community Connector (Drop-In Apps Script)</h2>
+            <h2 className="panel-title">Looker Studio Community Connector (Apps Script Alternative)</h2>
             <p className="panel-desc">
-              Deploy once in Google Apps Script (free) to query your UNO Data server directly from any Looker Studio
-              report with live date-range filtering.
+              Optional Apps Script connector pulling live from <span className="mono">/api/v1/all</span> via API key.
             </p>
           </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLookerCode()} disabled={!lookerBundle}>
-            {copiedLooker ? <Check size={13} /> : <Copy size={13} />}
-            {copiedLooker ? 'Copied' : `Copy ${lookerTab === 'code' ? 'Code.gs' : 'appsscript.json'}`}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() =>
+              lookerBundle &&
+              void copySnippet(
+                'looker-code',
+                lookerTab === 'code' ? lookerBundle.codeGs : lookerBundle.manifestJson,
+                lookerTab === 'code' ? 'Code.gs' : 'appsscript.json'
+              )
+            }
+            disabled={!lookerBundle}
+          >
+            {copiedId === 'looker-code' ? <Check size={13} /> : <Copy size={13} />}
+            {copiedId === 'looker-code' ? 'Copied' : `Copy ${lookerTab === 'code' ? 'Code.gs' : 'appsscript.json'}`}
           </button>
         </div>
 
@@ -278,7 +346,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
             </button>
           </div>
 
-          <div className="code-box" style={{ maxHeight: 340 }}>
+          <div className="code-box" style={{ maxHeight: 300 }}>
             {lookerBundle
               ? lookerTab === 'code'
                 ? lookerBundle.codeGs
@@ -296,6 +364,17 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
             onToast(msg, 'success');
             void onRefresh();
           }}
+        />
+      )}
+
+      {deletingDest && (
+        <ConfirmModal
+          title="Delete Destination?"
+          description={`Remove destination "${deletingDest.name}"? Your external Google Sheet / database table will remain untouched, but automated pushes from UNO Data will stop.`}
+          confirmLabel="Delete Destination"
+          busy={deletingBusy}
+          onConfirm={confirmDeleteDest}
+          onCancel={() => setDeletingDest(null)}
         />
       )}
     </>

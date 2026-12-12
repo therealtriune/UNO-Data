@@ -20,6 +20,7 @@ describe('UNO Data full API integration', () => {
     encryptionKey: 'f'.repeat(64),
     adminPassword: null,
     enableEmbeddedWorker: false,
+    syncAlertWebhookUrl: null,
     oauth: {
       meta: {},
       google: {},
@@ -135,5 +136,39 @@ describe('UNO Data full API integration', () => {
     await request(app).delete(`/api/api-keys/${createdId}`);
     const revoked = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
     expect(revoked.status).toBe(401);
+  });
+
+  it('supports client_name tagging, period-over-period KPIs, and custom overview date ranges', async () => {
+    const connsRes = await request(app).get('/api/connections');
+    expect(connsRes.status).toBe(200);
+    const firstConn = connsRes.body.connections[0];
+    expect(firstConn).toBeTruthy();
+
+    const patchRes = await request(app)
+      .patch(`/api/connections/${firstConn.id}`)
+      .send({ clientName: 'Keck Medicine USC' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.connection.clientName).toBe('Keck Medicine USC');
+
+    const ovRes = await request(app).get(
+      '/api/overview?date_preset=last_14d&client=Keck%20Medicine%20USC'
+    );
+    expect(ovRes.status).toBe(200);
+    expect(ovRes.body.previousKpis).toBeDefined();
+    expect(ovRes.body.dateRange?.days).toBe(14);
+    expect(ovRes.body.availableFilters?.clients).toContain('Keck Medicine USC');
+    expect(ovRes.body.bySource.length).toBe(1);
+
+    const apiRes = await request(app)
+      .get('/api/v1/all')
+      .query({
+        api_key: apiKey,
+        date_preset: 'last_7d',
+        client: 'Keck Medicine USC',
+        fields: 'date,client_name,source,spend',
+      });
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.body.data.length).toBeGreaterThan(0);
+    expect(apiRes.body.data[0].client_name).toBe('Keck Medicine USC');
   });
 });

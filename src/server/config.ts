@@ -10,6 +10,7 @@ export interface AppConfig {
   encryptionKey: string | null;
   adminPassword: string | null;
   enableEmbeddedWorker: boolean;
+  syncAlertWebhookUrl: string | null;
   oauth: {
     meta: { clientId?: string; clientSecret?: string };
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
@@ -36,6 +37,7 @@ export function loadConfig(): AppConfig {
     encryptionKey: process.env.ENCRYPTION_KEY?.trim() || null,
     adminPassword: process.env.ADMIN_PASSWORD?.trim() || null,
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
+    syncAlertWebhookUrl: process.env.SYNC_ALERT_WEBHOOK_URL?.trim() || null,
     oauth: {
       meta: {
         clientId: (process.env.META_CLIENT_ID || process.env.META_APP_ID)?.trim(),

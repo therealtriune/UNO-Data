@@ -13,6 +13,7 @@ const createManualSchema = z.object({
   authMode: z.enum(['token', 'demo']),
   accountId: z.string().optional(),
   accountName: z.string().optional(),
+  clientName: z.string().max(120).optional(),
   currency: z.string().max(8).optional(),
   lookbackDays: z.number().int().min(1).max(1095).optional(),
   credentials: z.record(z.unknown()).optional(),
@@ -86,6 +87,7 @@ export function createConnectionsRouter(
         authMode: data.authMode,
         accountId: derivedAccountId,
         accountName: data.accountName || derivedAccountId,
+        clientName: data.clientName?.trim() || null,
         currency: data.currency || 'USD',
         lookbackDays: data.lookbackDays ?? def.defaultLookbackDays,
         credentials: creds,
@@ -248,6 +250,7 @@ export function createConnectionsRouter(
       const body = (req.body || {}) as Record<string, unknown>;
       const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : undefined;
       const accountName = typeof body.accountName === 'string' ? body.accountName.trim() : undefined;
+      const clientName = typeof body.clientName === 'string' ? body.clientName.trim() : undefined;
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
       const lookbackDays = typeof body.lookbackDays === 'number' ? body.lookbackDays : undefined;
       const loginCustomerId = typeof body.loginCustomerId === 'string' ? body.loginCustomerId.trim() : undefined;
@@ -268,6 +271,7 @@ export function createConnectionsRouter(
         name,
         accountId: accountId !== undefined ? accountId.replace(/^properties\//, '') : undefined,
         accountName,
+        clientName,
         lookbackDays,
         credentials: Object.keys(credPatch).length > 0 ? credPatch : undefined,
       });
@@ -330,6 +334,7 @@ export function createConnectionsRouter(
         authMode: sourceConn.authMode,
         accountId: rawAccountId,
         accountName,
+        clientName: typeof body.clientName === 'string' ? body.clientName.trim() || null : sourceConn.clientName ?? null,
         currency: sourceConn.currency,
         lookbackDays: sourceConn.lookbackDays,
         credentials: nextCreds,
@@ -396,6 +401,7 @@ export function createConnectionsRouter(
           authMode: sourceConn.authMode,
           accountId: rawAccountId,
           accountName,
+          clientName: sourceConn.clientName ?? null,
           currency: sourceConn.currency,
           lookbackDays: sourceConn.lookbackDays,
           credentials: nextCreds,

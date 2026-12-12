@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Check, Copy, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import type { ApiKeySummary } from '../../shared/types';
 import { api, formatRelativeTime, type SystemStatus } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 
 interface Props {
   apiKeys: ApiKeySummary[];
@@ -23,6 +24,8 @@ export const SettingsPage: React.FC<Props> = ({
   const [newKeyName, setNewKeyName] = useState('');
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [revokingKey, setRevokingKey] = useState<ApiKeySummary | null>(null);
+  const [revokingBusy, setRevokingBusy] = useState(false);
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,13 +44,18 @@ export const SettingsPage: React.FC<Props> = ({
     }
   };
 
-  const handleRevoke = async (key: ApiKeySummary) => {
+  const confirmRevokeKey = async () => {
+    if (!revokingKey) return;
+    setRevokingBusy(true);
     try {
-      await api.revokeApiKey(key.id);
-      onToast(`Revoked API key "${key.name}"`, 'success');
+      await api.revokeApiKey(revokingKey.id);
+      onToast(`Revoked API key "${revokingKey.name}"`, 'success');
+      setRevokingKey(null);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to revoke key', 'error');
+    } finally {
+      setRevokingBusy(false);
     }
   };
 
@@ -62,7 +70,7 @@ export const SettingsPage: React.FC<Props> = ({
     <>
       {/* API Keys */}
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h2 className="panel-title">UNO Data API Keys</h2>
             <p className="panel-desc">
@@ -138,7 +146,7 @@ export const SettingsPage: React.FC<Props> = ({
                   <td style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>{formatRelativeTime(k.createdAt)}</td>
                   <td style={{ textAlign: 'right' }}>
                     {!k.revokedAt && (
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleRevoke(k)}>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRevokingKey(k)}>
                         <Trash2 size={13} /> Revoke
                       </button>
                     )}
@@ -155,11 +163,11 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="panel-header">
           <div>
             <h2 className="panel-title">Infrastructure &amp; Security Health</h2>
-            <p className="panel-desc">Verify production environment settings before deploying publicly on Railway.</p>
+            <p className="panel-desc">Verify production environment settings and failure alerting on Railway.</p>
           </div>
         </div>
         <div className="panel-body">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+          <div className="grid-4">
             <div className="kpi-card">
               <div className="kpi-label">Database Engine</div>
               <div className="kpi-value" style={{ fontSize: 17 }}>
@@ -191,14 +199,22 @@ export const SettingsPage: React.FC<Props> = ({
               <div className="kpi-value" style={{ fontSize: 17 }}>
                 {systemStatus?.adminPasswordConfigured ? 'Password Locked' : 'Open (Dev)'}
               </div>
-              <div className="kpi-meta">Set ADMIN_PASSWORD in prod</div>
+              <div className="kpi-meta">
+                {systemStatus?.embeddedWorkerEnabled ? 'Embedded worker' : 'External worker'} · {systemStatus?.activeCronJobs || 0} crons
+              </div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-label">Sync Worker</div>
+              <div className="kpi-label">Sync Failure Alerts</div>
               <div className="kpi-value" style={{ fontSize: 17 }}>
-                {systemStatus?.embeddedWorkerEnabled ? 'Embedded' : 'External Worker'}
+                {systemStatus?.syncAlertConfigured ? (
+                  <span style={{ color: 'var(--status-ok)' }}>
+                    <Bell size={15} style={{ verticalAlign: -2 }} /> Webhook Active
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--ink-muted)' }}>Optional</span>
+                )}
               </div>
-              <div className="kpi-meta">{systemStatus?.activeCronJobs || 0} active cron jobs</div>
+              <div className="kpi-meta">Set SYNC_ALERT_WEBHOOK_URL (Slack/Discord)</div>
             </div>
           </div>
         </div>
@@ -261,6 +277,17 @@ export const SettingsPage: React.FC<Props> = ({
           </table>
         </div>
       </section>
+
+      {revokingKey && (
+        <ConfirmModal
+          title="Revoke API Key?"
+          description={`Revoke "${revokingKey.name}" (${revokingKey.keyPrefix}••••••)? Any Google Sheets =IMPORTDATA() formulas or external scripts using this key will immediately stop authenticating.`}
+          confirmLabel="Revoke Key"
+          busy={revokingBusy}
+          onConfirm={confirmRevokeKey}
+          onCancel={() => setRevokingKey(null)}
+        />
+      )}
     </>
   );
 };

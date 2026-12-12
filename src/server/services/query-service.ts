@@ -1,11 +1,12 @@
-import type { ConnectorId, OverviewData } from '../../shared/types.js';
-import { DEFAULT_WINDSOR_FIELDS, FIELD_CATALOG, resolveDateRange } from '../../shared/fields.js';
+import type { ConnectorId, OverviewData, OverviewKpis } from '../../shared/types.js';
+import { DEFAULT_WINDSOR_FIELDS, FIELD_CATALOG, formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import { isConnectorId } from '../../shared/connectors.js';
 import type { Repository } from '../db/repository.js';
 
 export interface MetricsQueryOptions {
   sources?: string[];
   accounts?: string[];
+  clients?: string[];
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -21,6 +22,65 @@ const DIMENSION_FIELD_IDS = new Set(FIELD_CATALOG.filter((f) => f.kind === 'dime
 function safeDiv(num: number, den: number, multiplier = 1): number {
   if (!den || !Number.isFinite(den)) return 0;
   return Number(((num / den) * multiplier).toFixed(4));
+}
+
+function buildOverviewKpis(row: Record<string, unknown> | undefined): OverviewKpis {
+  const k = row || {};
+  const spend = Number(Number(k.spend || 0).toFixed(2));
+  const revenue = Number(Number(k.revenue || 0).toFixed(2));
+  const impressions = Math.round(Number(k.impressions || 0));
+  const reach = Math.round(Number(k.reach || 0));
+  const clicks = Math.round(Number(k.clicks || 0));
+  const conversions = Number(Number(k.conversions || 0).toFixed(2));
+  const sessions = Math.round(Number(k.sessions || 0));
+  const users = Math.round(Number(k.users || 0));
+  const pageviews = Math.round(Number(k.pageviews || 0));
+  const leads = Math.round(Number(k.leads || 0));
+  const engagements = Math.round(Number(k.engagements || 0));
+  const reactions = Math.round(Number(k.reactions || 0));
+  const comments = Math.round(Number(k.comments || 0));
+  const shares = Math.round(Number(k.shares || 0));
+  const follows = Math.round(Number(k.follows || 0));
+
+  return {
+    spend,
+    revenue,
+    roas: safeDiv(revenue, spend),
+    impressions,
+    reach,
+    clicks,
+    conversions,
+    ctr: safeDiv(clicks, impressions, 100),
+    cpc: safeDiv(spend, clicks),
+    cpa: safeDiv(spend, conversions),
+    sessions,
+    users,
+    pageviews,
+    leads,
+    engagements,
+    reactions,
+    comments,
+    shares,
+    follows,
+    engagementRate: safeDiv(engagements, impressions, 100),
+  };
+}
+
+function computePreviousPeriod(dateFrom: string, dateTo: string): {
+  previousFrom: string;
+  previousTo: string;
+  days: number;
+} {
+  const start = new Date(`${dateFrom}T00:00:00Z`);
+  const end = new Date(`${dateTo}T00:00:00Z`);
+  const diffDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
+  const prevEnd = new Date(start.getTime() - 86_400_000);
+  const prevStart = new Date(prevEnd.getTime() - (diffDays - 1) * 86_400_000);
+  return {
+    previousFrom: formatIsoDate(prevStart),
+    previousTo: formatIsoDate(prevEnd),
+    days: diffDays,
+  };
 }
 
 export function attachDerivedMetrics(row: Record<string, unknown>): Record<string, unknown> {
@@ -140,6 +200,11 @@ export function serializeToNdjson(rows: Array<Record<string, unknown>>): string 
   return rows.map((r) => JSON.stringify(r)).join('\n');
 }
 
+function dimSelectExpr(dim: string): string {
+  if (dim === 'client_name') return "COALESCE(c.client_name, '')";
+  return `m.${dim}`;
+}
+
 export class QueryService {
   constructor(private readonly repo: Repository) {}
 
@@ -161,19 +226,25 @@ export class QueryService {
       .map((s) => s.trim())
       .filter((s) => s && s !== 'all' && isConnectorId(s));
 
-    const validAccounts = (options.accounts || []).map((a) => a.trim()).filter(Boolean);
+    const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
+    const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
 
-    const where: string[] = ['date >= $1', 'date <= $2'];
+    const where: string[] = ['m.date >= $1', 'm.date <= $2'];
     const params: unknown[] = [dateFrom, dateTo];
 
     if (validSources.length > 0) {
       params.push(validSources);
-      where.push(`source = ANY($${params.length}::text[])`);
+      where.push(`m.source = ANY($${params.length}::text[])`);
     }
 
     if (validAccounts.length > 0) {
       params.push(validAccounts);
-      where.push(`(account_id = ANY($${params.length}::text[]) OR account_name = ANY($${params.length}::text[]))`);
+      where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
+    }
+
+    if (validClients.length > 0) {
+      params.push(validClients);
+      where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
     }
 
     const whereSql = where.join(' AND ');
@@ -187,52 +258,54 @@ export class QueryService {
     let rawRows: Array<Record<string, unknown>>;
 
     if (groupDimensions.length > 0) {
-      const groupCols = groupDimensions.join(', ');
+      const selectDims = groupDimensions.map((d) => `${dimSelectExpr(d)} AS ${d}`).join(', ');
+      const groupCols = groupDimensions.map((d) => dimSelectExpr(d)).join(', ');
       const sql = `
         SELECT
-          ${groupCols},
-          SUM(impressions) AS impressions,
-          SUM(reach) AS reach,
-          AVG(NULLIF(frequency, 0)) AS frequency,
-          SUM(clicks) AS clicks,
-          SUM(unique_clicks) AS unique_clicks,
-          SUM(link_clicks) AS link_clicks,
-          SUM(outbound_clicks) AS outbound_clicks,
-          SUM(landing_page_views) AS landing_page_views,
-          SUM(spend) AS spend,
-          SUM(engagements) AS engagements,
-          SUM(reactions) AS reactions,
-          SUM(comments) AS comments,
-          SUM(shares) AS shares,
-          SUM(saves) AS saves,
-          SUM(follows) AS follows,
-          SUM(company_page_clicks) AS company_page_clicks,
-          SUM(other_engagements) AS other_engagements,
-          SUM(video_views) AS video_views,
-          SUM(video_thruplays) AS video_thruplays,
-          SUM(video_p25) AS video_p25,
-          SUM(video_p50) AS video_p50,
-          SUM(video_p75) AS video_p75,
-          SUM(video_p100) AS video_p100,
-          SUM(conversions) AS conversions,
-          SUM(post_click_conversions) AS post_click_conversions,
-          SUM(post_view_conversions) AS post_view_conversions,
-          SUM(revenue) AS revenue,
-          SUM(sessions) AS sessions,
-          SUM(users) AS users,
-          SUM(pageviews) AS pageviews,
-          SUM(leads) AS leads,
-          SUM(lead_form_opens) AS lead_form_opens,
-          SUM(add_to_cart) AS add_to_cart,
-          SUM(initiate_checkout) AS initiate_checkout,
-          SUM(complete_registration) AS complete_registration,
-          SUM(messaging_conversations) AS messaging_conversations,
-          SUM(sends) AS sends,
-          SUM(opens) AS opens
-        FROM metrics_daily
+          ${selectDims},
+          SUM(m.impressions) AS impressions,
+          SUM(m.reach) AS reach,
+          AVG(NULLIF(m.frequency, 0)) AS frequency,
+          SUM(m.clicks) AS clicks,
+          SUM(m.unique_clicks) AS unique_clicks,
+          SUM(m.link_clicks) AS link_clicks,
+          SUM(m.outbound_clicks) AS outbound_clicks,
+          SUM(m.landing_page_views) AS landing_page_views,
+          SUM(m.spend) AS spend,
+          SUM(m.engagements) AS engagements,
+          SUM(m.reactions) AS reactions,
+          SUM(m.comments) AS comments,
+          SUM(m.shares) AS shares,
+          SUM(m.saves) AS saves,
+          SUM(m.follows) AS follows,
+          SUM(m.company_page_clicks) AS company_page_clicks,
+          SUM(m.other_engagements) AS other_engagements,
+          SUM(m.video_views) AS video_views,
+          SUM(m.video_thruplays) AS video_thruplays,
+          SUM(m.video_p25) AS video_p25,
+          SUM(m.video_p50) AS video_p50,
+          SUM(m.video_p75) AS video_p75,
+          SUM(m.video_p100) AS video_p100,
+          SUM(m.conversions) AS conversions,
+          SUM(m.post_click_conversions) AS post_click_conversions,
+          SUM(m.post_view_conversions) AS post_view_conversions,
+          SUM(m.revenue) AS revenue,
+          SUM(m.sessions) AS sessions,
+          SUM(m.users) AS users,
+          SUM(m.pageviews) AS pageviews,
+          SUM(m.leads) AS leads,
+          SUM(m.lead_form_opens) AS lead_form_opens,
+          SUM(m.add_to_cart) AS add_to_cart,
+          SUM(m.initiate_checkout) AS initiate_checkout,
+          SUM(m.complete_registration) AS complete_registration,
+          SUM(m.messaging_conversations) AS messaging_conversations,
+          SUM(m.sends) AS sends,
+          SUM(m.opens) AS opens
+        FROM metrics_daily m
+        LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}
         GROUP BY ${groupCols}
-        ORDER BY ${groupDimensions.includes('date') ? 'date DESC' : 'SUM(spend) DESC, SUM(revenue) DESC'}
+        ORDER BY ${groupDimensions.includes('date') ? 'm.date DESC' : 'SUM(m.spend) DESC, SUM(m.revenue) DESC'}
         LIMIT ${limit} OFFSET ${offset}
       `;
       const res = await this.repo.db.query<Record<string, unknown>>(sql, params);
@@ -240,19 +313,21 @@ export class QueryService {
     } else {
       const sql = `
         SELECT
-          date, source, channel, account_id, account_name,
-          campaign_group, campaign_id, campaign, objective, buying_type,
-          adgroup_id, adgroup_name, ad_id, ad_name, currency,
-          impressions, reach, frequency, clicks, unique_clicks, link_clicks, outbound_clicks, landing_page_views,
-          spend, engagements, reactions, comments, shares, saves, follows, company_page_clicks, other_engagements,
-          video_views, video_thruplays, video_p25, video_p50, video_p75, video_p100,
-          conversions, post_click_conversions, post_view_conversions, revenue,
-          sessions, users, pageviews, leads, lead_form_opens,
-          add_to_cart, initiate_checkout, complete_registration, messaging_conversations,
-          sends, opens
-        FROM metrics_daily
+          m.date, m.source, m.channel, COALESCE(c.client_name, '') AS client_name,
+          m.account_id, m.account_name,
+          m.campaign_group, m.campaign_id, m.campaign, m.objective, m.buying_type,
+          m.adgroup_id, m.adgroup_name, m.ad_id, m.ad_name, m.currency,
+          m.impressions, m.reach, m.frequency, m.clicks, m.unique_clicks, m.link_clicks, m.outbound_clicks, m.landing_page_views,
+          m.spend, m.engagements, m.reactions, m.comments, m.shares, m.saves, m.follows, m.company_page_clicks, m.other_engagements,
+          m.video_views, m.video_thruplays, m.video_p25, m.video_p50, m.video_p75, m.video_p100,
+          m.conversions, m.post_click_conversions, m.post_view_conversions, m.revenue,
+          m.sessions, m.users, m.pageviews, m.leads, m.lead_form_opens,
+          m.add_to_cart, m.initiate_checkout, m.complete_registration, m.messaging_conversations,
+          m.sends, m.opens
+        FROM metrics_daily m
+        LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}
-        ORDER BY date DESC, spend DESC, revenue DESC
+        ORDER BY m.date DESC, m.spend DESC, m.revenue DESC
         LIMIT ${limit} OFFSET ${offset}
       `;
       const res = await this.repo.db.query<Record<string, unknown>>(sql, params);
@@ -279,9 +354,16 @@ export class QueryService {
 
   async getOverview(
     datePreset = 'last_30d',
-    filters?: { sources?: string[]; accounts?: string[] }
+    filters?: {
+      sources?: string[];
+      accounts?: string[];
+      clients?: string[];
+      dateFrom?: string;
+      dateTo?: string;
+    }
   ): Promise<OverviewData> {
-    const { dateFrom, dateTo } = resolveDateRange(datePreset);
+    const { dateFrom, dateTo } = resolveDateRange(datePreset, filters?.dateFrom, filters?.dateTo);
+    const { previousFrom, previousTo, days } = computePreviousPeriod(dateFrom, dateTo);
 
     const validSources = (filters?.sources || [])
       .map((s) => s.trim())
@@ -289,27 +371,62 @@ export class QueryService {
     const validAccounts = (filters?.accounts || [])
       .map((a) => a.trim())
       .filter((a) => a && a !== 'all');
+    const validClients = (filters?.clients || [])
+      .map((c) => c.trim())
+      .filter((c) => c && c !== 'all');
 
-    const where: string[] = ['date >= $1', 'date <= $2'];
-    const params: unknown[] = [dateFrom, dateTo];
+    const buildFilterClause = (from: string, to: string) => {
+      const where: string[] = ['m.date >= $1', 'm.date <= $2'];
+      const params: unknown[] = [from, to];
 
-    if (validSources.length > 0) {
-      params.push(validSources);
-      where.push(`source = ANY($${params.length}::text[])`);
-    }
-    if (validAccounts.length > 0) {
-      params.push(validAccounts);
-      where.push(`(account_id = ANY($${params.length}::text[]) OR account_name = ANY($${params.length}::text[]))`);
-    }
+      if (validSources.length > 0) {
+        params.push(validSources);
+        where.push(`m.source = ANY($${params.length}::text[])`);
+      }
+      if (validAccounts.length > 0) {
+        params.push(validAccounts);
+        where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
+      }
+      if (validClients.length > 0) {
+        params.push(validClients);
+        where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
+      }
 
-    const whereSql = where.join(' AND ');
+      return { whereSql: where.join(' AND '), params };
+    };
+
+    const current = buildFilterClause(dateFrom, dateTo);
+    const previous = buildFilterClause(previousFrom, previousTo);
+
+    const kpiSelectSql = `
+      SELECT
+        COALESCE(SUM(m.spend), 0) AS spend,
+        COALESCE(SUM(m.revenue), 0) AS revenue,
+        COALESCE(SUM(m.impressions), 0) AS impressions,
+        COALESCE(SUM(m.reach), 0) AS reach,
+        COALESCE(SUM(m.clicks), 0) AS clicks,
+        COALESCE(SUM(m.conversions), 0) AS conversions,
+        COALESCE(SUM(m.sessions), 0) AS sessions,
+        COALESCE(SUM(m.users), 0) AS users,
+        COALESCE(SUM(m.pageviews), 0) AS pageviews,
+        COALESCE(SUM(m.leads), 0) AS leads,
+        COALESCE(SUM(m.engagements), 0) AS engagements,
+        COALESCE(SUM(m.reactions), 0) AS reactions,
+        COALESCE(SUM(m.comments), 0) AS comments,
+        COALESCE(SUM(m.shares), 0) AS shares,
+        COALESCE(SUM(m.follows), 0) AS follows
+      FROM metrics_daily m
+      LEFT JOIN connections c ON c.id = m.connection_id
+    `;
 
     const [
       kpiRes,
+      prevKpiRes,
       byDateRes,
       bySourceRes,
       byAccountRes,
       availableSourcesRes,
+      availableClientsRes,
       availableAccountsRes,
       connCount,
       destCount,
@@ -318,67 +435,72 @@ export class QueryService {
       filteredRowsRes,
       recentRuns,
     ] = await Promise.all([
+      this.repo.db.query<Record<string, unknown>>(`${kpiSelectSql} WHERE ${current.whereSql}`, current.params),
+      this.repo.db.query<Record<string, unknown>>(`${kpiSelectSql} WHERE ${previous.whereSql}`, previous.params),
       this.repo.db.query<Record<string, unknown>>(
         `SELECT
-          COALESCE(SUM(spend), 0) AS spend,
-          COALESCE(SUM(revenue), 0) AS revenue,
-          COALESCE(SUM(impressions), 0) AS impressions,
-          COALESCE(SUM(clicks), 0) AS clicks,
-          COALESCE(SUM(conversions), 0) AS conversions,
-          COALESCE(SUM(sessions), 0) AS sessions,
-          COALESCE(SUM(leads), 0) AS leads
-        FROM metrics_daily
-        WHERE ${whereSql}`,
-        params
+          m.date,
+          COALESCE(SUM(m.spend), 0) AS spend,
+          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(m.clicks), 0) AS clicks,
+          COALESCE(SUM(m.impressions), 0) AS impressions,
+          COALESCE(SUM(m.reach), 0) AS reach,
+          COALESCE(SUM(m.engagements), 0) AS engagements,
+          COALESCE(SUM(m.follows), 0) AS follows,
+          COALESCE(SUM(m.pageviews), 0) AS pageviews,
+          COALESCE(SUM(m.conversions), 0) AS conversions,
+          COALESCE(SUM(m.sessions), 0) AS sessions
+        FROM metrics_daily m
+        LEFT JOIN connections c ON c.id = m.connection_id
+        WHERE ${current.whereSql}
+        GROUP BY m.date
+        ORDER BY m.date ASC`,
+        current.params
       ),
       this.repo.db.query<Record<string, unknown>>(
         `SELECT
-          date,
-          COALESCE(SUM(spend), 0) AS spend,
-          COALESCE(SUM(revenue), 0) AS revenue,
-          COALESCE(SUM(clicks), 0) AS clicks,
-          COALESCE(SUM(impressions), 0) AS impressions,
-          COALESCE(SUM(conversions), 0) AS conversions,
-          COALESCE(SUM(sessions), 0) AS sessions
-        FROM metrics_daily
-        WHERE ${whereSql}
-        GROUP BY date
-        ORDER BY date ASC`,
-        params
+          m.source,
+          COALESCE(SUM(m.spend), 0) AS spend,
+          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(m.clicks), 0) AS clicks,
+          COALESCE(SUM(m.impressions), 0) AS impressions,
+          COALESCE(SUM(m.reach), 0) AS reach,
+          COALESCE(SUM(m.engagements), 0) AS engagements,
+          COALESCE(SUM(m.follows), 0) AS follows,
+          COALESCE(SUM(m.pageviews), 0) AS pageviews,
+          COALESCE(SUM(m.conversions), 0) AS conversions,
+          COALESCE(SUM(m.sessions), 0) AS sessions,
+          COALESCE(SUM(m.leads), 0) AS leads
+        FROM metrics_daily m
+        LEFT JOIN connections c ON c.id = m.connection_id
+        WHERE ${current.whereSql}
+        GROUP BY m.source
+        ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC, SUM(m.impressions) DESC`,
+        current.params
       ),
       this.repo.db.query<Record<string, unknown>>(
         `SELECT
-          source,
-          COALESCE(SUM(spend), 0) AS spend,
-          COALESCE(SUM(revenue), 0) AS revenue,
-          COALESCE(SUM(clicks), 0) AS clicks,
-          COALESCE(SUM(impressions), 0) AS impressions,
-          COALESCE(SUM(conversions), 0) AS conversions,
-          COALESCE(SUM(sessions), 0) AS sessions,
-          COALESCE(SUM(leads), 0) AS leads
-        FROM metrics_daily
-        WHERE ${whereSql}
-        GROUP BY source
-        ORDER BY SUM(spend) DESC, SUM(revenue) DESC`,
-        params
-      ),
-      this.repo.db.query<Record<string, unknown>>(
-        `SELECT
-          source,
-          account_id,
-          account_name,
-          COALESCE(SUM(spend), 0) AS spend,
-          COALESCE(SUM(revenue), 0) AS revenue,
-          COALESCE(SUM(clicks), 0) AS clicks,
-          COALESCE(SUM(impressions), 0) AS impressions,
-          COALESCE(SUM(conversions), 0) AS conversions,
-          COALESCE(SUM(sessions), 0) AS sessions,
-          COALESCE(SUM(leads), 0) AS leads
-        FROM metrics_daily
-        WHERE ${whereSql}
-        GROUP BY source, account_id, account_name
-        ORDER BY SUM(spend) DESC, SUM(revenue) DESC, account_name ASC`,
-        params
+          m.source,
+          m.account_id,
+          m.account_name,
+          COALESCE(MAX(c.client_name), '') AS client_name,
+          COALESCE(SUM(m.spend), 0) AS spend,
+          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(m.clicks), 0) AS clicks,
+          COALESCE(SUM(m.impressions), 0) AS impressions,
+          COALESCE(SUM(m.reach), 0) AS reach,
+          COALESCE(SUM(m.engagements), 0) AS engagements,
+          COALESCE(SUM(m.follows), 0) AS follows,
+          COALESCE(SUM(m.pageviews), 0) AS pageviews,
+          COALESCE(SUM(m.conversions), 0) AS conversions,
+          COALESCE(SUM(m.sessions), 0) AS sessions,
+          COALESCE(SUM(m.leads), 0) AS leads
+        FROM metrics_daily m
+        LEFT JOIN connections c ON c.id = m.connection_id
+        WHERE ${current.whereSql}
+        GROUP BY m.source, m.account_id, m.account_name
+        ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC, SUM(m.impressions) DESC, m.account_name ASC`,
+        current.params
       ),
       this.repo.db.query<{ source: string }>(
         `SELECT DISTINCT source FROM metrics_daily
@@ -386,52 +508,53 @@ export class QueryService {
          SELECT DISTINCT connector_id AS source FROM connections
          ORDER BY source ASC`
       ),
-      this.repo.db.query<{ source: string; account_id: string; account_name: string }>(
-        `SELECT DISTINCT source, account_id, account_name
-         FROM metrics_daily
-         WHERE account_name <> '' OR account_id <> ''
-         ORDER BY account_name ASC, source ASC`
+      this.repo.db.query<{ client_name: string }>(
+        `SELECT DISTINCT client_name
+         FROM connections
+         WHERE client_name IS NOT NULL AND TRIM(client_name) <> ''
+         ORDER BY client_name ASC`
+      ),
+      this.repo.db.query<{ source: string; account_id: string; account_name: string; client_name: string }>(
+        `SELECT DISTINCT m.source, m.account_id, m.account_name, COALESCE(c.client_name, '') AS client_name
+         FROM metrics_daily m
+         LEFT JOIN connections c ON c.id = m.connection_id
+         WHERE m.account_name <> '' OR m.account_id <> ''
+         ORDER BY m.account_name ASC, m.source ASC`
       ),
       this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM connections'),
       this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM destinations'),
       this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM schedules WHERE enabled = TRUE'),
       this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM metrics_daily'),
       this.repo.db.query<{ count: string }>(
-        `SELECT COUNT(*)::text AS count FROM metrics_daily WHERE ${whereSql}`,
-        params
+        `SELECT COUNT(*)::text AS count
+         FROM metrics_daily m
+         LEFT JOIN connections c ON c.id = m.connection_id
+         WHERE ${current.whereSql}`,
+        current.params
       ),
       this.repo.listSyncRuns(10),
     ]);
 
-    const k = kpiRes.rows[0] || {};
-    const spend = Number(Number(k.spend || 0).toFixed(2));
-    const revenue = Number(Number(k.revenue || 0).toFixed(2));
-    const impressions = Math.round(Number(k.impressions || 0));
-    const clicks = Math.round(Number(k.clicks || 0));
-    const conversions = Number(Number(k.conversions || 0).toFixed(2));
-    const sessions = Math.round(Number(k.sessions || 0));
-    const leads = Math.round(Number(k.leads || 0));
-
     return {
-      kpis: {
-        spend,
-        revenue,
-        roas: safeDiv(revenue, spend),
-        impressions,
-        clicks,
-        conversions,
-        ctr: safeDiv(clicks, impressions, 100),
-        cpc: safeDiv(spend, clicks),
-        cpa: safeDiv(spend, conversions),
-        sessions,
-        leads,
+      dateRange: {
+        from: dateFrom,
+        to: dateTo,
+        previousFrom,
+        previousTo,
+        days,
       },
+      kpis: buildOverviewKpis(kpiRes.rows[0]),
+      previousKpis: buildOverviewKpis(prevKpiRes.rows[0]),
       byDate: byDateRes.rows.map((r) => ({
         date: String(r.date),
         spend: Number(Number(r.spend || 0).toFixed(2)),
         revenue: Number(Number(r.revenue || 0).toFixed(2)),
         clicks: Math.round(Number(r.clicks || 0)),
         impressions: Math.round(Number(r.impressions || 0)),
+        reach: Math.round(Number(r.reach || 0)),
+        engagements: Math.round(Number(r.engagements || 0)),
+        follows: Math.round(Number(r.follows || 0)),
+        pageviews: Math.round(Number(r.pageviews || 0)),
         conversions: Number(Number(r.conversions || 0).toFixed(2)),
         sessions: Math.round(Number(r.sessions || 0)),
       })),
@@ -440,6 +563,7 @@ export class QueryService {
         const sRev = Number(Number(r.revenue || 0).toFixed(2));
         const sImpr = Math.round(Number(r.impressions || 0));
         const sClicks = Math.round(Number(r.clicks || 0));
+        const sEng = Math.round(Number(r.engagements || 0));
         const sConv = Number(Number(r.conversions || 0).toFixed(2));
         return {
           source: String(r.source) as ConnectorId,
@@ -447,12 +571,17 @@ export class QueryService {
           revenue: sRev,
           clicks: sClicks,
           impressions: sImpr,
+          reach: Math.round(Number(r.reach || 0)),
+          engagements: sEng,
+          follows: Math.round(Number(r.follows || 0)),
+          pageviews: Math.round(Number(r.pageviews || 0)),
           conversions: sConv,
           sessions: Math.round(Number(r.sessions || 0)),
           leads: Math.round(Number(r.leads || 0)),
           roas: safeDiv(sRev, sSpend),
           ctr: safeDiv(sClicks, sImpr, 100),
           cpa: safeDiv(sSpend, sConv),
+          engagementRate: safeDiv(sEng, sImpr, 100),
         };
       }),
       byAccount: byAccountRes.rows.map((r) => {
@@ -460,33 +589,42 @@ export class QueryService {
         const aRev = Number(Number(r.revenue || 0).toFixed(2));
         const aImpr = Math.round(Number(r.impressions || 0));
         const aClicks = Math.round(Number(r.clicks || 0));
+        const aEng = Math.round(Number(r.engagements || 0));
         const aConv = Number(Number(r.conversions || 0).toFixed(2));
         return {
           source: String(r.source) as ConnectorId,
           accountId: String(r.account_id || ''),
           accountName: String(r.account_name || r.account_id || 'Unknown Account'),
+          clientName: r.client_name ? String(r.client_name) : undefined,
           spend: aSpend,
           revenue: aRev,
           clicks: aClicks,
           impressions: aImpr,
+          reach: Math.round(Number(r.reach || 0)),
+          engagements: aEng,
+          follows: Math.round(Number(r.follows || 0)),
+          pageviews: Math.round(Number(r.pageviews || 0)),
           conversions: aConv,
           sessions: Math.round(Number(r.sessions || 0)),
           leads: Math.round(Number(r.leads || 0)),
           roas: safeDiv(aRev, aSpend),
           ctr: safeDiv(aClicks, aImpr, 100),
           cpa: safeDiv(aSpend, aConv),
+          engagementRate: safeDiv(aEng, aImpr, 100),
         };
       }),
       availableFilters: {
         sources: availableSourcesRes.rows
           .map((r) => String(r.source))
           .filter((s): s is ConnectorId => isConnectorId(s)),
+        clients: availableClientsRes.rows.map((r) => String(r.client_name)).filter(Boolean),
         accounts: availableAccountsRes.rows
           .filter((r) => isConnectorId(String(r.source)))
           .map((r) => ({
             source: String(r.source) as ConnectorId,
             accountId: String(r.account_id || ''),
             accountName: String(r.account_name || r.account_id || 'Unknown Account'),
+            clientName: r.client_name ? String(r.client_name) : undefined,
           })),
       },
       counts: {

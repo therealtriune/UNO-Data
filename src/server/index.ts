@@ -13,6 +13,10 @@ async function main() {
 
   await runMigrations(db);
   const repo = new Repository(db, config.encryptionKey);
+  const recovered = await repo.recoverStaleSyncingConnections();
+  if (recovered > 0) {
+    console.log(`[uno-data] Recovered ${recovered} stale syncing connection(s) from prior shutdown.`);
+  }
   const defaultKey = await repo.ensureDefaultApiKey();
 
   const { app, scheduler } = createApp(repo, config);

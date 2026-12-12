@@ -63,6 +63,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
       const result = await queryService.queryMetrics({
         sources,
         accounts: splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts),
+        clients: splitCsvParam(req.query.client) || splitCsvParam(req.query.clients),
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : undefined,
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ExternalLink,
@@ -7,6 +8,7 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -15,6 +17,8 @@ import type { ConnectionSummary, ConnectorCategory } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime, type SystemStatus } from '../api';
 import { ConnectModal } from '../components/ConnectModal';
 import { ConfigureConnectionModal } from '../components/ConfigureConnectionModal';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { PlatformIcon } from '../components/PlatformIcon';
 
 interface Props {
   connections: ConnectionSummary[];
@@ -25,17 +29,20 @@ interface Props {
 
 type SortMode = 'custom' | 'name_asc' | 'name_desc' | 'platform' | 'rows_desc' | 'synced_desc' | 'status';
 
-const CATEGORIES: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
-  { id: 'all', label: 'All Platforms (9)' },
-  { id: 'paid_media', label: 'Paid Media' },
-  { id: 'analytics', label: 'Web Analytics' },
-  { id: 'commerce', label: 'Commerce & Billing' },
-  { id: 'crm', label: 'CRM & Pipeline' },
-];
+function getTokenExpiryBadge(expiresAt?: number | null): { label: string; kind: 'err' | 'warn' } | null {
+  if (!expiresAt) return null;
+  const daysLeft = Math.ceil((expiresAt - Date.now()) / 86_400_000);
+  if (daysLeft <= 0) return { label: 'Token expired', kind: 'err' };
+  if (daysLeft <= 10) return { label: `Token expires in ${daysLeft}d`, kind: 'warn' };
+  return null;
+}
 
 export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefresh, onToast }) => {
   const [category, setCategory] = useState<'all' | ConnectorCategory>('all');
   const [sortMode, setSortMode] = useState<SortMode>('custom');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [platformFilter, setPlatformFilter] = useState('all');
+  const [clientFilter, setClientFilter] = useState('all');
   const [orderedConns, setOrderedConns] = useState<ConnectionSummary[]>(connections);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -43,39 +50,75 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
 
   const [selectedConnector, setSelectedConnector] = useState<ConnectorDefinition | null>(null);
   const [configuringConn, setConfiguringConn] = useState<ConnectionSummary | null>(null);
+  const [deletingConn, setDeletingConn] = useState<ConnectionSummary | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
+
+  const categories: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
+    { id: 'all', label: `All Platforms (${CONNECTOR_LIST.length})` },
+    { id: 'paid_media', label: 'Paid Media' },
+    { id: 'analytics', label: 'Analytics & Social' },
+    { id: 'commerce', label: 'Commerce & Billing' },
+    { id: 'crm', label: 'CRM & Pipeline' },
+  ];
 
   useEffect(() => {
     setOrderedConns(connections);
   }, [connections]);
 
+  const existingClients = useMemo(
+    () =>
+      Array.from(new Set(connections.map((c) => c.clientName?.trim()).filter((v): v is string => Boolean(v)))).sort(
+        (a, b) => a.localeCompare(b)
+      ),
+    [connections]
+  );
+
+  const connectedPlatforms = useMemo(
+    () => Array.from(new Set(connections.map((c) => c.connectorId))).sort(),
+    [connections]
+  );
+
+  const hasTableFilters = Boolean(searchQuery.trim()) || platformFilter !== 'all' || clientFilter !== 'all';
+
   const displayedConnections = useMemo(() => {
-    const list = [...orderedConns];
+    const q = searchQuery.trim().toLowerCase();
+    const list = orderedConns.filter((c) => {
+      if (platformFilter !== 'all' && c.connectorId !== platformFilter) return false;
+      if (clientFilter !== 'all' && (c.clientName || '') !== clientFilter) return false;
+      if (q) {
+        const hay = `${c.name} ${c.accountName || ''} ${c.accountId || ''} ${c.clientName || ''} ${c.connectorId}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
     switch (sortMode) {
       case 'name_asc':
-        return list.sort((a, b) => a.name.localeCompare(b.name));
+        return [...list].sort((a, b) => a.name.localeCompare(b.name));
       case 'name_desc':
-        return list.sort((a, b) => b.name.localeCompare(a.name));
+        return [...list].sort((a, b) => b.name.localeCompare(a.name));
       case 'platform':
-        return list.sort(
+        return [...list].sort(
           (a, b) => a.connectorId.localeCompare(b.connectorId) || a.name.localeCompare(b.name)
         );
       case 'rows_desc':
-        return list.sort((a, b) => b.rowCount - a.rowCount);
+        return [...list].sort((a, b) => b.rowCount - a.rowCount);
       case 'synced_desc':
-        return list.sort((a, b) => {
+        return [...list].sort((a, b) => {
           const ta = a.lastSyncedAt ? new Date(a.lastSyncedAt).getTime() : 0;
           const tb = b.lastSyncedAt ? new Date(b.lastSyncedAt).getTime() : 0;
           return tb - ta;
         });
       case 'status':
-        return list.sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
+        return [...list].sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
       case 'custom':
       default:
         return list;
     }
-  }, [orderedConns, sortMode]);
+  }, [orderedConns, sortMode, searchQuery, platformFilter, clientFilter]);
+
+  const canDragReorder = sortMode === 'custom' && !hasTableFilters && displayedConnections.length > 1;
 
   const persistOrder = async (nextList: ConnectionSummary[], notify = false) => {
     setOrderedConns(nextList);
@@ -101,7 +144,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   };
 
   const handleDropOnRow = (targetId: string) => {
-    if (!draggingId || draggingId === targetId || sortMode !== 'custom') {
+    if (!draggingId || draggingId === targetId || !canDragReorder) {
       setDraggingId(null);
       setDragOverId(null);
       return;
@@ -142,13 +185,18 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
     }
   };
 
-  const handleDelete = async (conn: ConnectionSummary) => {
+  const confirmDeleteConnection = async () => {
+    if (!deletingConn) return;
+    setDeletingBusy(true);
     try {
-      await api.deleteConnection(conn.id);
-      onToast(`Removed connection "${conn.name}"`, 'success');
+      await api.deleteConnection(deletingConn.id);
+      onToast(`Removed connection "${deletingConn.name}"`, 'success');
+      setDeletingConn(null);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
@@ -169,16 +217,65 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
     <>
       {/* Connected Accounts */}
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <h2 className="panel-title">Connected Accounts ({connections.length})</h2>
+            <h2 className="panel-title">
+              Connected Accounts ({hasTableFilters ? `${displayedConnections.length} of ${connections.length}` : connections.length})
+            </h2>
             <p className="panel-desc">
-              {sortMode === 'custom'
+              {canDragReorder
                 ? 'Drag rows or use arrows to reorder your connected accounts.'
+                : hasTableFilters
+                ? 'Showing filtered accounts — clear search/filters to reorder.'
                 : 'Viewing sorted list — click Save as Custom Order to lock this order in.'}
             </p>
           </div>
-          <div className="flex-row" style={{ flexWrap: 'wrap' }}>
+          <div className="flex-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {connections.length > 0 && (
+              <>
+                <div className="search-wrap">
+                  <Search size={14} />
+                  <input
+                    id="sources-search-input"
+                    type="search"
+                    className="input search-input"
+                    placeholder="Search account, ID, client…"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+                {connectedPlatforms.length > 1 && (
+                  <select
+                    className="select select-inline"
+                    value={platformFilter}
+                    onChange={(e) => setPlatformFilter(e.target.value)}
+                    aria-label="Filter connected accounts by platform"
+                  >
+                    <option value="all">All Platforms</option>
+                    {connectedPlatforms.map((id) => (
+                      <option key={id} value={id}>
+                        {CONNECTOR_DEFINITIONS[id]?.name || id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {existingClients.length > 0 && (
+                  <select
+                    className="select select-inline"
+                    value={clientFilter}
+                    onChange={(e) => setClientFilter(e.target.value)}
+                    aria-label="Filter connected accounts by client"
+                  >
+                    <option value="all">All Clients</option>
+                    {existingClients.map((cl) => (
+                      <option key={cl} value={cl}>
+                        {cl}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
             {connections.length > 1 && (
               <>
                 <select
@@ -196,7 +293,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                   <option value="synced_desc">Sort: Recently Synced</option>
                   <option value="status">Sort: Status</option>
                 </select>
-                {sortMode !== 'custom' && (
+                {sortMode !== 'custom' && !hasTableFilters && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -222,7 +319,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
             <table className="data-table">
               <thead>
                 <tr>
-                  {sortMode === 'custom' && displayedConnections.length > 1 && <th style={{ width: 72 }}>Order</th>}
+                  {canDragReorder && <th style={{ width: 72 }}>Order</th>}
                   <th>Connection</th>
                   <th>Auth Mode</th>
                   <th>Status</th>
@@ -233,17 +330,17 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
               </thead>
               <tbody>
                 {displayedConnections.map((conn, idx) => {
-                  const def = CONNECTOR_DEFINITIONS[conn.connectorId];
                   const isSyncing = syncingId === conn.id || conn.status === 'syncing';
                   const isDragTarget = dragOverId === conn.id && draggingId !== conn.id;
+                  const tokenWarning = getTokenExpiryBadge(conn.tokenExpiresAt);
 
                   return (
                     <tr
                       key={conn.id}
-                      draggable={sortMode === 'custom' && displayedConnections.length > 1}
+                      draggable={canDragReorder}
                       onDragStart={() => setDraggingId(conn.id)}
                       onDragOver={(e) => {
-                        if (sortMode !== 'custom') return;
+                        if (!canDragReorder) return;
                         e.preventDefault();
                         if (dragOverId !== conn.id) setDragOverId(conn.id);
                       }}
@@ -263,7 +360,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                         boxShadow: isDragTarget ? 'inset 0 2px 0 var(--coral)' : undefined,
                       }}
                     >
-                      {sortMode === 'custom' && displayedConnections.length > 1 && (
+                      {canDragReorder && (
                         <td>
                           <div className="flex-row" style={{ gap: 2 }}>
                             <span
@@ -299,14 +396,12 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                       )}
                       <td>
                         <div className="flex-row" style={{ gap: 10 }}>
-                          <div
-                            className="connector-icon"
-                            style={{ background: def?.color || '#333', width: 28, height: 28, fontSize: 10 }}
-                          >
-                            {(def?.shortName || conn.connectorId).slice(0, 2).toUpperCase()}
-                          </div>
+                          <PlatformIcon connectorId={conn.connectorId} size={30} />
                           <div>
-                            <div style={{ fontWeight: 600 }}>{conn.name}</div>
+                            <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600 }}>{conn.name}</span>
+                              {conn.clientName && <span className="client-pill">{conn.clientName}</span>}
+                            </div>
                             <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
                               {conn.connectorId}
                               {conn.accountId ? ` · ${conn.accountId}` : ''}
@@ -320,18 +415,28 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                         </span>
                       </td>
                       <td>
-                        <span
-                          className={`badge ${
-                            conn.status === 'connected'
-                              ? 'badge-ok'
-                              : conn.status === 'error'
-                              ? 'badge-err'
-                              : 'badge-warn'
-                          }`}
-                          title={conn.lastError || undefined}
-                        >
-                          {conn.status}
-                        </span>
+                        <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <span
+                            className={`badge ${
+                              conn.status === 'connected'
+                                ? 'badge-ok'
+                                : conn.status === 'error'
+                                ? 'badge-err'
+                                : 'badge-warn'
+                            }`}
+                            title={conn.lastError || undefined}
+                          >
+                            {conn.status}
+                          </span>
+                          {tokenWarning && (
+                            <span
+                              className={`badge ${tokenWarning.kind === 'err' ? 'badge-err' : 'badge-warn'}`}
+                              title="Reconnect via OAuth to renew this token before syncs fail."
+                            >
+                              <AlertTriangle size={11} /> {tokenWarning.label}
+                            </span>
+                          )}
+                        </div>
                         {conn.lastError && (
                           <div style={{ fontSize: 11, color: 'var(--status-err)', maxWidth: 260, marginTop: 3 }}>
                             {conn.lastError.slice(0, 90)}
@@ -348,7 +453,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                             type="button"
                             className={`btn ${!conn.accountId || conn.status === 'error' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                             onClick={() => setConfiguringConn(conn)}
-                            title="Rename account, pick account/property ID, or add additional accounts"
+                            title="Rename account, set Client tag, backfill history, or add accounts"
                           >
                             <SlidersHorizontal size={12} />
                             {!conn.accountId ? 'Select Account' : 'Configure'}
@@ -365,7 +470,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => void handleDelete(conn)}
+                            onClick={() => setDeletingConn(conn)}
                             title="Delete connection"
                           >
                             <Trash2 size={13} />
@@ -377,6 +482,22 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                 })}
               </tbody>
             </table>
+          ) : connections.length > 0 ? (
+            <div className="empty-state">
+              <h3>No matching connections</h3>
+              <p>Try clearing your search query or platform/client filters.</p>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPlatformFilter('all');
+                  setClientFilter('all');
+                }}
+              >
+                Clear Filters
+              </button>
+            </div>
           ) : (
             <div className="empty-state">
               <h3>No sources connected yet</h3>
@@ -396,7 +517,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
             <p className="panel-desc">Zero per-connector subscription fees. Connect unlimited ad &amp; revenue accounts.</p>
           </div>
           <div className="chip-bar">
-            {CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 type="button"
                 key={cat.id}
@@ -418,9 +539,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
               <article className="connector-card" key={def.id}>
                 <div className="connector-card-head">
                   <div className="flex-row">
-                    <div className="connector-icon" style={{ background: def.color }}>
-                      {def.shortName.slice(0, 2).toUpperCase()}
-                    </div>
+                    <PlatformIcon connectorId={def.id} size={36} />
                     <div>
                       <h3 className="connector-name">{def.name}</h3>
                       <div className="connector-cat">{def.category.replace('_', ' ')}</div>
@@ -479,11 +598,25 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
           existingAccountIds={connections
             .filter((c) => c.connectorId === configuringConn.connectorId && c.accountId)
             .map((c) => c.accountId as string)}
+          existingClients={existingClients}
           onClose={() => setConfiguringConn(null)}
           onSaved={(msg, kind) => {
             onToast(msg, kind || 'success');
             void onRefresh();
           }}
+        />
+      )}
+
+      {deletingConn && (
+        <ConfirmModal
+          title="Delete Connection?"
+          description={`Remove "${deletingConn.name}" and delete its ${formatNumber(
+            deletingConn.rowCount
+          )} stored metric rows from UNO Data? This cannot be undone.`}
+          confirmLabel="Delete Connection"
+          busy={deletingBusy}
+          onConfirm={confirmDeleteConnection}
+          onCancel={() => setDeletingConn(null)}
         />
       )}
     </>

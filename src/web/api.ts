@@ -13,6 +13,7 @@ export interface SystemStatus {
   encryptionKeyConfigured: boolean;
   adminPasswordConfigured: boolean;
   embeddedWorkerEnabled: boolean;
+  syncAlertConfigured?: boolean;
   activeCronJobs: number;
   oauthProviders: Array<{
     connectorId: string;
@@ -63,10 +64,18 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  getOverview: (datePreset: string, filters?: { source?: string; account?: string }) => {
+  getOverview: (
+    datePreset: string,
+    filters?: { source?: string; account?: string; client?: string; dateFrom?: string; dateTo?: string }
+  ) => {
     const params = new URLSearchParams({ date_preset: datePreset });
     if (filters?.source && filters.source !== 'all') params.set('source', filters.source);
     if (filters?.account && filters.account !== 'all') params.set('account', filters.account);
+    if (filters?.client && filters.client !== 'all') params.set('client', filters.client);
+    if (filters?.dateFrom && filters?.dateTo) {
+      params.set('date_from', filters.dateFrom);
+      params.set('date_to', filters.dateTo);
+    }
     return request<OverviewData>(`/api/overview?${params.toString()}`);
   },
   getSystemStatus: () => request<SystemStatus>('/api/system/status'),
@@ -82,10 +91,15 @@ export const api = {
       '/api/connections/demo-suite',
       { method: 'POST' }
     ),
-  syncConnection: (id: string, lookbackDays?: number, background = true) =>
+  syncConnection: (
+    id: string,
+    lookbackDays?: number,
+    background = true,
+    range?: { dateFrom?: string; dateTo?: string }
+  ) =>
     request<{ runId?: string; rowsProcessed?: number; queued?: boolean }>(`/api/connections/${id}/sync`, {
       method: 'POST',
-      body: JSON.stringify({ lookbackDays, background }),
+      body: JSON.stringify({ lookbackDays, background, dateFrom: range?.dateFrom, dateTo: range?.dateTo }),
     }),
   syncAllConnections: () =>
     request<{ synced: number; failed: number; totalRows: number }>('/api/connections/sync-all', {

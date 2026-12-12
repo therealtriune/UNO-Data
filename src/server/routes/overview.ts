@@ -16,11 +16,15 @@ export function createOverviewRouter(
   router.get('/overview', async (req, res) => {
     try {
       const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d';
+      const dateFrom = typeof req.query.date_from === 'string' && req.query.date_from.trim() ? req.query.date_from.trim() : undefined;
+      const dateTo = typeof req.query.date_to === 'string' && req.query.date_to.trim() ? req.query.date_to.trim() : undefined;
       const sourceParam = typeof req.query.source === 'string' ? req.query.source : '';
       const accountParam = typeof req.query.account === 'string' ? req.query.account : '';
+      const clientParam = typeof req.query.client === 'string' ? req.query.client : '';
       const sources = sourceParam ? sourceParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
       const accounts = accountParam ? accountParam.split(',').map((a) => a.trim()).filter(Boolean) : undefined;
-      const data = await queryService.getOverview(datePreset, { sources, accounts });
+      const clients = clientParam ? clientParam.split(',').map((c) => c.trim()).filter(Boolean) : undefined;
+      const data = await queryService.getOverview(datePreset, { sources, accounts, clients, dateFrom, dateTo });
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -34,6 +38,7 @@ export function createOverviewRouter(
       encryptionKeyConfigured: Boolean(config.encryptionKey),
       adminPasswordConfigured: Boolean(config.adminPassword),
       embeddedWorkerEnabled: config.enableEmbeddedWorker,
+      syncAlertConfigured: Boolean(config.syncAlertWebhookUrl),
       activeCronJobs: scheduler.activeCount(),
       oauthProviders: getOAuthSetupStatus(config),
     });

@@ -1,68 +1,165 @@
 import React, { useMemo, useState } from 'react';
 import { formatCurrency, formatNumber } from '../api';
 
-interface DataPoint {
+export interface ChartDataPoint {
   date: string;
   spend: number;
   revenue: number;
   clicks: number;
   impressions: number;
+  reach?: number;
+  engagements?: number;
+  follows?: number;
+  pageviews?: number;
   conversions: number;
   sessions: number;
 }
 
+export type ChartMode = 'finance' | 'traffic' | 'engagement';
+
 interface Props {
-  data: DataPoint[];
-  mode: 'finance' | 'traffic';
+  data: ChartDataPoint[];
+  mode: ChartMode;
+}
+
+function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
+  if (coords.length === 0) return '';
+  if (coords.length === 1) return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  if (coords.length === 2) {
+    return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)} L${coords[1].x.toFixed(1)},${coords[1].y.toFixed(1)}`;
+  }
+
+  let d = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[Math.max(0, i - 1)];
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    const p3 = coords[Math.min(coords.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function formatAxisTick(val: number, isCurrency: boolean): string {
+  if (isCurrency) {
+    if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(1)}M`;
+    if (val >= 1000) return `$${(val / 1000).toFixed(1)}k`;
+    return `$${Math.round(val)}`;
+  }
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+  if (val >= 1000) return `${(val / 1000).toFixed(1)}k`;
+  return String(Math.round(val));
 }
 
 export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const width = 920;
-  const height = 250;
-  const pad = { top: 18, right: 20, bottom: 32, left: 62 };
+  const width = 940;
+  const height = 264;
+  const pad = { top: 20, right: 62, bottom: 34, left: 62 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
-  const primaryKey = mode === 'finance' ? 'revenue' : 'sessions';
-  const secondaryKey = mode === 'finance' ? 'spend' : 'clicks';
-  const primaryLabel = mode === 'finance' ? 'Revenue' : 'Sessions';
-  const secondaryLabel = mode === 'finance' ? 'Ad Spend' : 'Clicks';
-
-  const { maxVal, primaryPath, primaryArea, secondaryPath, points } = useMemo(() => {
-    if (data.length === 0) {
-      return { maxVal: 100, primaryPath: '', primaryArea: '', secondaryPath: '', points: [] };
+  const seriesMeta = useMemo(() => {
+    if (mode === 'finance') {
+      return {
+        primaryKey: 'revenue' as const,
+        secondaryKey: 'spend' as const,
+        primaryLabel: 'Revenue',
+        secondaryLabel: 'Ad Spend',
+        primaryCurrency: true,
+        secondaryCurrency: true,
+        footerLabel: 'Conversions',
+      };
     }
-    const rawMax = Math.max(
-      1,
-      ...data.map((d) => Math.max(Number(d[primaryKey] || 0), Number(d[secondaryKey] || 0)))
-    );
-    const niceMax = Math.ceil(rawMax * 1.12);
+    if (mode === 'engagement') {
+      return {
+        primaryKey: 'impressions' as const,
+        secondaryKey: 'engagements' as const,
+        primaryLabel: 'Impressions',
+        secondaryLabel: 'Engagements',
+        primaryCurrency: false,
+        secondaryCurrency: false,
+        footerLabel: 'Clicks',
+      };
+    }
+    return {
+      primaryKey: 'sessions' as const,
+      secondaryKey: 'clicks' as const,
+      primaryLabel: 'Sessions',
+      secondaryLabel: 'Clicks',
+      primaryCurrency: false,
+      secondaryCurrency: false,
+      footerLabel: 'Impressions',
+    };
+  }, [mode]);
+
+  const { maxPrimary, maxSecondary, primaryPath, primaryArea, secondaryPath, points } = useMemo(() => {
+    if (data.length === 0) {
+      return {
+        maxPrimary: 100,
+        maxSecondary: 100,
+        primaryPath: '',
+        primaryArea: '',
+        secondaryPath: '',
+        points: [],
+      };
+    }
+
+    const rawMax1 = Math.max(1, ...data.map((d) => Number(d[seriesMeta.primaryKey] || 0)));
+    const rawMax2 = Math.max(1, ...data.map((d) => Number(d[seriesMeta.secondaryKey] || 0)));
+
+    // Use a shared scale when values are within 2.5x of each other on currency mode; otherwise dual Y-axes
+    const useSharedScale =
+      seriesMeta.primaryCurrency &&
+      seriesMeta.secondaryCurrency &&
+      Math.max(rawMax1, rawMax2) / Math.max(1, Math.min(rawMax1, rawMax2)) <= 2.5;
+
+    const niceMax1 = Math.ceil((useSharedScale ? Math.max(rawMax1, rawMax2) : rawMax1) * 1.14);
+    const niceMax2 = useSharedScale ? niceMax1 : Math.ceil(rawMax2 * 1.14);
+
+    const clampY = (val: number, max: number) => {
+      const ratio = Math.min(1, Math.max(0, val / max));
+      return pad.top + plotH - ratio * plotH;
+    };
 
     const pts = data.map((d, idx) => {
       const x = pad.left + (data.length === 1 ? plotW / 2 : (idx / (data.length - 1)) * plotW);
-      const y1 = pad.top + plotH - (Number(d[primaryKey] || 0) / niceMax) * plotH;
-      const y2 = pad.top + plotH - (Number(d[secondaryKey] || 0) / niceMax) * plotH;
+      const y1 = clampY(Number(d[seriesMeta.primaryKey] || 0), niceMax1);
+      const y2 = clampY(Number(d[seriesMeta.secondaryKey] || 0), niceMax2);
       return { x, y1, y2, d };
     });
 
-    const pPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y1.toFixed(1)}`).join(' ');
+    const pCoords = pts.map((p) => ({ x: p.x, y: p.y1 }));
+    const sCoords = pts.map((p) => ({ x: p.x, y: p.y2 }));
+    const pPath = buildSmoothPath(pCoords);
+    const sPath = buildSmoothPath(sCoords);
+    const baseY = (pad.top + plotH).toFixed(1);
     const pArea =
       pts.length > 0
-        ? `${pPath} L${pts[pts.length - 1].x.toFixed(1)},${(pad.top + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(
-            pad.top + plotH
-          ).toFixed(1)} Z`
+        ? `${pPath} L${pts[pts.length - 1].x.toFixed(1)},${baseY} L${pts[0].x.toFixed(1)},${baseY} Z`
         : '';
-    const sPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y2.toFixed(1)}`).join(' ');
 
-    return { maxVal: niceMax, primaryPath: pPath, primaryArea: pArea, secondaryPath: sPath, points: pts };
-  }, [data, primaryKey, secondaryKey, plotW, plotH]);
+    return {
+      maxPrimary: niceMax1,
+      maxSecondary: niceMax2,
+      primaryPath: pPath,
+      primaryArea: pArea,
+      secondaryPath: sPath,
+      points: pts,
+    };
+  }, [data, seriesMeta, plotW, plotH, pad.left, pad.top]);
 
   if (data.length === 0) {
     return (
       <div className="empty-state" style={{ padding: '44px 16px' }}>
-        <p>No daily time-series rows in this date window yet. Connect a source or load the Sandbox Demo Stack.</p>
+        <p>No daily time-series rows in this date window yet. Connect a source or adjust your active filters.</p>
       </div>
     );
   }
@@ -70,7 +167,16 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const labelStep = Math.max(1, Math.floor(data.length / 6));
   const hovered = hoverIdx !== null ? points[hoverIdx] : null;
-  const fmt = mode === 'finance' ? formatCurrency : formatNumber;
+  const fmtPrimary = seriesMeta.primaryCurrency ? formatCurrency : formatNumber;
+  const fmtSecondary = seriesMeta.secondaryCurrency ? formatCurrency : formatNumber;
+
+  const footerValue = hovered
+    ? mode === 'finance'
+      ? formatNumber(hovered.d.conversions)
+      : mode === 'engagement'
+      ? formatNumber(hovered.d.clicks)
+      : formatNumber(hovered.d.impressions)
+    : '0';
 
   return (
     <div className="chart-wrap">
@@ -79,7 +185,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
         className="chart-svg"
         onMouseLeave={() => setHoverIdx(null)}
         role="img"
-        aria-label="Daily performance chart"
+        aria-label="Daily performance dual-axis chart"
       >
         <defs>
           <linearGradient id="unoAreaPrimary" x1="0" y1="0" x2="0" y2="1">
@@ -88,39 +194,67 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           </linearGradient>
         </defs>
 
-        {/* Horizontal gridlines */}
+        {/* Horizontal gridlines + Dual Y-axis ticks */}
         {yTicks.map((t) => {
           const y = pad.top + plotH * (1 - t);
-          const val = maxVal * t;
           return (
             <g key={t}>
-              <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="rgba(36, 28, 26, 0.09)" strokeDasharray={t === 0 ? undefined : '3 3'} />
+              <line
+                x1={pad.left}
+                y1={y}
+                x2={width - pad.right}
+                y2={y}
+                stroke="rgba(36, 28, 26, 0.09)"
+                strokeDasharray={t === 0 ? undefined : '3 3'}
+              />
+              {/* Left axis (Primary / Teal) */}
               <text
                 x={pad.left - 10}
                 y={y + 4}
                 textAnchor="end"
                 fontSize="11"
-                fill="#8A7B72"
+                fill="#1F6B5C"
                 fontFamily="IBM Plex Mono, monospace"
               >
-                {mode === 'finance'
-                  ? val >= 1000
-                    ? `$${(val / 1000).toFixed(1)}k`
-                    : `$${Math.round(val)}`
-                  : val >= 1000
-                  ? `${(val / 1000).toFixed(1)}k`
-                  : Math.round(val)}
+                {formatAxisTick(maxPrimary * t, seriesMeta.primaryCurrency)}
+              </text>
+              {/* Right axis (Secondary / Coral) */}
+              <text
+                x={width - pad.right + 10}
+                y={y + 4}
+                textAnchor="start"
+                fontSize="11"
+                fill="#E85A4C"
+                fontFamily="IBM Plex Mono, monospace"
+              >
+                {formatAxisTick(maxSecondary * t, seriesMeta.secondaryCurrency)}
               </text>
             </g>
           );
         })}
 
-        {/* Primary area + line */}
+        {/* Primary area + smooth curve */}
         <path d={primaryArea} fill="url(#unoAreaPrimary)" />
-        <path d={primaryPath} fill="none" stroke="#1F6B5C" strokeWidth="2.5" strokeLinejoin="round" />
+        <path d={primaryPath} fill="none" stroke="#1F6B5C" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
 
-        {/* Secondary line */}
-        <path d={secondaryPath} fill="none" stroke="#FA6F61" strokeWidth="2.2" strokeLinejoin="round" strokeDasharray="5 3" />
+        {/* Secondary smooth curve */}
+        <path
+          d={secondaryPath}
+          fill="none"
+          stroke="#FA6F61"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray="5 3"
+        />
+
+        {/* Single-point markers when only 1 day exists */}
+        {points.length === 1 && (
+          <g>
+            <circle cx={points[0].x} cy={points[0].y1} r="5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={points[0].x} cy={points[0].y2} r="4.5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
+          </g>
+        )}
 
         {/* X axis labels */}
         {points.map((pt, idx) =>
@@ -128,7 +262,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
             <text
               key={pt.d.date}
               x={pt.x}
-              y={height - 8}
+              y={height - 10}
               textAnchor="middle"
               fontSize="11"
               fill="#8A7B72"
@@ -151,8 +285,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={hovered.x} cy={hovered.y1} r="5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
-            <circle cx={hovered.x} cy={hovered.y2} r="4.5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y1} r="5.5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y2} r="5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
           </g>
         )}
 
@@ -178,8 +312,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           className="chart-tooltip"
           style={{
             top: 12,
-            left: hovered.x > width * 0.65 ? 'auto' : Math.min(Math.max(hovered.x - 10, 64), width - 220),
-            right: hovered.x > width * 0.65 ? 28 : 'auto',
+            left: hovered.x > width * 0.62 ? 'auto' : Math.min(Math.max(hovered.x - 10, 68), width - 250),
+            right: hovered.x > width * 0.62 ? 72 : 'auto',
           }}
         >
           <div className="mono" style={{ fontSize: 11, opacity: 0.72, marginBottom: 6 }}>
@@ -188,20 +322,29 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           <div className="flex-between" style={{ gap: 14, marginBottom: 3 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <span className="source-dot" style={{ background: '#4FD8B8' }} />
-              {primaryLabel}
+              {seriesMeta.primaryLabel}
             </span>
-            <strong className="mono">{fmt(hovered.d[primaryKey])}</strong>
+            <strong className="mono">{fmtPrimary(Number(hovered.d[seriesMeta.primaryKey] || 0))}</strong>
           </div>
           <div className="flex-between" style={{ gap: 14, marginBottom: 3 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <span className="source-dot" style={{ background: '#FA6F61' }} />
-              {secondaryLabel}
+              {seriesMeta.secondaryLabel}
             </span>
-            <strong className="mono">{fmt(hovered.d[secondaryKey])}</strong>
+            <strong className="mono">{fmtSecondary(Number(hovered.d[seriesMeta.secondaryKey] || 0))}</strong>
           </div>
-          <div className="flex-between" style={{ gap: 14, opacity: 0.85, fontSize: 11.5, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.12)' }}>
-            <span>Conversions</span>
-            <span className="mono">{formatNumber(hovered.d.conversions)}</span>
+          <div
+            className="flex-between"
+            style={{
+              gap: 14,
+              opacity: 0.85,
+              fontSize: 11.5,
+              paddingTop: 4,
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+            }}
+          >
+            <span>{seriesMeta.footerLabel}</span>
+            <span className="mono">{footerValue}</span>
           </div>
         </div>
       )}

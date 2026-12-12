@@ -110,6 +110,9 @@ export const App: React.FC = () => {
   }, []);
 
   const [datePreset, setDatePreset] = useState('last_30d');
+  const [customDateFrom, setCustomDateFrom] = useState('');
+  const [customDateTo, setCustomDateTo] = useState('');
+  const [overviewClient, setOverviewClient] = useState('all');
   const [overviewSource, setOverviewSource] = useState('all');
   const [overviewAccount, setOverviewAccount] = useState('all');
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -132,10 +135,23 @@ export const App: React.FC = () => {
   }, []);
 
   const loadAll = useCallback(
-    async (preset = datePreset, source = overviewSource, account = overviewAccount) => {
+    async (
+      preset = datePreset,
+      source = overviewSource,
+      account = overviewAccount,
+      client = overviewClient,
+      from = customDateFrom,
+      to = customDateTo
+    ) => {
       try {
         const [ov, conns, dests, scheds, runRes, keyRes, sys] = await Promise.all([
-          api.getOverview(preset, { source, account }),
+          api.getOverview(preset === 'custom' ? 'last_30d' : preset, {
+            source,
+            account,
+            client,
+            dateFrom: preset === 'custom' && from && to ? from : undefined,
+            dateTo: preset === 'custom' && from && to ? to : undefined,
+          }),
           api.listConnections(),
           api.listDestinations(),
           api.listSchedules(),
@@ -156,7 +172,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [datePreset, overviewSource, overviewAccount]
+    [datePreset, overviewSource, overviewAccount, overviewClient, customDateFrom, customDateTo]
   );
 
   useEffect(() => {
@@ -216,9 +232,66 @@ export const App: React.FC = () => {
     setAuthState((prev) => ({ ...prev, authenticated: false }));
   };
 
+  const fetchOverviewWith = (next: {
+    preset?: string;
+    source?: string;
+    account?: string;
+    client?: string;
+    from?: string;
+    to?: string;
+  }) => {
+    const p = next.preset ?? datePreset;
+    const s = next.source ?? overviewSource;
+    const a = next.account ?? overviewAccount;
+    const c = next.client ?? overviewClient;
+    const f = next.from ?? customDateFrom;
+    const t = next.to ?? customDateTo;
+    if (p === 'custom' && (!f || !t || f > t)) return;
+    void api
+      .getOverview(p === 'custom' ? 'last_30d' : p, {
+        source: s,
+        account: a,
+        client: c,
+        dateFrom: p === 'custom' ? f : undefined,
+        dateTo: p === 'custom' ? t : undefined,
+      })
+      .then(setOverview);
+  };
+
   const handleDatePresetChange = (nextPreset: string) => {
     setDatePreset(nextPreset);
-    void api.getOverview(nextPreset, { source: overviewSource, account: overviewAccount }).then(setOverview);
+    if (nextPreset === 'custom') {
+      const defaultFrom = customDateFrom || overview?.dateRange?.from || new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+      const defaultTo = customDateTo || overview?.dateRange?.to || new Date().toISOString().slice(0, 10);
+      setCustomDateFrom(defaultFrom);
+      setCustomDateTo(defaultTo);
+      fetchOverviewWith({ preset: 'custom', from: defaultFrom, to: defaultTo });
+    } else {
+      fetchOverviewWith({ preset: nextPreset });
+    }
+  };
+
+  const handleCustomDateChange = (from: string, to: string) => {
+    setCustomDateFrom(from);
+    setCustomDateTo(to);
+    if (from && to && from <= to) {
+      fetchOverviewWith({ preset: 'custom', from, to });
+    }
+  };
+
+  const handleOverviewClientChange = (nextClient: string) => {
+    setOverviewClient(nextClient);
+    let nextAccount = overviewAccount;
+    if (nextClient !== 'all' && nextAccount !== 'all') {
+      const stillMatches = (overview?.availableFilters?.accounts || []).some(
+        (a) => a.clientName === nextClient && (a.accountName === nextAccount || a.accountId === nextAccount)
+      );
+      if (!stillMatches) {
+        nextAccount = 'all';
+        setOverviewAccount('all');
+      }
+    }
+    fetchOverviewWith({ client: nextClient, account: nextAccount });
   };
 
   const handleOverviewSourceChange = (nextSource: string) => {
@@ -233,18 +306,19 @@ export const App: React.FC = () => {
         setOverviewAccount('all');
       }
     }
-    void api.getOverview(datePreset, { source: nextSource, account: nextAccount }).then(setOverview);
+    fetchOverviewWith({ source: nextSource, account: nextAccount });
   };
 
   const handleOverviewAccountChange = (nextAccount: string) => {
     setOverviewAccount(nextAccount);
-    void api.getOverview(datePreset, { source: overviewSource, account: nextAccount }).then(setOverview);
+    fetchOverviewWith({ account: nextAccount });
   };
 
   const handleResetOverviewFilters = () => {
+    setOverviewClient('all');
     setOverviewSource('all');
     setOverviewAccount('all');
-    void api.getOverview(datePreset, { source: 'all', account: 'all' }).then(setOverview);
+    fetchOverviewWith({ client: 'all', source: 'all', account: 'all' });
   };
 
   const handleLoadDemoSuite = async () => {
@@ -472,9 +546,14 @@ export const App: React.FC = () => {
             <OverviewPage
               overview={overview}
               datePreset={datePreset}
+              customDateFrom={customDateFrom}
+              customDateTo={customDateTo}
+              selectedClient={overviewClient}
               selectedSource={overviewSource}
               selectedAccount={overviewAccount}
               onDatePresetChange={handleDatePresetChange}
+              onCustomDateChange={handleCustomDateChange}
+              onClientChange={handleOverviewClientChange}
               onSourceChange={handleOverviewSourceChange}
               onAccountChange={handleOverviewAccountChange}
               onResetFilters={handleResetOverviewFilters}
@@ -497,6 +576,7 @@ export const App: React.FC = () => {
           {activeTab === 'api' && (
             <ApiExplorerPage
               apiKeys={apiKeys}
+              connections={connections}
               latestRawKey={latestRawKey}
               appUrl={systemStatus?.appUrl || window.location.origin}
               onToast={pushToast}

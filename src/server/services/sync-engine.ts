@@ -11,28 +11,66 @@ const WAREHOUSE_EXPORT_FIELDS = [
   'date',
   'source',
   'channel',
+  'client_name',
   'account_id',
   'account_name',
+  'campaign_group',
   'campaign_id',
   'campaign',
+  'objective',
+  'buying_type',
   'adgroup_id',
   'adgroup_name',
   'ad_id',
   'ad_name',
   'currency',
-  'impressions',
-  'clicks',
   'spend',
+  'impressions',
+  'reach',
+  'frequency',
+  'clicks',
+  'unique_clicks',
+  'link_clicks',
+  'outbound_clicks',
+  'landing_page_views',
+  'engagements',
+  'reactions',
+  'comments',
+  'shares',
+  'saves',
+  'follows',
+  'company_page_clicks',
+  'other_engagements',
+  'video_views',
+  'video_thruplays',
+  'video_p25',
+  'video_p50',
+  'video_p75',
+  'video_p100',
   'conversions',
+  'post_click_conversions',
+  'post_view_conversions',
   'revenue',
+  'leads',
+  'lead_form_opens',
+  'add_to_cart',
+  'initiate_checkout',
+  'complete_registration',
+  'messaging_conversations',
+  'sends',
+  'opens',
   'sessions',
   'users',
   'pageviews',
-  'leads',
   'ctr',
+  'link_ctr',
   'cpc',
+  'cost_per_link_click',
+  'cpm',
   'cpa',
+  'cpl',
   'roas',
+  'engagement_rate',
 ];
 
 export class SyncEngine {
@@ -43,6 +81,34 @@ export class SyncEngine {
     private readonly config: AppConfig
   ) {
     this.queryService = new QueryService(repo);
+  }
+
+  private async notifySyncFailure(payload: {
+    targetType: 'source' | 'destination';
+    targetName: string;
+    connectorOrDest: string;
+    trigger: string;
+    error: string;
+  }): Promise<void> {
+    const webhookUrl = this.config.syncAlertWebhookUrl;
+    if (!webhookUrl) return;
+    const text = `[UNO Data] ${payload.targetType.toUpperCase()} sync failed (${payload.trigger}): ${payload.targetName} [${payload.connectorOrDest}] — ${payload.error}`;
+    try {
+      await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text,
+          content: text,
+          service: 'uno-data',
+          ...payload,
+          appUrl: this.config.appUrl,
+          timestamp: new Date().toISOString(),
+        }),
+      });
+    } catch (err) {
+      console.warn('[sync-engine] Failed to send alert webhook:', err instanceof Error ? err.message : String(err));
+    }
   }
 
   async syncConnection(
@@ -113,6 +179,15 @@ export class SyncEngine {
         durationMs,
         errorMessage: message,
       });
+      if (options.trigger === 'schedule') {
+        void this.notifySyncFailure({
+          targetType: 'source',
+          targetName: conn.name,
+          connectorOrDest: conn.connectorId,
+          trigger: options.trigger,
+          error: message,
+        });
+      }
       throw err;
     }
   }
@@ -127,16 +202,24 @@ export class SyncEngine {
     let failed = 0;
     let totalRows = 0;
 
-    for (const conn of connections) {
-      try {
-        const res = await this.syncConnection(conn.id, { trigger, lookbackDays });
-        synced += 1;
-        totalRows += res.rowsProcessed;
-      } catch {
-        failed += 1;
+    // Bounded concurrency = 4 to speed up multi-account agency refreshes while respecting rate limits
+    const queue = [...connections];
+    const concurrency = Math.min(4, Math.max(1, queue.length));
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (queue.length > 0) {
+        const conn = queue.shift();
+        if (!conn) break;
+        try {
+          const res = await this.syncConnection(conn.id, { trigger, lookbackDays });
+          synced += 1;
+          totalRows += res.rowsProcessed;
+        } catch {
+          failed += 1;
+        }
       }
-    }
+    });
 
+    await Promise.all(workers);
     return { synced, failed, totalRows };
   }
 
@@ -219,6 +302,15 @@ export class SyncEngine {
         durationMs,
         errorMessage: message,
       });
+      if (trigger === 'schedule') {
+        void this.notifySyncFailure({
+          targetType: 'destination',
+          targetName: dest.name,
+          connectorOrDest: dest.type,
+          trigger,
+          error: message,
+        });
+      }
       throw err;
     }
   }

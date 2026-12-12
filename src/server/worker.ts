@@ -19,6 +19,7 @@ async function main() {
 
   await runMigrations(db);
   const repo = new Repository(db, config.encryptionKey);
+  await repo.recoverStaleSyncingConnections();
   const syncEngine = new SyncEngine(repo, config);
   const scheduler = new SyncScheduler(repo, syncEngine);
 

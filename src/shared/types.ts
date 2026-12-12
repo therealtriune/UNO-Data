@@ -25,6 +25,8 @@ export interface ConnectionSummary {
   status: ConnectionStatus;
   accountId: string | null;
   accountName: string | null;
+  clientName?: string | null;
+  tokenExpiresAt?: number | null;
   currency: string;
   lookbackDays: number;
   lastSyncedAt: string | null;
@@ -165,26 +167,49 @@ export type DatePreset =
   | 'last_month'
   | 'this_year';
 
+export interface OverviewKpis {
+  spend: number;
+  revenue: number;
+  roas: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  conversions: number;
+  ctr: number;
+  cpc: number;
+  cpa: number;
+  sessions: number;
+  users: number;
+  pageviews: number;
+  leads: number;
+  engagements: number;
+  reactions: number;
+  comments: number;
+  shares: number;
+  follows: number;
+  engagementRate: number;
+}
+
 export interface OverviewData {
-  kpis: {
-    spend: number;
-    revenue: number;
-    roas: number;
-    impressions: number;
-    clicks: number;
-    conversions: number;
-    ctr: number;
-    cpc: number;
-    cpa: number;
-    sessions: number;
-    leads: number;
+  dateRange?: {
+    from: string;
+    to: string;
+    previousFrom: string;
+    previousTo: string;
+    days: number;
   };
+  kpis: OverviewKpis;
+  previousKpis?: OverviewKpis;
   byDate: Array<{
     date: string;
     spend: number;
     revenue: number;
     clicks: number;
     impressions: number;
+    reach: number;
+    engagements: number;
+    follows: number;
+    pageviews: number;
     conversions: number;
     sessions: number;
   }>;
@@ -194,34 +219,47 @@ export interface OverviewData {
     revenue: number;
     clicks: number;
     impressions: number;
+    reach: number;
+    engagements: number;
+    follows: number;
+    pageviews: number;
     conversions: number;
     sessions: number;
     leads: number;
     roas: number;
     ctr: number;
     cpa: number;
+    engagementRate: number;
   }>;
   byAccount?: Array<{
     source: ConnectorId;
     accountId: string;
     accountName: string;
+    clientName?: string;
     spend: number;
     revenue: number;
     clicks: number;
     impressions: number;
+    reach: number;
+    engagements: number;
+    follows: number;
+    pageviews: number;
     conversions: number;
     sessions: number;
     leads: number;
     roas: number;
     ctr: number;
     cpa: number;
+    engagementRate: number;
   }>;
   availableFilters?: {
     sources: ConnectorId[];
+    clients: string[];
     accounts: Array<{
       source: ConnectorId;
       accountId: string;
       accountName: string;
+      clientName?: string;
     }>;
   };
   counts: {

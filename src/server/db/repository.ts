@@ -78,6 +78,7 @@ export class Repository {
     authMode: ConnectionAuthMode;
     accountId?: string | null;
     accountName?: string | null;
+    clientName?: string | null;
     currency?: string;
     lookbackDays?: number;
     credentials: Record<string, unknown>;
@@ -88,11 +89,12 @@ export class Repository {
       'SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS next_order FROM connections'
     );
     const sortOrder = Number(maxRes.rows[0]?.next_order ?? 0);
+    const cleanClient = input.clientName?.trim() || null;
     await this.db.query(
       `INSERT INTO connections (
-        id, connector_id, name, auth_mode, status, account_id, account_name,
+        id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
         currency, lookback_days, encrypted_credentials, sort_order
-      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10)`,
+      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10,$11)`,
       [
         id,
         input.connectorId,
@@ -100,6 +102,7 @@ export class Repository {
         input.authMode,
         input.accountId ?? null,
         input.accountName ?? null,
+        cleanClient,
         input.currency || 'USD',
         input.lookbackDays ?? 30,
         encrypted,
@@ -144,6 +147,7 @@ export class Repository {
       name?: string;
       accountId?: string | null;
       accountName?: string | null;
+      clientName?: string | null;
       lookbackDays?: number;
       credentials?: Record<string, unknown>;
     }
@@ -156,13 +160,17 @@ export class Repository {
       : existing.credentials;
     const encrypted = encryptJson(mergedCreds, this.encryptionKey);
 
+    const hasClientPatch = patch.clientName !== undefined;
+    const nextClientName = hasClientPatch ? (patch.clientName?.trim() || null) : existing.clientName ?? null;
+
     await this.db.query(
       `UPDATE connections
        SET name = COALESCE($2, name),
            account_id = COALESCE($3, account_id),
            account_name = COALESCE($4, account_name),
-           lookback_days = COALESCE($5, lookback_days),
-           encrypted_credentials = $6,
+           client_name = $5,
+           lookback_days = COALESCE($6, lookback_days),
+           encrypted_credentials = $7,
            updated_at = NOW()
        WHERE id = $1`,
       [
@@ -170,6 +178,7 @@ export class Repository {
         patch.name ?? null,
         patch.accountId !== undefined ? patch.accountId : null,
         patch.accountName !== undefined ? patch.accountName : null,
+        nextClientName,
         patch.lookbackDays ?? null,
         encrypted,
       ]
@@ -204,9 +213,40 @@ export class Repository {
     );
   }
 
+  async recoverStaleSyncingConnections(): Promise<number> {
+    const connRes = await this.db.query(
+      `UPDATE connections
+       SET status = CASE WHEN last_error IS NOT NULL AND last_error <> '' THEN 'error' ELSE 'connected' END,
+           updated_at = NOW()
+       WHERE status = 'syncing'`
+    );
+    await this.db.query(
+      `UPDATE sync_runs
+       SET status = 'error',
+           error_message = COALESCE(error_message, 'Interrupted by server restart'),
+           finished_at = NOW()
+       WHERE status = 'running'`
+    );
+    return connRes.rowCount;
+  }
+
   async deleteConnection(id: string): Promise<boolean> {
     const res = await this.db.query('DELETE FROM connections WHERE id = $1', [id]);
     return res.rowCount > 0;
+  }
+
+  private extractTokenExpiry(encryptedCredentials: unknown): number | null {
+    if (!encryptedCredentials || typeof encryptedCredentials !== 'string') return null;
+    try {
+      const creds = decryptJson<Record<string, unknown>>(encryptedCredentials, this.encryptionKey);
+      // Only flag token expiry if there is no refreshToken/clientSecret auto-rotation available
+      const hasAutoRefresh = Boolean(creds.refreshToken || (creds.clientId && creds.clientSecret));
+      if (hasAutoRefresh) return null;
+      const exp = Number(creds.expiresAt || 0);
+      return Number.isFinite(exp) && exp > 0 ? exp : null;
+    } catch {
+      return null;
+    }
   }
 
   private mapConnectionSummary(r: Record<string, unknown>): ConnectionSummary {
@@ -218,6 +258,8 @@ export class Repository {
       status: String(r.status) as ConnectionStatus,
       accountId: r.account_id ? String(r.account_id) : null,
       accountName: r.account_name ? String(r.account_name) : null,
+      clientName: r.client_name ? String(r.client_name) : null,
+      tokenExpiresAt: this.extractTokenExpiry(r.encrypted_credentials),
       currency: String(r.currency || 'USD'),
       lookbackDays: Number(r.lookback_days || 30),
       lastSyncedAt: toIso(r.last_synced_at),
