@@ -108,7 +108,7 @@ export const api = {
   deleteConnection: (id: string) => request<{ ok: boolean }>(`/api/connections/${id}`, { method: 'DELETE' }),
   discoverConnectionAccounts: (id: string) =>
     request<{
-      accounts: Array<{ id: string; name: string; currency?: string; extra?: string }>;
+      accounts: Array<{ id: string; name: string; currency?: string; extra?: string; loginCustomerId?: string }>;
       supported: boolean;
       error?: string;
     }>(`/api/connections/${id}/accounts`),
@@ -119,7 +119,10 @@ export const api = {
       syncResult?: { rowsProcessed: number } | null;
       syncWarning?: string | null;
     }>(`/api/connections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  cloneConnectionAccount: (id: string, body: { accountId: string; accountName?: string; name?: string; background?: boolean }) =>
+  cloneConnectionAccount: (
+    id: string,
+    body: { accountId: string; accountName?: string; name?: string; loginCustomerId?: string; background?: boolean }
+  ) =>
     request<{
       connection: ConnectionSummary;
       queued?: boolean;
@@ -128,7 +131,7 @@ export const api = {
     }>(`/api/connections/${id}/clone-account`, { method: 'POST', body: JSON.stringify(body) }),
   cloneConnectionAccountsBulk: (
     id: string,
-    accounts: Array<{ accountId: string; accountName?: string; name?: string }>
+    accounts: Array<{ accountId: string; accountName?: string; name?: string; loginCustomerId?: string }>
   ) =>
     request<{ addedCount: number; queued: boolean }>(`/api/connections/${id}/clone-bulk`, {
       method: 'POST',

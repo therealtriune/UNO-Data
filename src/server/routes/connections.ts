@@ -336,8 +336,12 @@ export function createConnectionsRouter(
       const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
       else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
-      else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
-      else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
+      else if (sourceConn.connectorId === 'google_ads') {
+        nextCreds.customerId = rawAccountId;
+        if (typeof body.loginCustomerId === 'string' && body.loginCustomerId.trim()) {
+          nextCreds.loginCustomerId = body.loginCustomerId.trim();
+        }
+      } else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
       else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
       else nextCreds.accountId = rawAccountId;
 
@@ -381,7 +385,7 @@ export function createConnectionsRouter(
       if (!sourceConn) return res.status(404).json({ error: 'Connection not found' });
 
       const items = Array.isArray(req.body?.accounts)
-        ? (req.body.accounts as Array<{ accountId?: string; accountName?: string; name?: string }>)
+        ? (req.body.accounts as Array<{ accountId?: string; accountName?: string; name?: string; loginCustomerId?: string }>)
         : [];
       if (items.length === 0) {
         return res.status(400).json({ error: 'No accounts provided.' });
@@ -405,8 +409,12 @@ export function createConnectionsRouter(
         const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
         if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
         else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
-        else if (sourceConn.connectorId === 'google_ads') nextCreds.customerId = rawAccountId;
-        else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
+        else if (sourceConn.connectorId === 'google_ads') {
+          nextCreds.customerId = rawAccountId;
+          if (typeof item.loginCustomerId === 'string' && item.loginCustomerId.trim()) {
+            nextCreds.loginCustomerId = item.loginCustomerId.trim();
+          }
+        } else if (sourceConn.connectorId === 'tiktok_ads') nextCreds.advertiserId = rawAccountId;
         else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
         else nextCreds.accountId = rawAccountId;
 

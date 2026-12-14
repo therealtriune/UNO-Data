@@ -160,7 +160,10 @@ export const googleAdsConnector: ConnectorAdapter = {
     );
 
     const rootIds = (listRes.resourceNames || []).map((rn) => rn.replace('customers/', '')).filter(Boolean);
-    const seen = new Map<string, { id: string; name: string; currency?: string; extra?: string }>();
+    const seen = new Map<
+      string,
+      { id: string; name: string; currency?: string; extra?: string; loginCustomerId?: string; isManager?: boolean }
+    >();
 
     // Inspect each accessible customer (and any MCC child accounts) for human-readable names & currency
     for (const rootId of rootIds.slice(0, 25)) {
@@ -182,13 +185,20 @@ export const googleAdsConnector: ConnectorAdapter = {
             const id = String(cc.id || '');
             if (!id) continue;
             const isMgr = Boolean(cc.manager);
+            if (isMgr) continue; // Manager (MCC) accounts cannot be queried for campaign metrics directly
             const name = String(cc.descriptiveName || `Google Ads ${id}`);
             const currency = cc.currencyCode ? String(cc.currencyCode) : undefined;
-            const extraParts = [currency, isMgr ? 'Manager (MCC)' : id !== rootId ? `MCC ${rootId}` : 'Direct'].filter(
-              Boolean
-            );
-            if (!seen.has(id) || (!isMgr && seen.get(id)?.extra?.includes('Manager'))) {
-              seen.set(id, { id, name, currency, extra: extraParts.join(' · ') });
+            const mccId = id !== rootId ? rootId : undefined;
+            const extraParts = [currency, mccId ? `MCC ${mccId}` : 'Direct'].filter(Boolean);
+            if (!seen.has(id) || (mccId && !seen.get(id)?.loginCustomerId)) {
+              seen.set(id, {
+                id,
+                name,
+                currency,
+                extra: extraParts.join(' · '),
+                loginCustomerId: mccId,
+                isManager: false,
+              });
             }
           }
         }
@@ -199,7 +209,7 @@ export const googleAdsConnector: ConnectorAdapter = {
       }
     }
 
-    return Array.from(seen.values());
+    return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {

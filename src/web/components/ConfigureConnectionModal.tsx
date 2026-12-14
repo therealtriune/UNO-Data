@@ -17,6 +17,7 @@ interface DiscoveredAccount {
   name: string;
   currency?: string;
   extra?: string;
+  loginCustomerId?: string;
 }
 
 export const ConfigureConnectionModal: React.FC<Props> = ({
@@ -103,6 +104,9 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
     setAccountId(acc.id);
     setAccountName(acc.name);
     setName(`${def.shortName} — ${acc.name}`);
+    if (acc.loginCustomerId) {
+      setLoginCustomerId(acc.loginCustomerId);
+    }
   };
 
   const handleCloneAccount = async (acc: DiscoveredAccount) => {
@@ -113,6 +117,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
         accountId: acc.id,
         accountName: acc.name,
         name: `${def.shortName} — ${acc.name}`,
+        loginCustomerId: acc.loginCustomerId,
         background: true,
       });
       setAddedIds((prev) => (prev.includes(acc.id) ? prev : [...prev, acc.id]));
@@ -135,6 +140,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
           accountId: acc.id,
           accountName: acc.name,
           name: `${def.shortName} — ${acc.name}`,
+          loginCustomerId: acc.loginCustomerId,
         }))
       );
       onSaved(

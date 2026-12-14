@@ -22,6 +22,8 @@ export interface DiscoveredAccount {
   name: string;
   currency?: string;
   extra?: string;
+  loginCustomerId?: string;
+  isManager?: boolean;
 }
 
 export interface ConnectorAdapter {
