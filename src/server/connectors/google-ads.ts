@@ -247,8 +247,7 @@ export const googleAdsConnector: ConnectorAdapter = {
         metrics.cost_micros,
         metrics.conversions,
         metrics.conversions_value,
-        metrics.interactions,
-        metrics.video_views
+        metrics.interactions
       FROM campaign
       WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'
         AND metrics.impressions > 0
