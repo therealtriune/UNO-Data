@@ -81,7 +81,7 @@ export async function fetchJsonWithRetry<T = Record<string, unknown>>(
         continue;
       }
 
-      throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}: ${text.slice(0, 320)}`);
+      throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}: ${text.slice(0, 1000)}`);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
       if (attempt < maxRetries && !lastError.message.startsWith('HTTP 4')) {

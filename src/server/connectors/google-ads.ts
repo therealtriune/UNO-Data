@@ -72,26 +72,70 @@ export const googleAdsConnector: ConnectorAdapter = {
     );
 
     let customerId: string | null = null;
+    let customerName: string | null = null;
+    let loginCustomerId: string | null = null;
+    let currency = 'USD';
+
     try {
       const listRes = await fetchJsonWithRetry<{ resourceNames?: string[] }>(
         `${GOOGLE_ADS_API}/customers:listAccessibleCustomers`,
         { headers: buildGoogleAdsHeaders(tokenRes.access_token, developerToken) }
       );
-      const first = listRes.resourceNames?.[0];
-      if (first) customerId = first.replace('customers/', '');
+      const rootIds = (listRes.resourceNames || []).map((rn) => rn.replace('customers/', '')).filter(Boolean);
+
+      // Prefer the first non-manager (client) enabled account so initial sync pulls real campaign metrics
+      // instead of failing with REQUESTED_METRICS_FOR_MANAGER on an agency MCC account.
+      for (const rootId of rootIds.slice(0, 10)) {
+        try {
+          const chunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
+            `${GOOGLE_ADS_API}/customers/${rootId}/googleAds:searchStream`,
+            {
+              method: 'POST',
+              headers: buildGoogleAdsHeaders(tokenRes.access_token, developerToken, rootId),
+              body: JSON.stringify({
+                query: `SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.status = 'ENABLED'`,
+              }),
+            }
+          );
+
+          for (const chunk of Array.isArray(chunks) ? chunks : []) {
+            for (const entry of chunk.results || []) {
+              const cc = (entry.customerClient || {}) as Record<string, unknown>;
+              const id = String(cc.id || '');
+              if (!id || Boolean(cc.manager)) continue;
+              customerId = id;
+              customerName = String(cc.descriptiveName || `Google Ads ${id}`);
+              currency = cc.currencyCode ? String(cc.currencyCode) : 'USD';
+              if (id !== rootId) {
+                loginCustomerId = rootId;
+              }
+              break;
+            }
+            if (customerId) break;
+          }
+          if (customerId) break;
+        } catch {
+          // Continue checking remaining accessible customers
+        }
+      }
+
+      if (!customerId && rootIds[0]) {
+        customerId = rootIds[0];
+      }
     } catch {
-      // User can pick customerId via Select Account modal
+      // User can pick customerId via Configure modal
     }
 
     return {
-      name: customerId ? `Google Ads — ${customerId}` : 'Google Ads Account',
+      name: customerName ? `Google Ads — ${customerName}` : customerId ? `Google Ads — ${customerId}` : 'Google Ads Account',
       accountId: customerId,
-      accountName: customerId ? `Customer ${customerId}` : 'Google Ads',
-      currency: 'USD',
+      accountName: customerName || (customerId ? `Customer ${customerId}` : 'Google Ads'),
+      currency,
       credentials: {
         refreshToken: tokenRes.refresh_token || '',
         accessToken: tokenRes.access_token,
         customerId: customerId || '',
+        ...(loginCustomerId ? { loginCustomerId } : {}),
       },
     };
   },
@@ -212,14 +256,36 @@ export const googleAdsConnector: ConnectorAdapter = {
 
     const headers = buildGoogleAdsHeaders(accessToken, developerToken, loginCustomerId || undefined);
 
-    const chunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
-      `${GOOGLE_ADS_API}/customers/${customerId}/googleAds:searchStream`,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ query: gaql }),
+    let chunks: Array<{ results?: Array<Record<string, unknown>> }>;
+    try {
+      chunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
+        `${GOOGLE_ADS_API}/customers/${customerId}/googleAds:searchStream`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ query: gaql }),
+        }
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('REQUESTED_METRICS_FOR_MANAGER')) {
+        throw new Error(
+          `Customer ${customerId} is a Manager (MCC) account. Click Configure and select a client ad account underneath it.`
+        );
       }
-    );
+      if (msg.includes('CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION') || msg.includes('DEVELOPER_TOKEN_NOT_APPROVED')) {
+        throw new Error(
+          `Google Cloud project only has Test Access for Google Ads API. Enable Basic Access in Google Cloud Console → Google Ads API Overview.`
+        );
+      }
+      // Try to extract inner Google Ads error detail message if present
+      const innerMatch = msg.match(/"message"\s*:\s*"([^"]+)"/g);
+      if (innerMatch && innerMatch.length > 1) {
+        const lastMsg = innerMatch[innerMatch.length - 1].replace(/^"message"\s*:\s*"|"$/g, '');
+        throw new Error(`Google Ads API: ${lastMsg}`);
+      }
+      throw err;
+    }
 
     const CHANNEL_MAP: Record<string, string> = {
       SEARCH: 'Paid Search',
