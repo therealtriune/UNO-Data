@@ -324,6 +324,7 @@ CREATE TABLE IF NOT EXISTS dashboards (
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   client_scope TEXT,
+  account_scope JSONB NOT NULL DEFAULT '[]'::jsonb,
   default_date_preset TEXT NOT NULL DEFAULT 'last_30d',
   layout_mode TEXT NOT NULL DEFAULT 'landscape_16_9',
   is_public_link BOOLEAN NOT NULL DEFAULT FALSE,
@@ -335,6 +336,8 @@ CREATE TABLE IF NOT EXISTS dashboards (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS account_scope JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_dashboards_slug ON dashboards (slug);
 

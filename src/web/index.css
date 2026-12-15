@@ -1598,6 +1598,71 @@ a:hover {
   background: var(--bg-subtle);
 }
 
+.studio-account-dropdown {
+  left: 0;
+  right: auto;
+  min-width: 310px;
+  max-width: 380px;
+  padding: 10px;
+  gap: 8px;
+}
+
+.studio-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--warm-white);
+  padding: 6px;
+}
+
+.studio-account-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--ink);
+  transition: background 120ms;
+}
+
+.studio-account-option:hover {
+  background: var(--bg-subtle);
+}
+
+.studio-account-option.selected {
+  background: rgba(235, 94, 40, 0.08);
+}
+
+.studio-account-option input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--coral);
+  flex-shrink: 0;
+}
+
+.studio-platform-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.studio-platform-tag {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .studio-canvas-root {
   width: 100%;
 }

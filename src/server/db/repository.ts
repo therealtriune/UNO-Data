@@ -923,6 +923,29 @@ export class Repository {
   // UNO Studio Dashboards & Sharing
   // ---------------------------------------------------------------------------
 
+  async listSyncedAccounts(): Promise<
+    Array<{ source: ConnectorId; accountId: string; accountName: string; clientName: string | null }>
+  > {
+    const res = await this.db.query<{
+      source: string;
+      account_id: string;
+      account_name: string;
+      client_name: string;
+    }>(
+      `SELECT DISTINCT m.source, m.account_id, m.account_name, COALESCE(c.client_name, '') AS client_name
+       FROM metrics_daily m
+       LEFT JOIN connections c ON c.id = m.connection_id
+       WHERE m.account_name <> '' OR m.account_id <> ''
+       ORDER BY m.account_name ASC, m.source ASC`
+    );
+    return res.rows.map((r) => ({
+      source: String(r.source) as ConnectorId,
+      accountId: String(r.account_id || ''),
+      accountName: String(r.account_name || r.account_id || ''),
+      clientName: r.client_name ? String(r.client_name) : null,
+    }));
+  }
+
   async listDashboards(): Promise<DashboardSummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT d.*,
@@ -966,6 +989,7 @@ export class Repository {
     title: string;
     description?: string;
     clientScope?: string | null;
+    accountScope?: string[];
     defaultDatePreset?: DatePreset;
     layoutMode?: DashboardLayoutMode;
     isPublicLink?: boolean;
@@ -976,15 +1000,16 @@ export class Repository {
     const slug = crypto.randomBytes(9).toString('base64url');
     await this.db.query(
       `INSERT INTO dashboards (
-        id, slug, title, description, client_scope, default_date_preset,
+        id, slug, title, description, client_scope, account_scope, default_date_preset,
         layout_mode, is_public_link, theme_json, pages_json
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::jsonb,$11::jsonb)`,
       [
         id,
         slug,
         input.title,
         input.description || '',
         input.clientScope ?? null,
+        JSON.stringify(input.accountScope || []),
         input.defaultDatePreset || 'last_30d',
         input.layoutMode || 'landscape_16_9',
         Boolean(input.isPublicLink),
@@ -1003,6 +1028,7 @@ export class Repository {
       title?: string;
       description?: string;
       clientScope?: string | null;
+      accountScope?: string[];
       defaultDatePreset?: DatePreset;
       layoutMode?: DashboardLayoutMode;
       isPublicLink?: boolean;
@@ -1022,6 +1048,7 @@ export class Repository {
     if (patch.title !== undefined) addField('title', patch.title);
     if (patch.description !== undefined) addField('description', patch.description);
     if (patch.clientScope !== undefined) addField('client_scope', patch.clientScope);
+    if (patch.accountScope !== undefined) addField('account_scope', JSON.stringify(patch.accountScope), true);
     if (patch.defaultDatePreset !== undefined) addField('default_date_preset', patch.defaultDatePreset);
     if (patch.layoutMode !== undefined) addField('layout_mode', patch.layoutMode);
     if (patch.isPublicLink !== undefined) addField('is_public_link', patch.isPublicLink);
@@ -1162,6 +1189,7 @@ export class Repository {
       title: String(r.title),
       description: String(r.description || ''),
       clientScope: r.client_scope ? String(r.client_scope) : null,
+      accountScope: Array.isArray(r.account_scope) ? r.account_scope.map((a) => String(a)).filter(Boolean) : [],
       defaultDatePreset: (r.default_date_preset ? String(r.default_date_preset) : 'last_30d') as DatePreset,
       layoutMode: (r.layout_mode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9') as DashboardLayoutMode,
       isPublicLink: Boolean(r.is_public_link),

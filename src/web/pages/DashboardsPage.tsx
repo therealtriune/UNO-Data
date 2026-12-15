@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
+  ChevronDown,
   Copy,
   ExternalLink,
   FileDown,
   FileText,
+  Filter,
   LayoutDashboard,
   Monitor,
   Palette,
@@ -24,6 +26,7 @@ import {
   type DashboardWidget,
   type WidgetQueryResult,
 } from '../../shared/dashboards';
+import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
 import type { ConnectionSummary, DatePreset } from '../../shared/types';
 import { api, formatRelativeTime } from '../api';
@@ -38,6 +41,21 @@ interface Props {
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
+function toggleInList(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+}
+
+function formatScopeLabel(clientScope: string | null, accountScope: string[] | undefined): string | null {
+  const accounts = accountScope || [];
+  if (clientScope && accounts.length > 0) {
+    return `${clientScope} · ${accounts.length === 1 ? accounts[0] : `${accounts.length} accounts`}`;
+  }
+  if (accounts.length > 0) {
+    return accounts.length <= 2 ? accounts.join(', ') : `${accounts.slice(0, 2).join(', ')} +${accounts.length - 2} more`;
+  }
+  return clientScope;
+}
+
 export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -48,6 +66,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [newTitle, setNewTitle] = useState('');
   const [newTemplateId, setNewTemplateId] = useState('executive_overview');
   const [newClientScope, setNewClientScope] = useState('');
+  const [newAccountScope, setNewAccountScope] = useState<string[]>([]);
   const [newLayoutMode, setNewLayoutMode] = useState<DashboardLayoutMode>('landscape_16_9');
   const [creating, setCreating] = useState(false);
 
@@ -55,6 +74,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [cloningDash, setCloningDash] = useState<DashboardSummary | null>(null);
   const [cloneTitle, setCloneTitle] = useState('');
   const [cloneClient, setCloneClient] = useState('');
+  const [cloneAccounts, setCloneAccounts] = useState<string[]>([]);
 
   // Delete modal state
   const [deletingDash, setDeletingDash] = useState<DashboardSummary | null>(null);
@@ -75,20 +95,64 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [showThemeDrawer, setShowThemeDrawer] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showPdfMenu, setShowPdfMenu] = useState(false);
+  const [showAccountPicker, setShowAccountPicker] = useState(false);
+  const [accountSearch, setAccountSearch] = useState('');
+
+  const [syncedAccounts, setSyncedAccounts] = useState<
+    Array<{ source: import('../../shared/types').ConnectorId; accountId: string; accountName: string; clientName: string | null }>
+  >([]);
 
   const availableClients = useMemo(
     () =>
-      Array.from(new Set(connections.map((c) => c.clientName?.trim()).filter((v): v is string => Boolean(v)))).sort(
-        (a, b) => a.localeCompare(b)
-      ),
-    [connections]
+      Array.from(
+        new Set([
+          ...connections.map((c) => c.clientName?.trim()),
+          ...syncedAccounts.map((a) => a.clientName?.trim()),
+        ].filter((v): v is string => Boolean(v)))
+      ).sort((a, b) => a.localeCompare(b)),
+    [connections, syncedAccounts]
   );
+
+  const availableAccounts = useMemo(() => {
+    const seen = new Map<
+      string,
+      { value: string; label: string; platform: string; color: string; clientName: string | null }
+    >();
+    // 1. Synced accounts from metrics_daily (exact match for SQL account_name / account_id)
+    for (const a of syncedAccounts) {
+      const value = (a.accountName || a.accountId || '').trim();
+      if (!value || seen.has(value)) continue;
+      const def = CONNECTOR_DEFINITIONS[a.source];
+      seen.set(value, {
+        value,
+        label: value,
+        platform: def?.shortName || a.source,
+        color: def?.color || '#666',
+        clientName: a.clientName || null,
+      });
+    }
+    // 2. Also include any newly connected accounts that haven't synced yet
+    for (const c of connections) {
+      const value = (c.accountName || c.accountId || '').trim();
+      if (!value || seen.has(value)) continue;
+      const def = CONNECTOR_DEFINITIONS[c.connectorId];
+      seen.set(value, {
+        value,
+        label: value,
+        platform: def?.shortName || c.connectorId,
+        color: def?.color || '#666',
+        clientName: c.clientName || null,
+      });
+    }
+    return Array.from(seen.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [connections, syncedAccounts]);
 
   const loadDashboards = async () => {
     setLoadingList(true);
     try {
       const res = await api.listDashboards();
       setDashboards(res.dashboards);
+      setSyncedAccounts(res.availableAccounts || []);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load dashboards', 'error');
     } finally {
@@ -102,10 +166,14 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   }, []);
 
   const openDashboard = (dash: DashboardSummary) => {
+    const cloned: DashboardSummary = JSON.parse(JSON.stringify(dash));
+    if (!Array.isArray(cloned.accountScope)) cloned.accountScope = [];
     setActiveId(dash.id);
-    setDraft(JSON.parse(JSON.stringify(dash)));
+    setDraft(cloned);
     setActivePageId(dash.pages[0]?.id || '');
     setDatePreset(dash.defaultDatePreset || 'last_30d');
+    setShowAccountPicker(false);
+    setAccountSearch('');
     setDirty(false);
   };
 
@@ -120,6 +188,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         dateFrom: targetPreset === 'custom' ? from : undefined,
         dateTo: targetPreset === 'custom' ? to : undefined,
         clientFilter: targetDraft.clientScope,
+        accountFilter: targetDraft.accountScope || [],
       });
       setResults(res.results);
     } catch (err) {
@@ -129,12 +198,14 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     }
   };
 
+  const draftAccountKey = (draft?.accountScope || []).join('\u0000');
+
   useEffect(() => {
     if (draft) {
       void runQueries(draft, datePreset, customFrom, customTo);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, datePreset, customFrom, customTo, draft?.clientScope, draft?.pages]);
+  }, [activeId, datePreset, customFrom, customTo, draft?.clientScope, draftAccountKey, draft?.pages]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,16 +213,23 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     try {
       const template = DASHBOARD_TEMPLATES.find((t) => t.id === newTemplateId) || DASHBOARD_TEMPLATES[0];
       const title =
-        newTitle.trim() || (newClientScope ? `${newClientScope} — ${template.name}` : template.name);
+        newTitle.trim() ||
+        (newAccountScope.length === 1
+          ? `${newAccountScope[0]} — ${template.name}`
+          : newClientScope
+          ? `${newClientScope} — ${template.name}`
+          : template.name);
       const res = await api.createDashboard({
         title,
         templateId: newTemplateId,
         clientScope: newClientScope || null,
+        accountScope: newAccountScope,
         layoutMode: newLayoutMode,
       });
       setShowCreateModal(false);
       setNewTitle('');
       setNewClientScope('');
+      setNewAccountScope([]);
       await loadDashboards();
       openDashboard(res.dashboard);
       onToast(`Created "${res.dashboard.title}"`, 'success');
@@ -169,8 +247,10 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       const res = await api.cloneDashboard(cloningDash.id, {
         title: cloneTitle.trim() || undefined,
         clientScope: cloneClient || null,
+        accountScope: cloneAccounts,
       });
       setCloningDash(null);
+      setCloneAccounts([]);
       await loadDashboards();
       openDashboard(res.dashboard);
       onToast(`Cloned "${res.dashboard.title}"`, 'success');
@@ -206,6 +286,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         title: draft.title,
         description: draft.description,
         clientScope: draft.clientScope,
+        accountScope: draft.accountScope || [],
         defaultDatePreset: draft.defaultDatePreset,
         layoutMode: draft.layoutMode,
         theme: draft.theme,
@@ -326,6 +407,108 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   onChange={(e) => updateDraft((p) => ({ ...p, title: e.target.value }))}
                   aria-label="Dashboard title"
                 />
+                {availableAccounts.length > 0 && (
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${(draft.accountScope || []).length > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => setShowAccountPicker((v) => !v)}
+                      title="Choose which connected account(s) power this dashboard"
+                    >
+                      <Filter size={13} />
+                      {(draft.accountScope || []).length === 0
+                        ? 'All Accounts'
+                        : (draft.accountScope || []).length === 1
+                        ? `Account: ${draft.accountScope[0]}`
+                        : `${draft.accountScope.length} Accounts`}
+                      <ChevronDown size={13} />
+                    </button>
+                    {showAccountPicker && (
+                      <div className="studio-dropdown studio-account-dropdown">
+                        <div className="flex-between" style={{ gap: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>
+                            Dashboard Accounts ({(draft.accountScope || []).length || 'All'})
+                          </span>
+                          {(draft.accountScope || []).length > 0 && (
+                            <button
+                              type="button"
+                              style={{
+                                width: 'auto',
+                                padding: '2px 7px',
+                                fontSize: 11.5,
+                                color: 'var(--coral)',
+                                fontWeight: 600,
+                              }}
+                              onClick={() => updateDraft((p) => ({ ...p, accountScope: [] }))}
+                            >
+                              Show All
+                            </button>
+                          )}
+                        </div>
+                        {availableAccounts.length > 5 && (
+                          <input
+                            className="input"
+                            style={{ padding: '5px 8px', fontSize: 12 }}
+                            placeholder="Filter accounts…"
+                            value={accountSearch}
+                            onChange={(e) => setAccountSearch(e.target.value)}
+                          />
+                        )}
+                        <div className="studio-account-list" style={{ maxHeight: 240 }}>
+                          {availableAccounts
+                            .filter((acc) =>
+                              !accountSearch.trim()
+                                ? true
+                                : `${acc.label} ${acc.platform}`.toLowerCase().includes(accountSearch.trim().toLowerCase())
+                            )
+                            .map((acc) => {
+                              const selected = (draft.accountScope || []).includes(acc.value);
+                              return (
+                                <label
+                                  key={acc.value}
+                                  className={`studio-account-option ${selected ? 'selected' : ''}`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={() =>
+                                      updateDraft((p) => ({
+                                        ...p,
+                                        accountScope: toggleInList(p.accountScope || [], acc.value),
+                                      }))
+                                    }
+                                  />
+                                  <span className="studio-platform-dot" style={{ background: acc.color }} />
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {acc.label}
+                                  </span>
+                                  <span className="studio-platform-tag">{acc.platform}</span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                        <div className="flex-between" style={{ gap: 6 }}>
+                          <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                            Changes apply live — click Save to persist.
+                          </span>
+                          <button
+                            type="button"
+                            style={{
+                              width: 'auto',
+                              padding: '4px 10px',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              background: 'var(--bg-subtle)',
+                            }}
+                            onClick={() => setShowAccountPicker(false)}
+                          >
+                            Done
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {availableClients.length > 0 && (
                   <select
                     className="select select-inline"
@@ -530,7 +713,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           title={draft.title}
           subtitle={draft.description}
           dateLabel={dateLabel}
-          clientScope={draft.clientScope}
+          clientScope={formatScopeLabel(draft.clientScope, draft.accountScope)}
           theme={draft.theme}
           layoutMode={draft.layoutMode}
           pages={draft.pages}
@@ -552,6 +735,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           <WidgetEditorModal
             initialWidget={editingWidget === 'new' ? null : editingWidget}
             availableClients={availableClients}
+            availableAccounts={availableAccounts}
+            connections={connections}
             onClose={() => setEditingWidget(null)}
             onSave={handleSaveWidget}
           />
@@ -674,6 +859,16 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     </div>
                     <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                       {d.clientScope && <span className="client-pill">{d.clientScope}</span>}
+                      {(d.accountScope || []).slice(0, 2).map((acc) => (
+                        <span key={acc} className="client-pill">
+                          {acc}
+                        </span>
+                      ))}
+                      {(d.accountScope || []).length > 2 && (
+                        <span className="badge badge-neutral" style={{ fontSize: 11 }}>
+                          +{(d.accountScope || []).length - 2} accounts
+                        </span>
+                      )}
                       <span className="badge badge-neutral" style={{ fontSize: 11 }}>
                         {d.pages.length} {d.pages.length === 1 ? 'page' : 'pages'} ·{' '}
                         {d.pages.reduce((s, p) => s + p.widgets.length, 0)} widgets
@@ -705,11 +900,12 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      title="Clone as a template for another client"
+                      title="Clone as a template for another account or client"
                       onClick={() => {
                         setCloningDash(d);
                         setCloneTitle(`${d.title} (Copy)`);
-                        setCloneClient('');
+                        setCloneClient(d.clientScope || '');
+                        setCloneAccounts(d.accountScope || []);
                       }}
                     >
                       <Copy size={13} />
@@ -808,37 +1004,26 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 />
               </div>
 
-              <div className="field-group">
-                <label className="field-label">Starter Template</label>
-                <select
-                  className="select"
-                  value={newTemplateId}
-                  onChange={(e) => {
-                    setNewTemplateId(e.target.value);
-                    const found = DASHBOARD_TEMPLATES.find((t) => t.id === e.target.value);
-                    if (found) setNewLayoutMode(found.layoutMode);
-                  }}
-                >
-                  {DASHBOARD_TEMPLATES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <div className="grid-form-2">
                 <div className="field-group">
-                  <label className="field-label">Client Scope (Optional)</label>
-                  <select className="select" value={newClientScope} onChange={(e) => setNewClientScope(e.target.value)}>
-                    <option value="">All Connected Data</option>
-                    {availableClients.map((cl) => (
-                      <option key={cl} value={cl}>
-                        Lock to: {cl}
+                  <label className="field-label">Starter Template</label>
+                  <select
+                    className="select"
+                    value={newTemplateId}
+                    onChange={(e) => {
+                      setNewTemplateId(e.target.value);
+                      const found = DASHBOARD_TEMPLATES.find((t) => t.id === e.target.value);
+                      if (found) setNewLayoutMode(found.layoutMode);
+                    }}
+                  >
+                    {DASHBOARD_TEMPLATES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
                       </option>
                     ))}
                   </select>
                 </div>
+
                 <div className="field-group">
                   <label className="field-label">Default PDF / Canvas Format</label>
                   <select
@@ -851,6 +1036,62 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   </select>
                 </div>
               </div>
+
+              {availableAccounts.length > 0 && (
+                <div className="field-group">
+                  <div className="flex-between" style={{ gap: 8 }}>
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Accounts to Include ({newAccountScope.length === 0 ? 'All Connected Accounts' : `${newAccountScope.length} selected`})
+                    </label>
+                    {newAccountScope.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 11.5 }}
+                        onClick={() => setNewAccountScope([])}
+                      >
+                        Clear (All Accounts)
+                      </button>
+                    )}
+                  </div>
+                  <div className="studio-account-list">
+                    {availableAccounts.map((acc) => {
+                      const checked = newAccountScope.includes(acc.value);
+                      return (
+                        <label key={acc.value} className={`studio-account-option ${checked ? 'selected' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setNewAccountScope((prev) => toggleInList(prev, acc.value))}
+                          />
+                          <span className="studio-platform-dot" style={{ background: acc.color }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {acc.label}
+                          </span>
+                          <span className="studio-platform-tag">{acc.platform}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                    Pick one or more connected accounts to isolate this dashboard, or leave unchecked to blend all accounts.
+                  </span>
+                </div>
+              )}
+
+              {availableClients.length > 0 && (
+                <div className="field-group">
+                  <label className="field-label">Client Tag Scope (Optional)</label>
+                  <select className="select" value={newClientScope} onChange={(e) => setNewClientScope(e.target.value)}>
+                    <option value="">All Client Tags</option>
+                    {availableClients.map((cl) => (
+                      <option key={cl} value={cl}>
+                        Lock to: {cl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </form>
             <div className="modal-footer">
               <button type="button" className="btn btn-ghost" onClick={() => setShowCreateModal(false)}>
@@ -864,12 +1105,12 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         </div>
       )}
 
-      {/* Clone for Client Modal */}
+      {/* Clone for Client / Account Modal */}
       {cloningDash && (
         <div className="modal-backdrop" onClick={() => setCloningDash(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <div className="modal-header">
-              <h2>Clone Dashboard for Another Client</h2>
+              <h2>Clone Dashboard for Another Account</h2>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCloningDash(null)}>
                 ×
               </button>
@@ -879,25 +1120,67 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <label className="field-label">New Dashboard Title</label>
                 <input className="input" value={cloneTitle} onChange={(e) => setCloneTitle(e.target.value)} required />
               </div>
-              <div className="field-group">
-                <label className="field-label">Lock Clone to Client Tag (Optional)</label>
-                <select
-                  className="select"
-                  value={cloneClient}
-                  onChange={(e) => {
-                    const cl = e.target.value;
-                    setCloneClient(cl);
-                    if (cl) setCloneTitle(`${cl} — ${cloningDash.title}`);
-                  }}
-                >
-                  <option value="">All Connected Data</option>
-                  {availableClients.map((cl) => (
-                    <option key={cl} value={cl}>
-                      {cl}
-                    </option>
-                  ))}
-                </select>
-              </div>
+
+              {availableAccounts.length > 0 && (
+                <div className="field-group">
+                  <div className="flex-between" style={{ gap: 8 }}>
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Accounts to Include ({cloneAccounts.length === 0 ? 'All Connected Accounts' : `${cloneAccounts.length} selected`})
+                    </label>
+                    {cloneAccounts.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 11.5 }}
+                        onClick={() => setCloneAccounts([])}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="studio-account-list">
+                    {availableAccounts.map((acc) => {
+                      const checked = cloneAccounts.includes(acc.value);
+                      return (
+                        <label key={acc.value} className={`studio-account-option ${checked ? 'selected' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setCloneAccounts((prev) => toggleInList(prev, acc.value))}
+                          />
+                          <span className="studio-platform-dot" style={{ background: acc.color }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {acc.label}
+                          </span>
+                          <span className="studio-platform-tag">{acc.platform}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {availableClients.length > 0 && (
+                <div className="field-group">
+                  <label className="field-label">Lock Clone to Client Tag (Optional)</label>
+                  <select
+                    className="select"
+                    value={cloneClient}
+                    onChange={(e) => {
+                      const cl = e.target.value;
+                      setCloneClient(cl);
+                      if (cl) setCloneTitle(`${cl} — ${cloningDash.title}`);
+                    }}
+                  >
+                    <option value="">All Client Tags</option>
+                    {availableClients.map((cl) => (
+                      <option key={cl} value={cl}>
+                        {cl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </form>
             <div className="modal-footer">
               <button type="button" className="btn btn-ghost" onClick={() => setCloningDash(null)}>

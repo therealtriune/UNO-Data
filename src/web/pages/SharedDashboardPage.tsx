@@ -415,7 +415,10 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
         title={dashboard.title}
         subtitle={dashboard.description}
         dateLabel={dateLabel}
-        clientScope={enforcedClientScope}
+        clientScope={
+          enforcedClientScope ||
+          (dashboard.accountScope?.length ? dashboard.accountScope.join(', ') : null)
+        }
         theme={dashboard.theme}
         layoutMode={dashboard.layoutMode}
         pages={dashboard.pages}

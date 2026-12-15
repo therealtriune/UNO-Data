@@ -73,6 +73,7 @@ export interface DashboardSummary {
   title: string;
   description: string;
   clientScope: string | null;
+  accountScope: string[];
   defaultDatePreset: DatePreset;
   layoutMode: DashboardLayoutMode;
   isPublicLink: boolean;

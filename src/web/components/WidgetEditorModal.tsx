@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { BarChart3, Hash, LineChart, PieChart, Table2, Type, X } from 'lucide-react';
 import {
   DASHBOARD_DIMENSIONS,
@@ -7,12 +7,14 @@ import {
   type DashboardWidget,
   type DashboardWidgetType,
 } from '../../shared/dashboards';
-import { CONNECTOR_LIST } from '../../shared/connectors';
-import type { BreakdownType, ConnectorId } from '../../shared/types';
+import { CONNECTOR_LIST, CONNECTOR_DEFINITIONS } from '../../shared/connectors';
+import type { BreakdownType, ConnectionSummary, ConnectorId } from '../../shared/types';
 
 interface Props {
   initialWidget?: DashboardWidget | null;
   availableClients?: string[];
+  availableAccounts?: Array<{ value: string; label: string; platform: string; color: string }>;
+  connections?: ConnectionSummary[];
   onClose: () => void;
   onSave: (widget: DashboardWidget) => void;
 }
@@ -29,6 +31,8 @@ const WIDGET_TYPES: Array<{ id: DashboardWidgetType; label: string; icon: React.
 export const WidgetEditorModal: React.FC<Props> = ({
   initialWidget,
   availableClients = [],
+  availableAccounts,
+  connections = [],
   onClose,
   onSave,
 }) => {
@@ -46,6 +50,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
   );
   const [dimension, setDimension] = useState(initialWidget?.config.dimension || 'source');
   const [sourceFilter, setSourceFilter] = useState<string>(initialWidget?.config.sources?.[0] || 'all');
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(initialWidget?.config.accounts || []);
   const [clientOverride, setClientOverride] = useState(initialWidget?.config.clientOverride || '');
   const [showDelta, setShowDelta] = useState(initialWidget?.config.showDelta ?? true);
   const [showSparkline, setShowSparkline] = useState(initialWidget?.config.showSparkline ?? true);
@@ -55,6 +60,31 @@ export const WidgetEditorModal: React.FC<Props> = ({
     initialWidget?.config.textBody || '• Highlight key wins, pacing notes, or upcoming campaign launches here.'
   );
   const [textAccent, setTextAccent] = useState(initialWidget?.config.textAccent ?? true);
+
+  const accountOptions = useMemo(() => {
+    const seen = new Map<string, { value: string; platform: string; color: string }>();
+    for (const a of availableAccounts || []) {
+      if (!a.value || seen.has(a.value)) continue;
+      seen.set(a.value, { value: a.value, platform: a.platform, color: a.color });
+    }
+    for (const c of connections) {
+      const value = (c.accountName || c.accountId || '').trim();
+      if (!value || seen.has(value)) continue;
+      const def = CONNECTOR_DEFINITIONS[c.connectorId];
+      seen.set(value, {
+        value,
+        platform: def?.shortName || c.connectorId,
+        color: def?.color || '#666',
+      });
+    }
+    return Array.from(seen.values()).sort((a, b) => a.value.localeCompare(b.value));
+  }, [availableAccounts, connections]);
+
+  const toggleAccount = (accountValue: string) => {
+    setSelectedAccounts((prev) =>
+      prev.includes(accountValue) ? prev.filter((a) => a !== accountValue) : [...prev, accountValue]
+    );
+  };
 
   const handleTypeSelect = (nextType: DashboardWidgetType) => {
     setType(nextType);
@@ -115,6 +145,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
         metrics: type === 'text' ? [] : metrics,
         dimension: type === 'line' ? 'date' : dataset === 'breakdowns' ? (dimension.startsWith('dimension_') ? dimension : 'dimension_1') : dimension,
         sources: sourceFilter !== 'all' ? [sourceFilter as ConnectorId] : undefined,
+        accounts: selectedAccounts.length > 0 ? selectedAccounts : undefined,
         clientOverride: clientOverride.trim() || undefined,
         showDelta,
         showSparkline,
@@ -313,6 +344,49 @@ export const WidgetEditorModal: React.FC<Props> = ({
                     />
                     Show mini daily sparkline
                   </label>
+                </div>
+              )}
+
+              {accountOptions.length > 0 && (
+                <div className="field-group">
+                  <div className="flex-between" style={{ gap: 8 }}>
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Account Filter (Optional —{' '}
+                      {selectedAccounts.length === 0
+                        ? 'Inherits Dashboard Scope'
+                        : `${selectedAccounts.length} selected`}
+                      )
+                    </label>
+                    {selectedAccounts.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 11.5 }}
+                        onClick={() => setSelectedAccounts([])}
+                      >
+                        Inherit Dashboard
+                      </button>
+                    )}
+                  </div>
+                  <div className="studio-account-list" style={{ maxHeight: 145 }}>
+                    {accountOptions.map((acc) => {
+                      const checked = selectedAccounts.includes(acc.value);
+                      return (
+                        <label key={acc.value} className={`studio-account-option ${checked ? 'selected' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAccount(acc.value)}
+                          />
+                          <span className="studio-platform-dot" style={{ background: acc.color }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {acc.value}
+                          </span>
+                          <span className="studio-platform-tag">{acc.platform}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

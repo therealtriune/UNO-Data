@@ -9,6 +9,8 @@ export interface DashboardQueryContext {
   dateTo?: string;
   clientFilter?: string | null;
   enforcedClientScope?: string | null;
+  accountFilter?: string[] | null;
+  enforcedAccountScope?: string[] | null;
   sourceFilter?: string | null;
 }
 
@@ -83,7 +85,25 @@ async function runSingleWidgetQuery(
       ? [ctx.sourceFilter]
       : undefined;
 
-  const accounts = cfg.accounts && cfg.accounts.length > 0 ? cfg.accounts : undefined;
+  // Account scoping: enforce dashboard-level accountScope securely while allowing per-widget narrowing
+  const cleanEnforcedAccounts = (ctx.enforcedAccountScope || []).map((a) => a.trim()).filter(Boolean);
+  const cleanFilterAccounts = (ctx.accountFilter || []).map((a) => a.trim()).filter(Boolean);
+  const cleanWidgetAccounts = (cfg.accounts || []).map((a) => a.trim()).filter(Boolean);
+
+  let accounts: string[] | undefined;
+  if (cleanEnforcedAccounts.length > 0) {
+    if (cleanWidgetAccounts.length > 0) {
+      const allowed = new Set(cleanEnforcedAccounts.map((a) => a.toLowerCase()));
+      const narrowed = cleanWidgetAccounts.filter((a) => allowed.has(a.toLowerCase()));
+      accounts = narrowed.length > 0 ? narrowed : cleanEnforcedAccounts;
+    } else {
+      accounts = cleanEnforcedAccounts;
+    }
+  } else if (cleanWidgetAccounts.length > 0) {
+    accounts = cleanWidgetAccounts;
+  } else if (cleanFilterAccounts.length > 0) {
+    accounts = cleanFilterAccounts;
+  }
 
   try {
     if (dataset === 'breakdowns') {

@@ -74,6 +74,7 @@ const createDashboardSchema = z.object({
   description: z.string().max(500).optional(),
   templateId: z.string().optional(),
   clientScope: z.string().max(160).nullable().optional(),
+  accountScope: z.array(z.string().max(200)).max(100).optional(),
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   theme: z.record(z.unknown()).optional(),
@@ -84,6 +85,7 @@ const updateDashboardSchema = z.object({
   title: z.string().min(1).max(160).optional(),
   description: z.string().max(500).optional(),
   clientScope: z.string().max(160).nullable().optional(),
+  accountScope: z.array(z.string().max(200)).max(100).optional(),
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   isPublicLink: z.boolean().optional(),
@@ -105,9 +107,13 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
 
   router.get('/', async (_req, res) => {
     try {
-      const dashboards = await repo.listDashboards();
+      const [dashboards, availableAccounts] = await Promise.all([
+        repo.listDashboards(),
+        repo.listSyncedAccounts(),
+      ]);
       return res.json({
         dashboards,
+        availableAccounts,
         emailConfigured: Boolean(config.email.resendApiKey),
         fromEmail: config.email.fromEmail,
       });
@@ -141,6 +147,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         title: d.title.trim(),
         description: d.description?.trim() || template.description,
         clientScope: d.clientScope?.trim() || null,
+        accountScope: (d.accountScope || []).map((a) => a.trim()).filter(Boolean),
         defaultDatePreset: (d.defaultDatePreset || 'last_30d') as DatePreset,
         layoutMode: (d.layoutMode || template.layoutMode) as DashboardLayoutMode,
         theme,
@@ -180,6 +187,8 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         title: d.title?.trim(),
         description: d.description,
         clientScope: d.clientScope !== undefined ? (d.clientScope?.trim() || null) : undefined,
+        accountScope:
+          d.accountScope !== undefined ? d.accountScope.map((a) => a.trim()).filter(Boolean) : undefined,
         defaultDatePreset: d.defaultDatePreset as DatePreset | undefined,
         layoutMode: d.layoutMode,
         isPublicLink: d.isPublicLink,
@@ -204,17 +213,23 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
       const source = await repo.getDashboardById(req.params.id);
       if (!source) return res.status(404).json({ error: 'Dashboard not found' });
       const nextClient = typeof req.body?.clientScope === 'string' ? req.body.clientScope.trim() || null : source.clientScope;
+      const nextAccounts = Array.isArray(req.body?.accountScope)
+        ? (req.body.accountScope as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+        : source.accountScope;
       const nextTitle =
         typeof req.body?.title === 'string' && req.body.title.trim()
           ? req.body.title.trim()
           : nextClient
           ? `${nextClient} — ${source.title}`
+          : nextAccounts.length === 1
+          ? `${nextAccounts[0]} — ${source.title}`
           : `${source.title} (Copy)`;
 
       const cloned = await repo.createDashboard({
         title: nextTitle,
         description: source.description,
         clientScope: nextClient,
+        accountScope: nextAccounts,
         defaultDatePreset: source.defaultDatePreset,
         layoutMode: source.layoutMode,
         theme: JSON.parse(JSON.stringify(source.theme)),
@@ -243,12 +258,25 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
       const targetPages = pageId ? customPages.filter((p) => p.id === pageId) : customPages;
       const widgets = targetPages.flatMap((p) => p.widgets || []);
 
+      const hasAccountOverride = Array.isArray(req.body?.accountFilter);
+      const effectiveAccounts = hasAccountOverride
+        ? (req.body.accountFilter as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+        : dashboard.accountScope;
+
       const results = await executeDashboardWidgets(repo, widgets, {
         datePreset: typeof req.body?.datePreset === 'string' ? req.body.datePreset : dashboard.defaultDatePreset,
         dateFrom: typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined,
         dateTo: typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined,
-        clientFilter: typeof req.body?.clientFilter === 'string' ? req.body.clientFilter : dashboard.clientScope,
-        enforcedClientScope: dashboard.clientScope,
+        clientFilter:
+          req.body?.clientFilter !== undefined
+            ? (typeof req.body.clientFilter === 'string' ? req.body.clientFilter : null)
+            : dashboard.clientScope,
+        enforcedClientScope:
+          req.body?.clientFilter !== undefined
+            ? (typeof req.body.clientFilter === 'string' && req.body.clientFilter.trim() ? req.body.clientFilter : null)
+            : dashboard.clientScope,
+        accountFilter: effectiveAccounts,
+        enforcedAccountScope: effectiveAccounts,
         sourceFilter: typeof req.body?.sourceFilter === 'string' ? req.body.sourceFilter : null,
       });
 
@@ -614,6 +642,8 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         dateTo: typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined,
         clientFilter: access.enforcedClientScope,
         enforcedClientScope: access.enforcedClientScope,
+        accountFilter: access.dashboard.accountScope,
+        enforcedAccountScope: access.dashboard.accountScope,
         sourceFilter: typeof req.body?.sourceFilter === 'string' ? req.body.sourceFilter : null,
       });
 

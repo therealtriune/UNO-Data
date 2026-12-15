@@ -226,40 +226,72 @@ describe('UNO Data full API integration', () => {
     expect(csvBdRes.text).toContain('dimension_1');
   });
 
-  it('creates, customizes, queries, clones, and shares UNO Studio dashboards with email access control', async () => {
-    // 1. Create dashboard from executive template
+  it('creates, customizes, queries, clones, and shares UNO Studio dashboards with account scoping and email access control', async () => {
+    const listRes = await request(app).get('/api/dashboards');
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body.availableAccounts)).toBe(true);
+    const metaAcc = listRes.body.availableAccounts.find((a: { source: string }) => a.source === 'meta_ads');
+    const googleAcc = listRes.body.availableAccounts.find((a: { source: string }) => a.source === 'google_ads');
+    expect(metaAcc).toBeDefined();
+    expect(googleAcc).toBeDefined();
+    const metaAccount = metaAcc.accountName || metaAcc.accountId;
+    const googleAccount = googleAcc.accountName || googleAcc.accountId;
+
+    // 1. Create blended dashboard first to compare spend against account-scoped dashboard
+    const blendedCreateRes = await request(app).post('/api/dashboards').send({
+      title: 'All Accounts Executive Deck',
+      templateId: 'executive_overview',
+      layoutMode: 'landscape_16_9',
+    });
+    expect(blendedCreateRes.status).toBe(201);
+    const blendedDash = blendedCreateRes.body.dashboard;
+    expect(blendedDash.accountScope).toEqual([]);
+
+    const blendedQueryRes = await request(app)
+      .post(`/api/dashboards/${blendedDash.id}/query`)
+      .send({ datePreset: 'last_14d' });
+    expect(blendedQueryRes.status).toBe(200);
+    const blendedSpend = blendedQueryRes.body.results.w_kpi_spend.totals.spend;
+    expect(blendedSpend).toBeGreaterThan(0);
+
+    // 2. Create account-scoped dashboard locked to a single connected account
     const createRes = await request(app).post('/api/dashboards').send({
       title: 'Keck Executive Deck',
       templateId: 'executive_overview',
-      clientScope: 'Keck Medicine USC',
+      accountScope: [metaAccount],
       layoutMode: 'landscape_16_9',
     });
     expect(createRes.status).toBe(201);
     const dash = createRes.body.dashboard;
     expect(dash.title).toBe('Keck Executive Deck');
+    expect(dash.accountScope).toEqual([metaAccount]);
     expect(dash.pages.length).toBe(2);
     expect(dash.layoutMode).toBe('landscape_16_9');
 
-    // 2. Query widgets on the dashboard
+    // 3. Query widgets on the account-scoped dashboard — must be strictly less than blended spend
     const queryRes = await request(app)
       .post(`/api/dashboards/${dash.id}/query`)
       .send({ datePreset: 'last_14d' });
     expect(queryRes.status).toBe(200);
     expect(queryRes.body.results.w_kpi_spend).toBeDefined();
-    expect(queryRes.body.results.w_kpi_spend.totals.spend).toBeGreaterThan(0);
+    const scopedSpend = queryRes.body.results.w_kpi_spend.totals.spend;
+    expect(scopedSpend).toBeGreaterThan(0);
+    expect(scopedSpend).toBeLessThan(blendedSpend);
     expect(Array.isArray(queryRes.body.results.w_trend.rows)).toBe(true);
     expect(queryRes.body.results.w_trend.rows.length).toBeGreaterThan(0);
 
-    // 3. Customize theme & layout mode
+    // 4. Customize theme, layout mode & accountScope
     const patchRes = await request(app).patch(`/api/dashboards/${dash.id}`).send({
       layoutMode: 'portrait_letter',
+      accountScope: [metaAccount],
       theme: { ...dash.theme, presetId: 'executive_dark', pageBg: '#0E1117' },
     });
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.dashboard.layoutMode).toBe('portrait_letter');
     expect(patchRes.body.dashboard.theme.pageBg).toBe('#0E1117');
+    expect(patchRes.body.dashboard.accountScope).toEqual([metaAccount]);
 
-    // 4. Invite an email address & request passwordless sign-in code
+    // 5. Invite an email address & request passwordless sign-in code
     const shareRes = await request(app)
       .post(`/api/dashboards/${dash.id}/shares`)
       .send({ email: 'client@keck.usc.edu', role: 'viewer', sendEmail: false });
@@ -285,12 +317,25 @@ describe('UNO Data full API integration', () => {
     expect(verifyRes.status).toBe(200);
     expect(verifyRes.body.viewerEmail).toBe('client@keck.usc.edu');
 
-    // 5. Clone dashboard for another client
+    // Public viewer query strictly enforces dashboard.accountScope
+    const publicQueryRes = await request(app)
+      .post(`/api/public/dashboards/${dash.slug}/query`)
+      .set('Cookie', verifyRes.headers['set-cookie'] || [])
+      .send({ datePreset: 'last_14d' });
+    expect(publicQueryRes.status).toBe(200);
+    expect(publicQueryRes.body.results.w_kpi_spend.totals.spend).toBeCloseTo(scopedSpend, 2);
+
+    // 6. Clone dashboard for another account
     const cloneRes = await request(app)
       .post(`/api/dashboards/${dash.id}/clone`)
-      .send({ title: 'Spoken Med Spa Deck', clientScope: 'Spoken Med Spa' });
+      .send({
+        title: 'Spoken Med Spa Deck',
+        clientScope: 'Spoken Med Spa',
+        accountScope: [googleAccount],
+      });
     expect(cloneRes.status).toBe(201);
     expect(cloneRes.body.dashboard.clientScope).toBe('Spoken Med Spa');
+    expect(cloneRes.body.dashboard.accountScope).toEqual([googleAccount]);
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 });

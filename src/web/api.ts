@@ -184,6 +184,12 @@ export const api = {
   listDashboards: () =>
     request<{
       dashboards: import('../shared/dashboards').DashboardSummary[];
+      availableAccounts: Array<{
+        source: import('../shared/types').ConnectorId;
+        accountId: string;
+        accountName: string;
+        clientName: string | null;
+      }>;
       emailConfigured: boolean;
       fromEmail: string;
     }>('/api/dashboards'),
@@ -204,7 +210,7 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-  cloneDashboard: (id: string, body: { title?: string; clientScope?: string | null }) =>
+  cloneDashboard: (id: string, body: { title?: string; clientScope?: string | null; accountScope?: string[] }) =>
     request<{ dashboard: import('../shared/dashboards').DashboardSummary }>(`/api/dashboards/${id}/clone`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -219,6 +225,7 @@ export const api = {
       dateFrom?: string;
       dateTo?: string;
       clientFilter?: string | null;
+      accountFilter?: string[];
       sourceFilter?: string | null;
     }
   ) =>
