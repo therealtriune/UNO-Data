@@ -118,15 +118,25 @@ export const WidgetEditorModal: React.FC<Props> = ({
   };
 
   const toggleMetric = (id: string) => {
-    const maxCount = type === 'kpi' ? 2 : type === 'line' ? 2 : type === 'table' ? 10 : 1;
-    setMetrics((prev) => {
-      if (prev.includes(id)) {
-        return prev.length > 1 ? prev.filter((m) => m !== id) : prev;
+    const maxCount = type === 'line' ? 2 : type === 'table' ? 10 : 1;
+    let next: string[];
+    if (metrics.includes(id)) {
+      next = metrics.length > 1 ? metrics.filter((m) => m !== id) : metrics;
+    } else if (maxCount === 1) {
+      next = [id];
+    } else if (metrics.length >= maxCount) {
+      next = [...metrics.slice(1), id];
+    } else {
+      next = [...metrics, id];
+    }
+
+    setMetrics(next);
+    if (type === 'kpi' && next[0]) {
+      const spec = DASHBOARD_METRICS.find((m) => m.id === next[0]);
+      if (spec) {
+        setTitle(spec.label);
       }
-      if (maxCount === 1) return [id];
-      if (prev.length >= maxCount) return [...prev.slice(1), id];
-      return [...prev, id];
-    });
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -407,9 +417,11 @@ export const WidgetEditorModal: React.FC<Props> = ({
               <div className="field-group">
                 <label className="field-label">
                   Metrics ({metrics.length} selected{' '}
-                  {type === 'bar' || type === 'donut'
+                  {type === 'kpi'
+                    ? '· pick 1 · auto-renames title'
+                    : type === 'bar' || type === 'donut'
                     ? '· pick 1'
-                    : type === 'kpi' || type === 'line'
+                    : type === 'line'
                     ? '· pick 1–2'
                     : '· up to 10'}
                   )

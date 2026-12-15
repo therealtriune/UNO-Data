@@ -165,7 +165,7 @@ export const DASHBOARD_THEME_PRESETS: DashboardThemePreset[] = [
   {
     id: 'clean_slate',
     name: 'Minimal Studio White',
-    description: 'Crisp Looker-style white cards with royal blue accents.',
+    description: 'Crisp minimalist white cards with royal blue accents.',
     theme: {
       presetId: 'clean_slate',
       pageBg: '#F4F6FA',
@@ -324,7 +324,7 @@ export const DASHBOARD_TEMPLATES: DashboardTemplateSpec[] = [
   {
     id: 'executive_overview',
     name: 'Executive Marketing Report',
-    description: '2-page Looker-style agency deck: KPI scorecards, revenue vs spend trend, platform share, and top campaigns.',
+    description: '2-page UNO agency deck: KPI scorecards, revenue vs spend trend, platform share, and top campaigns.',
     layoutMode: 'landscape_16_9',
     defaultThemeId: 'uno_cream',
     pages: [
