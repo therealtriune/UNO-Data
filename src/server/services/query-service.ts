@@ -119,8 +119,11 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
   const messagingConversations = Number(row.messaging_conversations || 0);
   const sends = Number(row.sends || 0);
   const opens = Number(row.opens || 0);
+  const users = Number(row.users || 0);
+  const pageviews = Number(row.pageviews || 0);
   const frequency = reach > 0 ? safeDiv(impressions, reach) : Number(Number(row.frequency || 0).toFixed(4));
   const convBase = clicks > 0 ? clicks : sessions;
+  const lpvBase = linkClicks > 0 ? linkClicks : clicks;
 
   return {
     ...row,
@@ -152,8 +155,8 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
     post_click_conversions: Number(postClickConversions.toFixed(2)),
     post_view_conversions: Number(postViewConversions.toFixed(2)),
     sessions: Math.round(sessions),
-    users: Math.round(Number(row.users || 0)),
-    pageviews: Math.round(Number(row.pageviews || 0)),
+    users: Math.round(users),
+    pageviews: Math.round(pageviews),
     leads: Math.round(leads),
     lead_form_opens: Math.round(leadFormOpens),
     add_to_cart: Math.round(addToCart),
@@ -164,18 +167,44 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
     opens: Math.round(opens),
     ctr: safeDiv(clicks, impressions, 100),
     link_ctr: safeDiv(linkClicks, impressions, 100),
+    outbound_ctr: safeDiv(outboundClicks, impressions, 100),
+    unique_ctr: safeDiv(uniqueClicks, reach, 100),
     cpc: safeDiv(spend, clicks),
+    cost_per_unique_click: safeDiv(spend, uniqueClicks),
     cost_per_link_click: safeDiv(spend, linkClicks),
+    cost_per_outbound_click: safeDiv(spend, outboundClicks),
+    cost_per_lpv: safeDiv(spend, landingPageViews),
+    lpv_rate: safeDiv(landingPageViews, lpvBase, 100),
     cpm: safeDiv(spend, impressions, 1000),
+    cpr: safeDiv(spend, reach, 1000),
     cpa: safeDiv(spend, conversions),
     cpl: safeDiv(spend, leads),
     roas: safeDiv(revenue, spend),
+    net_profit: Number((revenue - spend).toFixed(2)),
+    roi: safeDiv(revenue - spend, spend, 100),
     conversion_rate: safeDiv(conversions, convBase, 100),
     aov: safeDiv(revenue, conversions),
+    revenue_per_click: safeDiv(revenue, clicks),
+    revenue_per_session: safeDiv(revenue, sessions),
+    cost_per_atc: safeDiv(spend, addToCart),
+    cost_per_checkout: safeDiv(spend, initiateCheckout),
+    cost_per_registration: safeDiv(spend, completeRegistration),
+    cost_per_message: safeDiv(spend, messagingConversations),
+    atc_to_checkout_rate: safeDiv(initiateCheckout, addToCart, 100),
+    checkout_to_purchase_rate: safeDiv(conversions, initiateCheckout, 100),
     engagement_rate: safeDiv(engagements, impressions, 100),
+    cost_per_engagement: safeDiv(spend, engagements),
+    cost_per_follower: safeDiv(spend, follows),
+    thumbstop_rate: safeDiv(videoViews, impressions, 100),
+    thruplay_rate: safeDiv(videoThruplays, impressions, 100),
     video_completion_rate: safeDiv(videoP100, videoViews, 100),
+    cost_per_video_view: safeDiv(spend, videoViews),
+    cost_per_thruplay: safeDiv(spend, videoThruplays),
     lead_form_completion_rate: safeDiv(leads, leadFormOpens, 100),
     open_rate: safeDiv(opens, sends, 100),
+    click_to_open_rate: safeDiv(clicks, opens, 100),
+    pages_per_session: safeDiv(pageviews, sessions),
+    sessions_per_user: safeDiv(sessions, users),
   };
 }
 

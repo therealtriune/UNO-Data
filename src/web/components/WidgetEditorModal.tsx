@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { BarChart3, Hash, LineChart, PieChart, Table2, Type, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, Check, ChevronDown, Hash, LineChart, PieChart, Search, Table2, Type, X } from 'lucide-react';
 import {
   DASHBOARD_DIMENSIONS,
+  DASHBOARD_METRIC_CATEGORIES,
+  DASHBOARD_METRIC_MAP,
   DASHBOARD_METRICS,
   type DashboardDataset,
+  type DashboardMetricCategory,
   type DashboardWidget,
   type DashboardWidgetType,
 } from '../../shared/dashboards';
@@ -70,6 +73,34 @@ export const WidgetEditorModal: React.FC<Props> = ({
     initialWidget?.config.textBody || '• Highlight key wins, pacing notes, or upcoming campaign launches here.'
   );
   const [textAccent, setTextAccent] = useState(initialWidget?.config.textAccent ?? true);
+
+  const [metricMenuOpen, setMetricMenuOpen] = useState(false);
+  const [metricSearch, setMetricSearch] = useState('');
+  const [metricCategory, setMetricCategory] = useState<'all' | DashboardMetricCategory>('all');
+  const metricMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!metricMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (metricMenuRef.current && target && !metricMenuRef.current.contains(target)) {
+        setMetricMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMetricMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    // Smoothly ensure the expanded dropdown is visible inside the modal scroll container
+    requestAnimationFrame(() => {
+      metricMenuRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [metricMenuOpen]);
 
   const accountOptions = useMemo(() => {
     const seen = new Map<string, AccountOption>();
@@ -581,28 +612,198 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="field-group">
+              <div className="field-group" ref={metricMenuRef}>
                 <label className="field-label">
-                  Metrics ({metrics.length} selected{' '}
+                  {type === 'kpi' || type === 'bar' || type === 'donut' ? 'Metric' : 'Metrics'} ({metrics.length}{' '}
+                  selected{' '}
                   {type === 'kpi' || type === 'bar' || type === 'donut'
-                    ? '· pick 1 · auto-renames title'
+                    ? `· ${DASHBOARD_METRICS.length} available · auto-renames title`
                     : type === 'line'
-                    ? '· pick 1–2 · auto-renames title'
-                    : '· up to 10'}
+                    ? `· pick 1–2 of ${DASHBOARD_METRICS.length} · auto-renames title`
+                    : `· up to 10 of ${DASHBOARD_METRICS.length}`}
                   )
                 </label>
-                <div className="chip-bar" style={{ maxHeight: 140, overflowY: 'auto' }}>
-                  {DASHBOARD_METRICS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`chip ${metrics.includes(m.id) ? 'selected' : ''}`}
-                      onClick={() => toggleMetric(m.id)}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
+
+                {/* Selected metric pills for multi-metric widgets */}
+                {(type === 'line' || type === 'table') && metrics.length > 0 && (
+                  <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                    {metrics.map((id) => {
+                      const spec = DASHBOARD_METRIC_MAP[id];
+                      return (
+                        <span key={id} className="studio-selected-metric-pill">
+                          <span>{spec?.label || id}</span>
+                          {metrics.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${spec?.label || id}`}
+                              onClick={() => toggleMetric(id)}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Dropdown trigger */}
+                <button
+                  type="button"
+                  className={`studio-metric-trigger ${metricMenuOpen ? 'open' : ''}`}
+                  onClick={() => setMetricMenuOpen((v) => !v)}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    {type === 'kpi' || type === 'bar' || type === 'donut' ? (
+                      <>
+                        <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {DASHBOARD_METRIC_MAP[metrics[0]]?.label || metrics[0]}
+                        </span>
+                        {DASHBOARD_METRIC_MAP[metrics[0]] && (
+                          <span className="studio-platform-tag" style={{ marginLeft: 0 }}>
+                            {DASHBOARD_METRIC_CATEGORIES.find((c) => c.id === DASHBOARD_METRIC_MAP[metrics[0]].category)?.label}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span style={{ color: 'var(--ink-secondary)' }}>
+                        Choose metrics ({metrics.length} selected · search {DASHBOARD_METRICS.length} metrics)
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    style={{
+                      flexShrink: 0,
+                      transform: metricMenuOpen ? 'rotate(180deg)' : 'none',
+                      transition: 'transform 140ms',
+                      color: 'var(--ink-muted)',
+                    }}
+                  />
+                </button>
+
+                {/* Expandable Grouped Searchable Dropdown Menu */}
+                {metricMenuOpen && (
+                  <div className="studio-metric-menu">
+                    <div className="studio-metric-search-wrap">
+                      <Search size={13} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+                      <input
+                        className="studio-metric-search-input"
+                        placeholder={`Search ${DASHBOARD_METRICS.length} metrics (e.g. ROAS, ThruPlay, LPV, Add to Cart)…`}
+                        value={metricSearch}
+                        onChange={(e) => setMetricSearch(e.target.value)}
+                        autoFocus
+                      />
+                      {metricSearch && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '2px 5px' }}
+                          onClick={() => setMetricSearch('')}
+                          aria-label="Clear search"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="studio-metric-cat-tabs">
+                      <button
+                        type="button"
+                        className={`studio-metric-cat-btn ${metricCategory === 'all' ? 'active' : ''}`}
+                        onClick={() => setMetricCategory('all')}
+                      >
+                        All ({DASHBOARD_METRICS.length})
+                      </button>
+                      {DASHBOARD_METRIC_CATEGORIES.map((cat) => {
+                        const count = DASHBOARD_METRICS.filter((m) => m.category === cat.id).length;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            className={`studio-metric-cat-btn ${metricCategory === cat.id ? 'active' : ''}`}
+                            onClick={() => setMetricCategory(cat.id)}
+                          >
+                            {cat.label} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="studio-metric-list">
+                      {(() => {
+                        const q = metricSearch.trim().toLowerCase();
+                        const filtered = DASHBOARD_METRICS.filter((m) => {
+                          if (metricCategory !== 'all' && m.category !== metricCategory) return false;
+                          if (!q) return true;
+                          return `${m.label} ${m.id} ${m.description}`.toLowerCase().includes(q);
+                        });
+                        if (filtered.length === 0) {
+                          return (
+                            <div style={{ padding: '16px 10px', textAlign: 'center', fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                              No metrics match &ldquo;{metricSearch}&rdquo;.
+                            </div>
+                          );
+                        }
+
+                        const categoriesToRender =
+                          metricCategory === 'all'
+                            ? DASHBOARD_METRIC_CATEGORIES
+                            : DASHBOARD_METRIC_CATEGORIES.filter((c) => c.id === metricCategory);
+
+                        const fmtBadge = (fmt: string) =>
+                          fmt === 'currency' ? '$' : fmt === 'percent' ? '%' : fmt === 'ratio' ? 'x' : '#';
+
+                        return categoriesToRender.map((cat) => {
+                          const items = filtered.filter((m) => m.category === cat.id);
+                          if (items.length === 0) return null;
+                          return (
+                            <div key={cat.id} className="studio-metric-group">
+                              <div className="studio-metric-group-title">{cat.label}</div>
+                              {items.map((m) => {
+                                const selected = metrics.includes(m.id);
+                                return (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    className={`studio-metric-option ${selected ? 'selected' : ''}`}
+                                    onClick={() => {
+                                      toggleMetric(m.id);
+                                      if (type === 'kpi' || type === 'bar' || type === 'donut') {
+                                        setMetricMenuOpen(false);
+                                      }
+                                    }}
+                                  >
+                                    <span className={`studio-metric-check ${selected ? 'checked' : ''}`}>
+                                      {selected && <Check size={11} strokeWidth={3} />}
+                                    </span>
+                                    <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                                      <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink)' }}>
+                                        {m.label}
+                                      </span>
+                                      <span
+                                        style={{
+                                          fontSize: 11,
+                                          color: 'var(--ink-muted)',
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {m.description}
+                                      </span>
+                                    </span>
+                                    <span className="studio-metric-fmt mono">{fmtBadge(m.format)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )}

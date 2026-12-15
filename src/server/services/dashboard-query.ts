@@ -1,7 +1,7 @@
 import type { DashboardWidget, WidgetQueryResult } from '../../shared/dashboards.js';
 import { formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import type { Repository } from '../db/repository.js';
-import { QueryService } from './query-service.js';
+import { attachDerivedMetrics, QueryService } from './query-service.js';
 
 export interface DashboardQueryContext {
   datePreset?: string;
@@ -173,80 +173,57 @@ async function runSingleWidgetQuery(
     // Standard `metrics` dataset (metrics_daily)
     if (widget.type === 'kpi') {
       const primaryMetric = metrics[0];
-      // Aggregate total by querying grouped by date and rolling up accurately via base components
-      const baseFields = Array.from(
-        new Set([
-          ...metrics,
-          'spend',
-          'revenue',
-          'impressions',
-          'reach',
-          'clicks',
-          'link_clicks',
-          'conversions',
-          'leads',
-          'sessions',
-          'users',
-          'pageviews',
-          'engagements',
-          'reactions',
-          'follows',
-          'video_views',
-          'video_thruplays',
-          'sends',
-          'opens',
-        ])
-      );
+      const RAW_METRIC_COLUMNS = [
+        'spend',
+        'revenue',
+        'impressions',
+        'reach',
+        'clicks',
+        'unique_clicks',
+        'link_clicks',
+        'outbound_clicks',
+        'landing_page_views',
+        'engagements',
+        'reactions',
+        'comments',
+        'shares',
+        'saves',
+        'follows',
+        'company_page_clicks',
+        'other_engagements',
+        'video_views',
+        'video_thruplays',
+        'video_p25',
+        'video_p50',
+        'video_p75',
+        'video_p100',
+        'conversions',
+        'post_click_conversions',
+        'post_view_conversions',
+        'sessions',
+        'users',
+        'pageviews',
+        'leads',
+        'lead_form_opens',
+        'add_to_cart',
+        'initiate_checkout',
+        'complete_registration',
+        'messaging_conversations',
+        'sends',
+        'opens',
+      ];
+      const baseFields = Array.from(new Set([...metrics, ...RAW_METRIC_COLUMNS]));
 
       const computeRolledUpTotals = (rows: Array<Record<string, unknown>>): Record<string, number> => {
-        const sum = (k: string) => rows.reduce((acc, r) => acc + safeMetricNumber(r[k]), 0);
-        const spend = sum('spend');
-        const revenue = sum('revenue');
-        const impressions = sum('impressions');
-        const reach = sum('reach');
-        const clicks = sum('clicks');
-        const linkClicks = sum('link_clicks');
-        const conversions = sum('conversions');
-        const leads = sum('leads');
-        const sessions = sum('sessions');
-        const users = sum('users');
-        const pageviews = sum('pageviews');
-        const engagements = sum('engagements');
-        const reactions = sum('reactions');
-        const follows = sum('follows');
-        const videoViews = sum('video_views');
-        const videoThruplays = sum('video_thruplays');
-        const sends = sum('sends');
-        const opens = sum('opens');
-
-        const derived: Record<string, number> = {
-          spend,
-          revenue,
-          impressions,
-          reach,
-          clicks,
-          link_clicks: linkClicks,
-          conversions,
-          leads,
-          sessions,
-          users,
-          pageviews,
-          engagements,
-          reactions,
-          follows,
-          video_views: videoViews,
-          video_thruplays: videoThruplays,
-          sends,
-          opens,
-          roas: spend > 0 ? Number((revenue / spend).toFixed(4)) : 0,
-          ctr: impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(4)) : 0,
-          cpc: clicks > 0 ? Number((spend / clicks).toFixed(4)) : 0,
-          cpm: impressions > 0 ? Number(((spend / impressions) * 1000).toFixed(4)) : 0,
-          cpa: conversions > 0 ? Number((spend / conversions).toFixed(4)) : 0,
-          cpl: leads > 0 ? Number((spend / leads).toFixed(4)) : 0,
-        };
+        const rawSums: Record<string, number> = {};
+        for (const col of RAW_METRIC_COLUMNS) {
+          rawSums[col] = rows.reduce((acc, r) => acc + safeMetricNumber(r[col]), 0);
+        }
+        const enriched = attachDerivedMetrics(rawSums);
         const out: Record<string, number> = {};
-        for (const m of metrics) out[m] = derived[m] ?? sum(m);
+        for (const m of metrics) {
+          out[m] = safeMetricNumber(enriched[m] ?? rows.reduce((acc, r) => acc + safeMetricNumber(r[m]), 0));
+        }
         return out;
       };
 

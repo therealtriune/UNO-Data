@@ -258,40 +258,114 @@ export const DASHBOARD_THEME_PRESETS: DashboardThemePreset[] = [
 
 export const DEFAULT_DASHBOARD_THEME: DashboardTheme = DASHBOARD_THEME_PRESETS[0].theme;
 
+export type DashboardMetricCategory = 'paid' | 'commerce' | 'social' | 'video' | 'web_email';
+
 export interface MetricFormatSpec {
   id: string;
   label: string;
   format: 'currency' | 'number' | 'percent' | 'ratio' | 'decimal';
   invertDelta?: boolean; // true when lower is better (CPC, CPA, CPL, avg_position)
-  category: 'paid' | 'organic' | 'commerce' | 'derived';
+  category: DashboardMetricCategory;
+  description: string;
 }
 
+export const DASHBOARD_METRIC_CATEGORIES: Array<{ id: DashboardMetricCategory; label: string }> = [
+  { id: 'paid', label: 'Paid & Traffic' },
+  { id: 'commerce', label: 'Conversions & Revenue' },
+  { id: 'social', label: 'Social & Engagement' },
+  { id: 'video', label: 'Video' },
+  { id: 'web_email', label: 'Web, Email & Search' },
+];
+
 export const DASHBOARD_METRICS: MetricFormatSpec[] = [
-  { id: 'spend', label: 'Ad Spend', format: 'currency', category: 'paid' },
-  { id: 'revenue', label: 'Revenue', format: 'currency', category: 'commerce' },
-  { id: 'roas', label: 'ROAS', format: 'ratio', category: 'derived' },
-  { id: 'conversions', label: 'Conversions', format: 'number', category: 'commerce' },
-  { id: 'leads', label: 'Leads', format: 'number', category: 'commerce' },
-  { id: 'impressions', label: 'Impressions', format: 'number', category: 'paid' },
-  { id: 'reach', label: 'Reach', format: 'number', category: 'paid' },
-  { id: 'clicks', label: 'Clicks', format: 'number', category: 'paid' },
-  { id: 'link_clicks', label: 'Link Clicks', format: 'number', category: 'paid' },
-  { id: 'ctr', label: 'CTR', format: 'percent', category: 'derived' },
-  { id: 'cpc', label: 'CPC', format: 'currency', invertDelta: true, category: 'derived' },
-  { id: 'cpm', label: 'CPM', format: 'currency', invertDelta: true, category: 'derived' },
-  { id: 'cpa', label: 'CPA', format: 'currency', invertDelta: true, category: 'derived' },
-  { id: 'cpl', label: 'CPL', format: 'currency', invertDelta: true, category: 'derived' },
-  { id: 'sessions', label: 'Sessions (GA4)', format: 'number', category: 'organic' },
-  { id: 'users', label: 'Users (GA4)', format: 'number', category: 'organic' },
-  { id: 'pageviews', label: 'Pageviews', format: 'number', category: 'organic' },
-  { id: 'engagements', label: 'Engagements', format: 'number', category: 'organic' },
-  { id: 'reactions', label: 'Reactions', format: 'number', category: 'organic' },
-  { id: 'follows', label: 'New Followers', format: 'number', category: 'organic' },
-  { id: 'video_views', label: 'Video Views', format: 'number', category: 'paid' },
-  { id: 'video_thruplays', label: 'ThruPlays', format: 'number', category: 'paid' },
-  { id: 'sends', label: 'Emails / SMS Sent', format: 'number', category: 'commerce' },
-  { id: 'opens', label: 'Unique Opens', format: 'number', category: 'commerce' },
-  { id: 'avg_position', label: 'Avg. Position (GSC)', format: 'decimal', invertDelta: true, category: 'organic' },
+  // Paid & Traffic (21)
+  { id: 'spend', label: 'Ad Spend', format: 'currency', category: 'paid', description: 'Total advertising spend across platforms' },
+  { id: 'impressions', label: 'Impressions', format: 'number', category: 'paid', description: 'Total ad or organic impressions served' },
+  { id: 'reach', label: 'Reach', format: 'number', category: 'paid', description: 'Unique accounts / people reached' },
+  { id: 'frequency', label: 'Frequency', format: 'decimal', category: 'paid', description: 'Average impressions per reached person (Impressions / Reach)' },
+  { id: 'cpm', label: 'CPM', format: 'currency', invertDelta: true, category: 'paid', description: 'Cost per 1,000 impressions' },
+  { id: 'cpr', label: 'Cost per 1K Reach', format: 'currency', invertDelta: true, category: 'paid', description: 'Cost per 1,000 unique people reached' },
+  { id: 'clicks', label: 'Clicks', format: 'number', category: 'paid', description: 'Total clicks recorded' },
+  { id: 'unique_clicks', label: 'Unique Clicks', format: 'number', category: 'paid', description: 'Unique people who clicked' },
+  { id: 'link_clicks', label: 'Link Clicks', format: 'number', category: 'paid', description: 'Inline link clicks / landing page clicks' },
+  { id: 'outbound_clicks', label: 'Outbound Clicks', format: 'number', category: 'paid', description: 'Clicks taking users off the ad platform' },
+  { id: 'landing_page_views', label: 'Landing Page Views', format: 'number', category: 'paid', description: 'Destination landing page views recorded' },
+  { id: 'ctr', label: 'CTR', format: 'percent', category: 'paid', description: 'Click-through rate (Clicks / Impressions)' },
+  { id: 'link_ctr', label: 'Link CTR', format: 'percent', category: 'paid', description: 'Link click-through rate (Link Clicks / Impressions)' },
+  { id: 'outbound_ctr', label: 'Outbound CTR', format: 'percent', category: 'paid', description: 'Outbound click-through rate (Outbound Clicks / Impressions)' },
+  { id: 'unique_ctr', label: 'Unique CTR', format: 'percent', category: 'paid', description: 'Unique click-through rate (Unique Clicks / Reach)' },
+  { id: 'cpc', label: 'CPC', format: 'currency', invertDelta: true, category: 'paid', description: 'Cost per click (Spend / Clicks)' },
+  { id: 'cost_per_unique_click', label: 'Cost per Unique Click', format: 'currency', invertDelta: true, category: 'paid', description: 'Spend / Unique Clicks' },
+  { id: 'cost_per_link_click', label: 'Cost per Link Click', format: 'currency', invertDelta: true, category: 'paid', description: 'Spend / Link Clicks' },
+  { id: 'cost_per_outbound_click', label: 'Cost per Outbound Click', format: 'currency', invertDelta: true, category: 'paid', description: 'Spend / Outbound Clicks' },
+  { id: 'cost_per_lpv', label: 'Cost per Landing Page View', format: 'currency', invertDelta: true, category: 'paid', description: 'Spend / Landing Page Views' },
+  { id: 'lpv_rate', label: 'Click-to-LPV Rate', format: 'percent', category: 'paid', description: 'Landing Page Views / Link Clicks' },
+
+  // Conversions, Funnel & Revenue (25)
+  { id: 'revenue', label: 'Revenue', format: 'currency', category: 'commerce', description: 'Attributed or collected revenue' },
+  { id: 'net_profit', label: 'Gross Profit (Rev - Spend)', format: 'currency', category: 'commerce', description: 'Revenue minus Ad Spend' },
+  { id: 'roas', label: 'ROAS', format: 'ratio', category: 'commerce', description: 'Return on ad spend (Revenue / Spend)' },
+  { id: 'roi', label: 'ROI', format: 'percent', category: 'commerce', description: 'Return on investment ((Revenue - Spend) / Spend)' },
+  { id: 'conversions', label: 'Conversions / Purchases', format: 'number', category: 'commerce', description: 'Total conversions, orders, or closed-won deals' },
+  { id: 'post_click_conversions', label: 'Post-Click Conversions', format: 'number', category: 'commerce', description: 'Conversions attributed to ad clicks' },
+  { id: 'post_view_conversions', label: 'Post-View Conversions', format: 'number', category: 'commerce', description: 'Conversions attributed to ad views' },
+  { id: 'cpa', label: 'CPA', format: 'currency', invertDelta: true, category: 'commerce', description: 'Cost per acquisition (Spend / Conversions)' },
+  { id: 'conversion_rate', label: 'Conversion Rate', format: 'percent', category: 'commerce', description: 'Conversions / Clicks (or Sessions)' },
+  { id: 'aov', label: 'Average Order Value (AOV)', format: 'currency', category: 'commerce', description: 'Revenue / Conversions' },
+  { id: 'revenue_per_click', label: 'Revenue per Click', format: 'currency', category: 'commerce', description: 'Revenue / Clicks' },
+  { id: 'leads', label: 'Leads', format: 'number', category: 'commerce', description: 'Captured leads / CRM contacts' },
+  { id: 'lead_form_opens', label: 'Lead Form Opens', format: 'number', category: 'commerce', description: 'Native lead generation form opens' },
+  { id: 'cpl', label: 'Cost per Lead (CPL)', format: 'currency', invertDelta: true, category: 'commerce', description: 'Spend / Leads' },
+  { id: 'lead_form_completion_rate', label: 'Lead Form Completion Rate', format: 'percent', category: 'commerce', description: 'Leads / Lead Form Opens' },
+  { id: 'add_to_cart', label: 'Add to Cart', format: 'number', category: 'commerce', description: 'Add to cart funnel events' },
+  { id: 'cost_per_atc', label: 'Cost per Add to Cart', format: 'currency', invertDelta: true, category: 'commerce', description: 'Spend / Add to Cart' },
+  { id: 'initiate_checkout', label: 'Initiate Checkout', format: 'number', category: 'commerce', description: 'Checkout initiation events' },
+  { id: 'cost_per_checkout', label: 'Cost per Checkout', format: 'currency', invertDelta: true, category: 'commerce', description: 'Spend / Initiate Checkout' },
+  { id: 'atc_to_checkout_rate', label: 'Cart-to-Checkout Rate', format: 'percent', category: 'commerce', description: 'Initiate Checkout / Add to Cart' },
+  { id: 'checkout_to_purchase_rate', label: 'Checkout-to-Purchase Rate', format: 'percent', category: 'commerce', description: 'Conversions / Initiate Checkout' },
+  { id: 'complete_registration', label: 'Registrations', format: 'number', category: 'commerce', description: 'Completed registration events' },
+  { id: 'cost_per_registration', label: 'Cost per Registration', format: 'currency', invertDelta: true, category: 'commerce', description: 'Spend / Registrations' },
+  { id: 'messaging_conversations', label: 'Messaging Conversations', format: 'number', category: 'commerce', description: 'Messaging conversations started' },
+  { id: 'cost_per_message', label: 'Cost per Conversation', format: 'currency', invertDelta: true, category: 'commerce', description: 'Spend / Messaging Conversations' },
+
+  // Social & Engagement (11)
+  { id: 'engagements', label: 'Total Engagements', format: 'number', category: 'social', description: 'All post & ad engagements combined' },
+  { id: 'engagement_rate', label: 'Engagement Rate', format: 'percent', category: 'social', description: 'Engagements / Impressions' },
+  { id: 'cost_per_engagement', label: 'Cost per Engagement', format: 'currency', invertDelta: true, category: 'social', description: 'Spend / Engagements' },
+  { id: 'reactions', label: 'Reactions / Likes', format: 'number', category: 'social', description: 'Post likes and reactions' },
+  { id: 'comments', label: 'Comments', format: 'number', category: 'social', description: 'Post and ad comments' },
+  { id: 'shares', label: 'Shares', format: 'number', category: 'social', description: 'Post and ad shares / reposts' },
+  { id: 'saves', label: 'Saves', format: 'number', category: 'social', description: 'Post saves / bookmarks' },
+  { id: 'follows', label: 'New Followers / Likes', format: 'number', category: 'social', description: 'New page likes or account followers' },
+  { id: 'cost_per_follower', label: 'Cost per Follower', format: 'currency', invertDelta: true, category: 'social', description: 'Spend / New Followers' },
+  { id: 'company_page_clicks', label: 'Company Page Clicks', format: 'number', category: 'social', description: 'Clicks to brand / company profile page' },
+  { id: 'other_engagements', label: 'Other Engagements', format: 'number', category: 'social', description: 'Carousel & secondary social interactions' },
+
+  // Video (11)
+  { id: 'video_views', label: 'Video Views', format: 'number', category: 'video', description: 'Video plays (2s / 3s views)' },
+  { id: 'video_thruplays', label: 'Video ThruPlays', format: 'number', category: 'video', description: '15-second or completed video plays' },
+  { id: 'video_p25', label: 'Video 25% Watched', format: 'number', category: 'video', description: 'Plays reaching 25% duration' },
+  { id: 'video_p50', label: 'Video 50% Watched', format: 'number', category: 'video', description: 'Plays reaching 50% duration' },
+  { id: 'video_p75', label: 'Video 75% Watched', format: 'number', category: 'video', description: 'Plays reaching 75% duration' },
+  { id: 'video_p100', label: 'Video 100% Completed', format: 'number', category: 'video', description: 'Plays watched to 100% completion' },
+  { id: 'thumbstop_rate', label: 'Video Hook Rate', format: 'percent', category: 'video', description: 'Video Views / Impressions' },
+  { id: 'thruplay_rate', label: 'ThruPlay Rate', format: 'percent', category: 'video', description: 'Video ThruPlays / Impressions' },
+  { id: 'video_completion_rate', label: 'Video Completion Rate', format: 'percent', category: 'video', description: 'Video 100% Completed / Video Views' },
+  { id: 'cost_per_video_view', label: 'Cost per Video View', format: 'currency', invertDelta: true, category: 'video', description: 'Spend / Video Views' },
+  { id: 'cost_per_thruplay', label: 'Cost per ThruPlay', format: 'currency', invertDelta: true, category: 'video', description: 'Spend / Video ThruPlays' },
+
+  // Web, Email & Search (11)
+  { id: 'sessions', label: 'Sessions (GA4)', format: 'number', category: 'web_email', description: 'Website sessions' },
+  { id: 'users', label: 'Active Users (GA4)', format: 'number', category: 'web_email', description: 'Unique website users / visitors' },
+  { id: 'pageviews', label: 'Pageviews', format: 'number', category: 'web_email', description: 'Total web page or screen views' },
+  { id: 'pages_per_session', label: 'Pages / Session', format: 'decimal', category: 'web_email', description: 'Pageviews / Sessions' },
+  { id: 'sessions_per_user', label: 'Sessions / User', format: 'decimal', category: 'web_email', description: 'Sessions / Users' },
+  { id: 'revenue_per_session', label: 'Revenue / Session', format: 'currency', category: 'web_email', description: 'Revenue / Sessions' },
+  { id: 'sends', label: 'Emails / Messages Sent', format: 'number', category: 'web_email', description: 'Email, SMS, or sponsored messages sent' },
+  { id: 'opens', label: 'Unique Opens', format: 'number', category: 'web_email', description: 'Unique email or message opens' },
+  { id: 'open_rate', label: 'Open Rate', format: 'percent', category: 'web_email', description: 'Unique Opens / Sent' },
+  { id: 'click_to_open_rate', label: 'Click-to-Open Rate', format: 'percent', category: 'web_email', description: 'Clicks / Unique Opens' },
+  { id: 'avg_position', label: 'Avg. Search Position', format: 'decimal', invertDelta: true, category: 'web_email', description: 'Average organic search ranking position (Search Console)' },
 ];
 
 export const DASHBOARD_METRIC_MAP: Record<string, MetricFormatSpec> = Object.fromEntries(
@@ -303,6 +377,9 @@ export const DASHBOARD_DIMENSIONS: Array<{ id: string; label: string; dataset: D
   { id: 'source', label: 'Platform / Source', dataset: 'metrics' },
   { id: 'account_name', label: 'Account Name', dataset: 'metrics' },
   { id: 'campaign', label: 'Campaign', dataset: 'metrics' },
+  { id: 'campaign_group', label: 'Campaign Group', dataset: 'metrics' },
+  { id: 'objective', label: 'Campaign Objective', dataset: 'metrics' },
+  { id: 'buying_type', label: 'Buying Type', dataset: 'metrics' },
   { id: 'adgroup_name', label: 'Ad Set / Ad Group', dataset: 'metrics' },
   { id: 'ad_name', label: 'Ad Creative', dataset: 'metrics' },
   { id: 'channel', label: 'Channel', dataset: 'metrics' },
