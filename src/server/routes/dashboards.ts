@@ -16,6 +16,7 @@ import { hashApiKey, signViewerToken, verifyViewerToken } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
+import { extractThemeFromWebsite } from '../services/theme-scraper.js';
 import { isAdminAuthenticated } from './auth.js';
 
 const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
@@ -119,6 +120,20 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
       });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/dashboards/extract-theme — scrapes colors, typography, and corner style from any public website URL
+  router.post('/extract-theme', async (req, res) => {
+    try {
+      const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!url) {
+        return res.status(400).json({ error: 'Please enter a website URL (e.g. keckmedicine.org).' });
+      }
+      const extracted = await extractThemeFromWebsite(url);
+      return res.json(extracted);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

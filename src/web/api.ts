@@ -198,6 +198,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  extractDashboardTheme: (url: string) =>
+    request<{
+      theme: import('../shared/dashboards').DashboardTheme;
+      meta: {
+        url: string;
+        brandName: string;
+        mode: 'light' | 'dark';
+        detectedColors: string[];
+        fontFamily: import('../shared/dashboards').DashboardFontFamily;
+        logoUrl: string | null;
+        stylesheetsScanned: number;
+      };
+    }>('/api/dashboards/extract-theme', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   getDashboard: (id: string) =>
     request<{
       dashboard: import('../shared/dashboards').DashboardSummary;

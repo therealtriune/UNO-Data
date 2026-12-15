@@ -205,18 +205,20 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
               style={{ maxHeight: 42, maxWidth: 160, objectFit: 'contain', marginBottom: 14 }}
             />
           )}
-          <div
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
-              color: t.accentPrimary,
-              marginBottom: 4,
-            }}
-          >
-            {t.brandName || 'UNO Marketing Creative'}
-          </div>
+          {t.brandName?.trim() && (
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                color: t.accentPrimary,
+                marginBottom: 4,
+              }}
+            >
+              {t.brandName.trim()}
+            </div>
+          )}
           <h1 style={{ margin: '0 0 6px', fontSize: 22 }}>{gatePreview.title}</h1>
           <p style={{ margin: '0 0 18px', fontSize: 13.5, color: t.textMuted }}>
             {gatePreview.requiresPasscode

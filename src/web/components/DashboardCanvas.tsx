@@ -121,18 +121,19 @@ export const DashboardCanvas: React.FC<Props> = ({
               />
             )}
             <div style={{ minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.1em',
-                  color: theme.accentPrimary,
-                }}
-              >
-                {theme.brandName || 'UNO Marketing Creative'}
-                {clientScope ? ` · ${clientScope}` : ''}
-              </div>
+              {(theme.brandName?.trim() || clientScope) && (
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.1em',
+                    color: theme.accentPrimary,
+                  }}
+                >
+                  {[theme.brandName?.trim(), clientScope].filter(Boolean).join(' · ')}
+                </div>
+              )}
               <h1 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: theme.textPrimary }}>
                 {title}
                 {pages.length > 1 ? ` — ${page.title}` : ''}
@@ -223,12 +224,12 @@ export const DashboardCanvas: React.FC<Props> = ({
         </div>
       )}
 
-      {theme.showFooter !== false && (
+      {theme.showFooter !== false && (theme.footerText?.trim() || pages.length > 1) && (
         <footer
           className="studio-sheet-footer"
           style={{ borderTop: `1px solid ${theme.borderColor}`, color: theme.textMuted }}
         >
-          <span>{theme.footerText || 'Prepared by UNO Marketing Creative · Live data via UNO Data'}</span>
+          <span>{theme.footerText?.trim() || ''}</span>
           <span className="mono">
             {page.title} · {pageIndex + 1}/{pages.length}
           </span>

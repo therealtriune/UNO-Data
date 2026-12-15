@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { FileText, Monitor, Palette, Upload, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { FileText, Globe, Monitor, Palette, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import {
   DASHBOARD_THEME_PRESETS,
   type DashboardCardStyle,
@@ -7,6 +7,7 @@ import {
   type DashboardLayoutMode,
   type DashboardTheme,
 } from '../../shared/dashboards';
+import { api } from '../api';
 
 interface Props {
   theme: DashboardTheme;
@@ -24,9 +25,45 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
   onClose,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [siteUrl, setSiteUrl] = useState('');
+  const [scraping, setScraping] = useState(false);
+  const [scrapeError, setScrapeError] = useState<string | null>(null);
+  const [previousTheme, setPreviousTheme] = useState<DashboardTheme | null>(null);
+  const [scrapedMeta, setScrapedMeta] = useState<{
+    url: string;
+    brandName: string;
+    mode: 'light' | 'dark';
+    detectedColors: string[];
+    fontFamily: DashboardFontFamily;
+    logoUrl: string | null;
+  } | null>(null);
 
   const update = (patch: Partial<DashboardTheme>) => {
     onChangeTheme({ ...theme, ...patch });
+  };
+
+  const handleScrapeTheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!siteUrl.trim() || scraping) return;
+    setScraping(true);
+    setScrapeError(null);
+    try {
+      const res = await api.extractDashboardTheme(siteUrl.trim());
+      setPreviousTheme(theme);
+      setScrapedMeta(res.meta);
+      // Apply scraped palette, surfaces, font & corner radius without autopopulating Logo, Header Brand Name, or Footer Text
+      onChangeTheme({
+        ...res.theme,
+        logoUrl: theme.logoUrl,
+        brandName: theme.brandName || '',
+        footerText: theme.footerText || '',
+        headerSubtitle: theme.headerSubtitle,
+      });
+    } catch (err) {
+      setScrapeError(err instanceof Error ? err.message : 'Could not extract theme from that website.');
+    } finally {
+      setScraping(false);
+    }
   };
 
   const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -90,6 +127,121 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
             </span>
           </div>
 
+          {/* Match Website Brand Theme from URL */}
+          <div
+            className="field-group"
+            style={{
+              padding: 12,
+              borderRadius: 11,
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-subtle)',
+              gap: 8,
+            }}
+          >
+            <div className="flex-row" style={{ gap: 6 }}>
+              <Globe size={14} style={{ color: 'var(--coral)' }} />
+              <label className="field-label" style={{ margin: 0 }}>
+                Match Theme from Website URL
+              </label>
+            </div>
+            <form onSubmit={(e) => void handleScrapeTheme(e)} style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="input"
+                style={{ flex: 1, fontSize: 12.5, padding: '7px 10px' }}
+                placeholder="e.g. keckmedicine.org"
+                value={siteUrl}
+                onChange={(e) => setSiteUrl(e.target.value)}
+                disabled={scraping}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={scraping || !siteUrl.trim()}
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                <Sparkles size={13} />
+                {scraping ? 'Scanning…' : 'Match Brand'}
+              </button>
+            </form>
+            <span className="field-help" style={{ margin: 0 }}>
+              Extracts brand colors, chart palette, light/dark surface, typography, and corner style directly from any public website.
+            </span>
+
+            {scrapeError && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: '#b91c1c',
+                  background: 'rgba(220, 38, 38, 0.08)',
+                  border: '1px solid rgba(220, 38, 38, 0.22)',
+                  borderRadius: 8,
+                  padding: '6px 9px',
+                }}
+              >
+                {scrapeError}
+              </div>
+            )}
+
+            {scrapedMeta && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--warm-white)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex-between" style={{ gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>
+                    Matched {scrapedMeta.brandName} ({scrapedMeta.mode === 'dark' ? 'Dark' : 'Light'} · {scrapedMeta.fontFamily})
+                  </div>
+                  {previousTheme && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 7px', fontSize: 11.5 }}
+                      onClick={() => {
+                        onChangeTheme(previousTheme);
+                        setPreviousTheme(null);
+                        setScrapedMeta(null);
+                      }}
+                    >
+                      <RotateCcw size={11} /> Revert
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                  {scrapedMeta.detectedColors.map((hex, i) => (
+                    <span
+                      key={`${hex}-${i}`}
+                      title={hex}
+                      style={{
+                        width: 20,
+                        height: 14,
+                        borderRadius: 4,
+                        background: hex,
+                        border: '1px solid rgba(128,128,128,0.28)',
+                      }}
+                    />
+                  ))}
+                  {scrapedMeta.logoUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11 }}
+                      onClick={() => update({ logoUrl: scrapedMeta.logoUrl || '' })}
+                    >
+                      Use Detected Logo
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Curated Theme Presets */}
           <div className="field-group">
             <label className="field-label">Theme Presets</label>
@@ -104,7 +256,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                       onChangeTheme({
                         ...preset.theme,
                         logoUrl: theme.logoUrl,
-                        brandName: theme.brandName || preset.theme.brandName,
+                        brandName: theme.brandName || '',
+                        footerText: theme.footerText || '',
                         headerSubtitle: theme.headerSubtitle,
                       })
                     }
@@ -232,7 +385,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
             />
           </div>
 
-          {/* White-Label Logo & Header/Footer */}
+          {/* White-Label Logo & Header/Footer (Never Autopopulated) */}
           <div className="field-group">
             <label className="field-label">White-Label Client / Agency Logo</label>
             <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => void handleLogoFile(e)} />
@@ -255,20 +408,20 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
           </div>
 
           <div className="field-group">
-            <label className="field-label">Header Brand Name</label>
+            <label className="field-label">Header Brand Name (Optional)</label>
             <input
               className="input"
-              placeholder="UNO Marketing Creative"
+              placeholder="Leave blank or enter a brand name"
               value={theme.brandName || ''}
               onChange={(e) => update({ brandName: e.target.value })}
             />
           </div>
 
           <div className="field-group">
-            <label className="field-label">PDF &amp; Report Footer Text</label>
+            <label className="field-label">PDF &amp; Report Footer Text (Optional)</label>
             <input
               className="input"
-              placeholder="Prepared by UNO Marketing Creative"
+              placeholder="Leave blank or enter custom footer text"
               value={theme.footerText || ''}
               onChange={(e) => update({ footerText: e.target.value })}
             />
