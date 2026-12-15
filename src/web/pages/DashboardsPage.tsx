@@ -787,8 +787,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           <div>
             <h2 className="panel-title">UNO Studio — Custom Client Dashboards ({dashboards.length})</h2>
             <p className="panel-desc">
-              Build custom Looker-style reports with drag-and-drop widgets, custom themes &amp; client logos, email sharing,
-              and 16:9 Slide Deck or Portrait PDF exports.
+              Build custom UNO client dashboards with drag-and-drop widgets, custom themes &amp; client logos, secure
+              email sharing, and 16:9 Slide Deck or Portrait PDF exports.
             </p>
           </div>
           <button type="button" id="btn-new-dashboard" className="btn btn-primary btn-sm" onClick={() => setShowCreateModal(true)}>
