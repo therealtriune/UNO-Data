@@ -143,7 +143,14 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const availableAccounts = useMemo(() => {
     const seen = new Map<
       string,
-      { value: string; label: string; platform: string; color: string; clientName: string | null }
+      {
+        value: string;
+        label: string;
+        connectorId: import('../../shared/types').ConnectorId;
+        platform: string;
+        color: string;
+        clientName: string | null;
+      }
     >();
     // 1. Synced accounts from metrics_daily (exact match for SQL account_name / account_id)
     for (const a of syncedAccounts) {
@@ -153,6 +160,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       seen.set(value, {
         value,
         label: value,
+        connectorId: a.source,
         platform: def?.shortName || a.source,
         color: def?.color || '#666',
         clientName: a.clientName || null,
@@ -166,6 +174,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       seen.set(value, {
         value,
         label: value,
+        connectorId: c.connectorId,
         platform: def?.shortName || c.connectorId,
         color: def?.color || '#666',
         clientName: c.clientName || null,
@@ -748,6 +757,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             initialWidget={editingWidget === 'new' ? null : editingWidget}
             availableClients={availableClients}
             availableAccounts={availableAccounts}
+            dashboardAccountScope={draft.accountScope || []}
             connections={connections}
             onClose={() => setEditingWidget(null)}
             onSave={handleSaveWidget}

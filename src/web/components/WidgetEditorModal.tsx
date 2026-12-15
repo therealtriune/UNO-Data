@@ -10,10 +10,19 @@ import {
 import { CONNECTOR_LIST, CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { BreakdownType, ConnectionSummary, ConnectorId } from '../../shared/types';
 
+interface AccountOption {
+  value: string;
+  label: string;
+  connectorId: ConnectorId;
+  platform: string;
+  color: string;
+}
+
 interface Props {
   initialWidget?: DashboardWidget | null;
   availableClients?: string[];
-  availableAccounts?: Array<{ value: string; label: string; platform: string; color: string }>;
+  availableAccounts?: AccountOption[];
+  dashboardAccountScope?: string[];
   connections?: ConnectionSummary[];
   onClose: () => void;
   onSave: (widget: DashboardWidget) => void;
@@ -32,13 +41,14 @@ export const WidgetEditorModal: React.FC<Props> = ({
   initialWidget,
   availableClients = [],
   availableAccounts,
+  dashboardAccountScope = [],
   connections = [],
   onClose,
   onSave,
 }) => {
   const isEdit = Boolean(initialWidget);
   const [type, setType] = useState<DashboardWidgetType>(initialWidget?.type || 'kpi');
-  const [title, setTitle] = useState(initialWidget?.title || 'Total Ad Spend');
+  const [title, setTitle] = useState(initialWidget?.title || 'Ad Spend');
   const [subtitle, setSubtitle] = useState(initialWidget?.subtitle || '');
   const [colSpan, setColSpan] = useState<DashboardWidget['colSpan']>(initialWidget?.colSpan || 3);
   const [height, setHeight] = useState<DashboardWidget['height']>(initialWidget?.height || 'sm');
@@ -62,10 +72,10 @@ export const WidgetEditorModal: React.FC<Props> = ({
   const [textAccent, setTextAccent] = useState(initialWidget?.config.textAccent ?? true);
 
   const accountOptions = useMemo(() => {
-    const seen = new Map<string, { value: string; platform: string; color: string }>();
+    const seen = new Map<string, AccountOption>();
     for (const a of availableAccounts || []) {
       if (!a.value || seen.has(a.value)) continue;
-      seen.set(a.value, { value: a.value, platform: a.platform, color: a.color });
+      seen.set(a.value, a);
     }
     for (const c of connections) {
       const value = (c.accountName || c.accountId || '').trim();
@@ -73,17 +83,104 @@ export const WidgetEditorModal: React.FC<Props> = ({
       const def = CONNECTOR_DEFINITIONS[c.connectorId];
       seen.set(value, {
         value,
+        label: value,
+        connectorId: c.connectorId,
         platform: def?.shortName || c.connectorId,
         color: def?.color || '#666',
       });
     }
-    return Array.from(seen.values()).sort((a, b) => a.value.localeCompare(b.value));
-  }, [availableAccounts, connections]);
+    const dashSet = new Set(dashboardAccountScope);
+    return Array.from(seen.values()).sort((a, b) => {
+      const aInDash = dashSet.has(a.value) ? 0 : 1;
+      const bInDash = dashSet.has(b.value) ? 0 : 1;
+      if (aInDash !== bInDash) return aInDash - bInDash;
+      return a.value.localeCompare(b.value);
+    });
+  }, [availableAccounts, connections, dashboardAccountScope]);
+
+  const accountMap = useMemo(
+    () => new Map(accountOptions.map((a) => [a.value, a])),
+    [accountOptions]
+  );
+
+  // Platforms actually present in connected/synced accounts (falls back to all if none connected)
+  const platformChoices = useMemo(() => {
+    const connectedIds = new Set<ConnectorId>(accountOptions.map((a) => a.connectorId));
+    if (sourceFilter !== 'all') {
+      connectedIds.add(sourceFilter as ConnectorId);
+    }
+    if (connectedIds.size === 0) return CONNECTOR_LIST;
+    return CONNECTOR_LIST.filter((c) => connectedIds.has(c.id));
+  }, [accountOptions, sourceFilter]);
+
+  // Effective active accounts (widget override if set, else dashboard scope)
+  const effectiveAccounts = selectedAccounts.length > 0 ? selectedAccounts : dashboardAccountScope;
+
+  const inferredPlatforms = useMemo(() => {
+    const ids = new Set<ConnectorId>();
+    for (const accVal of effectiveAccounts) {
+      const opt = accountMap.get(accVal);
+      if (opt) ids.add(opt.connectorId);
+    }
+    return Array.from(ids);
+  }, [effectiveAccounts, accountMap]);
+
+  // Smart default label for Platform Filter when inheriting ('all')
+  const inheritedPlatformLabel = useMemo(() => {
+    const fromSelected = selectedAccounts.length > 0;
+    const scopeSuffix = fromSelected
+      ? selectedAccounts.length === 1
+        ? `from ${selectedAccounts[0]}`
+        : 'from selected accounts'
+      : dashboardAccountScope.length === 1
+      ? `from ${dashboardAccountScope[0]}`
+      : 'from dashboard scope';
+
+    if (inferredPlatforms.length === 1) {
+      const def = CONNECTOR_DEFINITIONS[inferredPlatforms[0]];
+      return `${def?.name || inferredPlatforms[0]} (${scopeSuffix})`;
+    }
+    if (inferredPlatforms.length > 1) {
+      const names = inferredPlatforms.map((id) => CONNECTOR_DEFINITIONS[id]?.shortName || id);
+      const joined = names.length <= 2 ? names.join(' & ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+      return `${joined} (${scopeSuffix})`;
+    }
+    return 'All Connected Platforms';
+  }, [inferredPlatforms, selectedAccounts, dashboardAccountScope]);
+
+  // Accounts visible in Account Filter (narrowed when a specific Platform Filter is chosen)
+  const visibleAccountOptions = useMemo(() => {
+    if (sourceFilter === 'all') return accountOptions;
+    return accountOptions.filter((a) => a.connectorId === sourceFilter);
+  }, [accountOptions, sourceFilter]);
+
+  const handleSourceFilterChange = (nextSource: string) => {
+    setSourceFilter(nextSource);
+    if (nextSource !== 'all') {
+      // Remove any selected accounts from other platforms so filters never conflict
+      setSelectedAccounts((prev) => prev.filter((val) => accountMap.get(val)?.connectorId === nextSource));
+    }
+  };
 
   const toggleAccount = (accountValue: string) => {
-    setSelectedAccounts((prev) =>
-      prev.includes(accountValue) ? prev.filter((a) => a !== accountValue) : [...prev, accountValue]
+    const next = selectedAccounts.includes(accountValue)
+      ? selectedAccounts.filter((a) => a !== accountValue)
+      : [...selectedAccounts, accountValue];
+    setSelectedAccounts(next);
+
+    // Smartly synchronize Platform Filter with the checked account(s)
+    if (next.length === 0) {
+      setSourceFilter('all');
+      return;
+    }
+    const nextPlatforms = Array.from(
+      new Set(next.map((v) => accountMap.get(v)?.connectorId).filter((id): id is ConnectorId => Boolean(id)))
     );
+    if (nextPlatforms.length === 1) {
+      setSourceFilter(nextPlatforms[0]);
+    } else {
+      setSourceFilter('all');
+    }
   };
 
   const handleTypeSelect = (nextType: DashboardWidgetType) => {
@@ -117,6 +214,42 @@ export const WidgetEditorModal: React.FC<Props> = ({
     }
   };
 
+  const shortDimensionLabel = (dimId: string): string => {
+    const map: Record<string, string> = {
+      source: 'Platform',
+      account_name: 'Account',
+      campaign: 'Campaign',
+      adgroup_name: 'Ad Set',
+      ad_name: 'Ad Creative',
+      channel: 'Channel',
+      client_name: 'Client',
+      dimension_1: 'Breakdown',
+      dimension_2: 'Sub-Breakdown',
+      date: 'Date',
+    };
+    return map[dimId] || DASHBOARD_DIMENSIONS.find((d) => d.id === dimId)?.label || dimId;
+  };
+
+  const buildAutoTitle = (widgetType: DashboardWidgetType, nextMetrics: string[], nextDimension: string): string | null => {
+    const labelOf = (id: string) => DASHBOARD_METRICS.find((m) => m.id === id)?.label || id;
+    if (widgetType === 'kpi' && nextMetrics[0]) {
+      return labelOf(nextMetrics[0]);
+    }
+    if (widgetType === 'line' && nextMetrics[0]) {
+      if (nextMetrics.length >= 2) {
+        return `Daily ${labelOf(nextMetrics[0])} vs. ${labelOf(nextMetrics[1])}`;
+      }
+      return `Daily ${labelOf(nextMetrics[0])} Trend`;
+    }
+    if (widgetType === 'bar' && nextMetrics[0]) {
+      return `${labelOf(nextMetrics[0])} by ${shortDimensionLabel(nextDimension)}`;
+    }
+    if (widgetType === 'donut' && nextMetrics[0]) {
+      return `${labelOf(nextMetrics[0])} Share by ${shortDimensionLabel(nextDimension)}`;
+    }
+    return null;
+  };
+
   const toggleMetric = (id: string) => {
     const maxCount = type === 'line' ? 2 : type === 'table' ? 10 : 1;
     let next: string[];
@@ -131,11 +264,9 @@ export const WidgetEditorModal: React.FC<Props> = ({
     }
 
     setMetrics(next);
-    if (type === 'kpi' && next[0]) {
-      const spec = DASHBOARD_METRICS.find((m) => m.id === next[0]);
-      if (spec) {
-        setTitle(spec.label);
-      }
+    const autoTitle = buildAutoTitle(type, next, dimension);
+    if (autoTitle) {
+      setTitle(autoTitle);
     }
   };
 
@@ -302,9 +433,13 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 ) : (
                   <div className="field-group">
                     <label className="field-label">Platform Filter (Optional)</label>
-                    <select className="select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
-                      <option value="all">All Connected Platforms</option>
-                      {CONNECTOR_LIST.map((c) => (
+                    <select
+                      className="select"
+                      value={sourceFilter}
+                      onChange={(e) => handleSourceFilterChange(e.target.value)}
+                    >
+                      <option value="all">{inheritedPlatformLabel}</option>
+                      {platformChoices.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
                         </option>
@@ -318,7 +453,16 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 <div className="grid-form-2">
                   <div className="field-group">
                     <label className="field-label">Group By Dimension</label>
-                    <select className="select" value={dimension} onChange={(e) => setDimension(e.target.value)}>
+                    <select
+                      className="select"
+                      value={dimension}
+                      onChange={(e) => {
+                        const nextDim = e.target.value;
+                        setDimension(nextDim);
+                        const autoTitle = buildAutoTitle(type, metrics, nextDim);
+                        if (autoTitle) setTitle(autoTitle);
+                      }}
+                    >
                       {dimOptions.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.label}
@@ -357,13 +501,17 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {accountOptions.length > 0 && (
+              {visibleAccountOptions.length > 0 && (
                 <div className="field-group">
                   <div className="flex-between" style={{ gap: 8 }}>
                     <label className="field-label" style={{ margin: 0 }}>
                       Account Filter (Optional —{' '}
                       {selectedAccounts.length === 0
-                        ? 'Inherits Dashboard Scope'
+                        ? dashboardAccountScope.length === 1
+                          ? `Inherits: ${dashboardAccountScope[0]}`
+                          : dashboardAccountScope.length > 1
+                          ? `Inherits ${dashboardAccountScope.length} Dashboard Accounts`
+                          : 'Inherits Dashboard Scope'
                         : `${selectedAccounts.length} selected`}
                       )
                     </label>
@@ -372,15 +520,19 @@ export const WidgetEditorModal: React.FC<Props> = ({
                         type="button"
                         className="btn btn-ghost btn-sm"
                         style={{ padding: '2px 7px', fontSize: 11.5 }}
-                        onClick={() => setSelectedAccounts([])}
+                        onClick={() => {
+                          setSelectedAccounts([]);
+                          setSourceFilter('all');
+                        }}
                       >
                         Inherit Dashboard
                       </button>
                     )}
                   </div>
                   <div className="studio-account-list" style={{ maxHeight: 145 }}>
-                    {accountOptions.map((acc) => {
+                    {visibleAccountOptions.map((acc) => {
                       const checked = selectedAccounts.includes(acc.value);
+                      const inDashScope = dashboardAccountScope.includes(acc.value);
                       return (
                         <label key={acc.value} className={`studio-account-option ${checked ? 'selected' : ''}`}>
                           <input
@@ -392,6 +544,21 @@ export const WidgetEditorModal: React.FC<Props> = ({
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {acc.value}
                           </span>
+                          {inDashScope && selectedAccounts.length === 0 && (
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 700,
+                                color: 'var(--teal)',
+                                background: 'rgba(31, 107, 92, 0.1)',
+                                padding: '2px 6px',
+                                borderRadius: 999,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              Active
+                            </span>
+                          )}
                           <span className="studio-platform-tag">{acc.platform}</span>
                         </label>
                       );
@@ -417,12 +584,10 @@ export const WidgetEditorModal: React.FC<Props> = ({
               <div className="field-group">
                 <label className="field-label">
                   Metrics ({metrics.length} selected{' '}
-                  {type === 'kpi'
+                  {type === 'kpi' || type === 'bar' || type === 'donut'
                     ? '· pick 1 · auto-renames title'
-                    : type === 'bar' || type === 'donut'
-                    ? '· pick 1'
                     : type === 'line'
-                    ? '· pick 1–2'
+                    ? '· pick 1–2 · auto-renames title'
                     : '· up to 10'}
                   )
                 </label>
