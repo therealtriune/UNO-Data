@@ -367,8 +367,40 @@ CREATE TABLE IF NOT EXISTS dashboard_auth_codes (
 );
 
 CREATE INDEX IF NOT EXISTS idx_dashboard_auth_codes_lookup ON dashboard_auth_codes (dashboard_id, email);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
+
+const LEGACY_FOOTER_DEFAULTS = [
+  'Prepared by UNO Marketing Creative · Live data via UNO Data',
+  'Confidential Executive Performance Report · Powered by UNO Data',
+  'Live Marketing Performance Report · UNO Data',
+  'Client Performance Briefing · UNO Marketing Creative',
+  'Live Performance Dashboard · UNO Data',
+  'UNO Marketing Creative · Confidential Client Report',
+];
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.exec(SCHEMA_SQL);
+
+  // One-time cleanup: strip old autopopulated brandName/footerText from dashboards created before presets were cleared
+  const migId = '20261215_clear_legacy_dashboard_brand_footer';
+  const check = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = $1', [migId]);
+  if (check.rows.length === 0) {
+    await db.query(
+      `UPDATE dashboards
+       SET theme_json = jsonb_set(theme_json, '{brandName}', '""'::jsonb, true)
+       WHERE theme_json->>'brandName' = 'UNO Marketing Creative'`
+    );
+    await db.query(
+      `UPDATE dashboards
+       SET theme_json = jsonb_set(theme_json, '{footerText}', '""'::jsonb, true)
+       WHERE theme_json->>'footerText' = ANY($1::text[])`,
+      [LEGACY_FOOTER_DEFAULTS]
+    );
+    await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [migId]);
+  }
 }
