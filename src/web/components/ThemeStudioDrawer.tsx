@@ -123,7 +123,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
               </button>
             </div>
             <span className="field-help">
-              Both modes are supported — switch anytime or choose the orientation when exporting PDF.
+              Both modes are supported. Switch anytime or choose the orientation when exporting PDF.
             </span>
           </div>
 

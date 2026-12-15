@@ -57,7 +57,7 @@ export function triggerVectorPdfExport(mode: DashboardLayoutMode, filenameTitle:
       : `@media print { @page { size: letter portrait; margin: 0.3in; } }`;
 
   const prevTitle = document.title;
-  document.title = `${filenameTitle || 'UNO Data Report'} — ${mode === 'landscape_16_9' ? 'Deck' : 'Report'}`;
+  document.title = `${filenameTitle || 'UNO Data Report'} (${mode === 'landscape_16_9' ? 'Deck' : 'Report'})`;
   document.body.dataset.printMode = mode;
 
   setTimeout(() => {
@@ -134,9 +134,14 @@ export const DashboardCanvas: React.FC<Props> = ({
                   {[theme.brandName?.trim(), clientScope].filter(Boolean).join(' · ')}
                 </div>
               )}
-              <h1 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: theme.textPrimary }}>
-                {title}
-                {pages.length > 1 ? ` — ${page.title}` : ''}
+              <h1 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: theme.textPrimary, display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
+                <span>{title}</span>
+                {pages.length > 1 && page.title.trim() && (
+                  <>
+                    <span style={{ color: theme.borderColor, fontWeight: 400 }} aria-hidden="true">|</span>
+                    <span style={{ fontWeight: 500, color: theme.textMuted, fontSize: 18 }}>{page.title}</span>
+                  </>
+                )}
               </h1>
               {(page.subtitle || subtitle) && (
                 <p style={{ margin: '2px 0 0', fontSize: 12.5, color: theme.textMuted }}>

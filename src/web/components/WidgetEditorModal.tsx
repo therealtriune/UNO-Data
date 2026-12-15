@@ -387,12 +387,12 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 value={colSpan}
                 onChange={(e) => setColSpan(Number(e.target.value) as DashboardWidget['colSpan'])}
               >
-                <option value={3}>Quarter Width (3 / 12 — great for KPIs)</option>
-                <option value={4}>One-Third (4 / 12 — Donut / KPI)</option>
-                <option value={6}>Half Width (6 / 12 — Side-by-side)</option>
-                <option value={8}>Two-Thirds (8 / 12 — Main Trend)</option>
-                <option value={9}>Three-Quarters (9 / 12)</option>
-                <option value={12}>Full Width (12 / 12 — Tables & Banners)</option>
+                <option value={3}>Quarter Width (3/12, KPIs)</option>
+                <option value={4}>One-Third (4/12, Donut / KPI)</option>
+                <option value={6}>Half Width (6/12, Side-by-side)</option>
+                <option value={8}>Two-Thirds (8/12, Main Trend)</option>
+                <option value={9}>Three-Quarters (9/12)</option>
+                <option value={12}>Full Width (12/12, Tables &amp; Banners)</option>
               </select>
             </div>
             <div className="field-group">
@@ -538,7 +538,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
                 <div className="field-group">
                   <div className="flex-between" style={{ gap: 8 }}>
                     <label className="field-label" style={{ margin: 0 }}>
-                      Account Filter (Optional —{' '}
+                      Account Filter (
                       {selectedAccounts.length === 0
                         ? dashboardAccountScope.length === 1
                           ? `Inherits: ${dashboardAccountScope[0]}`

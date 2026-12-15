@@ -252,9 +252,9 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       const title =
         newTitle.trim() ||
         (newAccountScope.length === 1
-          ? `${newAccountScope[0]} — ${template.name}`
+          ? `${newAccountScope[0]}: ${template.name}`
           : newClientScope
-          ? `${newClientScope} — ${template.name}`
+          ? `${newClientScope}: ${template.name}`
           : template.name);
       const res = await api.createDashboard({
         title,
@@ -691,7 +691,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                             })}
                         </div>
                         <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                          Changes apply live — click Save to persist.
+                          Changes apply live. Click Save to persist.
                         </span>
                       </div>
                     )}
@@ -864,7 +864,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h2 className="panel-title">UNO Studio — Custom Client Dashboards ({dashboards.length})</h2>
+            <h2 className="panel-title">UNO Studio: Custom Client Dashboards ({dashboards.length})</h2>
             <p className="panel-desc">
               Build custom UNO client dashboards with drag-and-drop widgets, custom themes &amp; client logos, secure
               email sharing, and 16:9 Slide Deck or Portrait PDF exports.
@@ -1076,7 +1076,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <label className="field-label">Dashboard Title *</label>
                 <input
                   className="input"
-                  placeholder="e.g. Keck Medicine USC — Monthly Performance"
+                  placeholder="e.g. Keck Medicine USC: Monthly Performance"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   required
@@ -1248,7 +1248,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     onChange={(e) => {
                       const cl = e.target.value;
                       setCloneClient(cl);
-                      if (cl) setCloneTitle(`${cl} — ${cloningDash.title}`);
+                      if (cl) setCloneTitle(`${cl}: ${cloningDash.title}`);
                     }}
                   >
                     <option value="">All Client Tags</option>
