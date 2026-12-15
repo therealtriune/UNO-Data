@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -97,6 +97,33 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [showPdfMenu, setShowPdfMenu] = useState(false);
   const [showAccountPicker, setShowAccountPicker] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
+  const accountPickerRef = useRef<HTMLDivElement | null>(null);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showAccountPicker && !showPdfMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (showAccountPicker && accountPickerRef.current && target && !accountPickerRef.current.contains(target)) {
+        setShowAccountPicker(false);
+      }
+      if (showPdfMenu && pdfMenuRef.current && target && !pdfMenuRef.current.contains(target)) {
+        setShowPdfMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAccountPicker(false);
+        setShowPdfMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showAccountPicker, showPdfMenu]);
 
   const [syncedAccounts, setSyncedAccounts] = useState<
     Array<{ source: import('../../shared/types').ConnectorId; accountId: string; accountName: string; clientName: string | null }>
@@ -408,7 +435,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   aria-label="Dashboard title"
                 />
                 {availableAccounts.length > 0 && (
-                  <div style={{ position: 'relative' }}>
+                  <div ref={accountPickerRef} style={{ position: 'relative' }}>
                     <button
                       type="button"
                       className={`btn btn-sm ${(draft.accountScope || []).length > 0 ? 'btn-primary' : 'btn-secondary'}`}
@@ -487,24 +514,9 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                               );
                             })}
                         </div>
-                        <div className="flex-between" style={{ gap: 6 }}>
-                          <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                            Changes apply live — click Save to persist.
-                          </span>
-                          <button
-                            type="button"
-                            style={{
-                              width: 'auto',
-                              padding: '4px 10px',
-                              fontSize: 12,
-                              fontWeight: 600,
-                              background: 'var(--bg-subtle)',
-                            }}
-                            onClick={() => setShowAccountPicker(false)}
-                          >
-                            Done
-                          </button>
-                        </div>
+                        <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                          Changes apply live — click Save to persist.
+                        </span>
                       </div>
                     )}
                   </div>
@@ -550,7 +562,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 </button>
 
                 {/* Dual-Mode PDF Export Dropdown */}
-                <div style={{ position: 'relative' }}>
+                <div ref={pdfMenuRef} style={{ position: 'relative' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -559,7 +571,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     <FileDown size={14} /> Export PDF
                   </button>
                   {showPdfMenu && (
-                    <div className="studio-dropdown" onMouseLeave={() => setShowPdfMenu(false)}>
+                    <div className="studio-dropdown">
                       <button
                         type="button"
                         onClick={() => {
