@@ -1674,6 +1674,38 @@ a:hover {
   border: 1px solid rgba(250, 111, 97, 0.32);
   border-radius: 999px;
   padding: 3px 9px;
+  user-select: none;
+  transition: transform 120ms, border-color 120ms, background 120ms, opacity 120ms;
+}
+
+.studio-selected-metric-pill.reorderable {
+  cursor: grab;
+  padding-left: 6px;
+}
+
+.studio-selected-metric-pill.reorderable:active {
+  cursor: grabbing;
+}
+
+.studio-selected-metric-pill.dragging {
+  opacity: 0.45;
+  transform: scale(0.96);
+}
+
+.studio-selected-metric-pill.drag-over {
+  border-color: var(--coral);
+  background: rgba(250, 111, 97, 0.22);
+  box-shadow: 0 0 0 2px rgba(250, 111, 97, 0.25);
+}
+
+.studio-pill-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 1px;
+  border-left: 1px solid rgba(250, 111, 97, 0.25);
+  border-right: 1px solid rgba(250, 111, 97, 0.25);
+  padding: 0 3px;
 }
 
 .studio-selected-metric-pill button {
@@ -1683,7 +1715,17 @@ a:hover {
   cursor: pointer;
   font-size: 14px;
   line-height: 1;
-  padding: 0 1px;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+
+.studio-selected-metric-pill button:hover:not(:disabled) {
+  background: rgba(250, 111, 97, 0.18);
+}
+
+.studio-selected-metric-pill button:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
 .studio-metric-trigger {

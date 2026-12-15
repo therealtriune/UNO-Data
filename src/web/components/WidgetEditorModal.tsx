@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Check, ChevronDown, Hash, LineChart, PieChart, Search, Table2, Type, X } from 'lucide-react';
+import { BarChart3, Check, ChevronDown, GripVertical, Hash, LineChart, PieChart, Search, Table2, Type, X } from 'lucide-react';
 import {
   DASHBOARD_DIMENSIONS,
   DASHBOARD_METRIC_CATEGORIES,
@@ -77,6 +77,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
   const [metricMenuOpen, setMetricMenuOpen] = useState(false);
   const [metricSearch, setMetricSearch] = useState('');
   const [metricCategory, setMetricCategory] = useState<'all' | DashboardMetricCategory>('all');
+  const [draggingMetricId, setDraggingMetricId] = useState<string | null>(null);
+  const [dragOverMetricId, setDragOverMetricId] = useState<string | null>(null);
   const metricMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -619,24 +621,106 @@ export const WidgetEditorModal: React.FC<Props> = ({
                   {type === 'kpi' || type === 'bar' || type === 'donut'
                     ? `· ${DASHBOARD_METRICS.length} available · auto-renames title`
                     : type === 'line'
-                    ? `· pick 1–2 of ${DASHBOARD_METRICS.length} · auto-renames title`
-                    : `· up to 10 of ${DASHBOARD_METRICS.length}`}
+                    ? `· pick 1–2 of ${DASHBOARD_METRICS.length} · drag to reorder`
+                    : `· up to 10 of ${DASHBOARD_METRICS.length} · drag to reorder columns`}
                   )
                 </label>
 
-                {/* Selected metric pills for multi-metric widgets */}
+                {/* Selected metric pills for multi-metric widgets (drag-and-drop or nudge to reorder) */}
                 {(type === 'line' || type === 'table') && metrics.length > 0 && (
                   <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
-                    {metrics.map((id) => {
+                    {metrics.map((id, idx) => {
                       const spec = DASHBOARD_METRIC_MAP[id];
+                      const reorder = (fromIdx: number, toIdx: number) => {
+                        if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || toIdx >= metrics.length) return;
+                        const next = [...metrics];
+                        const [moved] = next.splice(fromIdx, 1);
+                        next.splice(toIdx, 0, moved);
+                        setMetrics(next);
+                        if (type === 'line') {
+                          const autoTitle = buildAutoTitle(type, next, dimension);
+                          if (autoTitle) setTitle(autoTitle);
+                        }
+                      };
+                      const isDragging = draggingMetricId === id;
+                      const isDragTarget = dragOverMetricId === id && draggingMetricId !== id;
                       return (
-                        <span key={id} className="studio-selected-metric-pill">
+                        <span
+                          key={id}
+                          className={`studio-selected-metric-pill ${metrics.length > 1 ? 'reorderable' : ''} ${
+                            isDragging ? 'dragging' : ''
+                          } ${isDragTarget ? 'drag-over' : ''}`}
+                          draggable={metrics.length > 1}
+                          onDragStart={(e) => {
+                            setDraggingMetricId(id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!draggingMetricId) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverMetricId !== id) setDragOverMetricId(id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverMetricId === id) setDragOverMetricId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (draggingMetricId && draggingMetricId !== id) {
+                              const fromIdx = metrics.indexOf(draggingMetricId);
+                              reorder(fromIdx, idx);
+                            }
+                            setDraggingMetricId(null);
+                            setDragOverMetricId(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingMetricId(null);
+                            setDragOverMetricId(null);
+                          }}
+                          title={metrics.length > 1 ? 'Drag to reorder or use arrows' : undefined}
+                        >
+                          {metrics.length > 1 && (
+                            <GripVertical size={12} style={{ opacity: 0.6, cursor: 'grab', flexShrink: 0 }} />
+                          )}
                           <span>{spec?.label || id}</span>
+                          {metrics.length > 1 && (
+                            <span className="studio-pill-arrows">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                aria-label={`Move ${spec?.label || id} left`}
+                                title="Move left"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  reorder(idx, idx - 1);
+                                }}
+                              >
+                                ‹
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === metrics.length - 1}
+                                aria-label={`Move ${spec?.label || id} right`}
+                                title="Move right"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  reorder(idx, idx + 1);
+                                }}
+                              >
+                                ›
+                              </button>
+                            </span>
+                          )}
                           {metrics.length > 1 && (
                             <button
                               type="button"
                               aria-label={`Remove ${spec?.label || id}`}
-                              onClick={() => toggleMetric(id)}
+                              title="Remove metric"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleMetric(id);
+                              }}
                             >
                               ×
                             </button>
