@@ -1528,6 +1528,214 @@ a:hover {
   cursor: pointer;
 }
 
+/* Two-Tier UNO Studio Command Bar */
+.studio-command-bar {
+  margin: 0 auto 14px;
+  width: 100%;
+  background: var(--warm-white);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  overflow: visible;
+}
+
+.studio-command-bar.mode-landscape {
+  max-width: 1280px;
+}
+
+.studio-command-bar.mode-portrait {
+  max-width: 880px;
+}
+
+.studio-cmd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.studio-cmd-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.studio-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+  white-space: nowrap;
+}
+
+.studio-back-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.studio-breadcrumb-sep {
+  color: var(--border-strong, #d1c5b8);
+  font-size: 14px;
+  user-select: none;
+}
+
+.studio-title-input {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  padding: 4px 8px;
+  border-radius: 8px;
+  min-width: 120px;
+  max-width: 300px;
+  flex: 1;
+  transition: border-color 120ms, background 120ms;
+}
+
+.studio-title-input:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.studio-title-input:focus {
+  outline: none;
+  border-color: var(--coral);
+  background: var(--warm-white);
+  box-shadow: 0 0 0 3px rgba(250, 111, 97, 0.12);
+}
+
+.studio-save-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.studio-save-pill.clean {
+  color: var(--teal);
+  background: rgba(31, 107, 92, 0.08);
+}
+
+.studio-save-pill.dirty {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.12);
+}
+
+.studio-save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.studio-cmd-publish {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio-subtle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--warm-white);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+  white-space: nowrap;
+}
+
+.studio-subtle-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong, #cfc4b7);
+}
+
+.studio-mini-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.studio-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 140ms, opacity 140ms, transform 120ms;
+  white-space: nowrap;
+}
+
+.studio-save-btn.has-changes {
+  background: var(--coral);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(250, 111, 97, 0.28);
+}
+
+.studio-save-btn.has-changes:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.studio-save-btn.is-saved {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border-color: var(--border-subtle);
+  cursor: default;
+}
+
+.studio-cmd-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  min-height: 46px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  border-radius: 0 0 13px 13px;
+  flex-wrap: wrap;
+}
+
+.studio-cmd-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
 .studio-page-tab {
   display: inline-flex;
   align-items: center;
@@ -1546,6 +1754,187 @@ a:hover {
   border-color: var(--coral);
   background: rgba(250, 111, 97, 0.12);
   color: var(--ink);
+}
+
+/* Architectural underline page tabs inside Studio Command Bar */
+.studio-cmd-tabs .studio-page-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 10px 10px;
+  color: var(--ink-muted);
+  transition: color 120ms, border-color 120ms;
+}
+
+.studio-cmd-tabs .studio-page-tab:hover {
+  color: var(--ink);
+}
+
+.studio-cmd-tabs .studio-page-tab.active {
+  border-bottom-color: var(--coral);
+  background: transparent;
+  color: var(--ink);
+}
+
+.studio-cmd-tabs .studio-tab-x {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.studio-cmd-tabs .studio-page-tab:hover .studio-tab-x,
+.studio-cmd-tabs .studio-page-tab.active .studio-tab-x {
+  opacity: 0.55;
+}
+
+.studio-cmd-tabs .studio-tab-x:hover {
+  opacity: 1 !important;
+  color: var(--coral);
+}
+
+.studio-add-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  margin: auto 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.studio-add-page-btn:hover {
+  background: rgba(35, 28, 24, 0.06);
+  color: var(--ink);
+}
+
+.studio-cmd-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+
+/* Unified Data Context Bar (Account + Client + Date + Refresh) */
+.studio-data-bar {
+  display: inline-flex;
+  align-items: center;
+  background: var(--warm-white);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+  box-shadow: 0 1px 2px rgba(35, 28, 24, 0.04);
+}
+
+.studio-data-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+  white-space: nowrap;
+}
+
+.studio-data-segment:hover {
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.studio-data-segment.has-filter {
+  color: var(--ink);
+  background: rgba(31, 107, 92, 0.08);
+}
+
+.studio-data-label {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-data-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.studio-data-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 0 8px;
+}
+
+.studio-data-select {
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 4px 5px 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.studio-data-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.studio-data-icon-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.studio-builder-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-add-widget-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--warm-white);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 120ms, transform 120ms;
+  white-space: nowrap;
+}
+
+.studio-add-widget-btn:hover {
+  opacity: 0.9;
 }
 
 .studio-tab-x {

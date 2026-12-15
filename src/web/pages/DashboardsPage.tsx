@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
+  Check,
   ChevronDown,
   Copy,
   ExternalLink,
@@ -421,44 +422,210 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   if (draft) {
     return (
       <div className="studio-editor-wrap">
-        {/* Top Studio Toolbar (Hidden on Print) */}
-        <section className="panel no-print">
-          <div className="panel-body" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-              <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {/* Redesigned Two-Tier Studio Command Bar (Hidden on Print) */}
+        <header
+          className={`studio-command-bar no-print ${
+            draft.layoutMode === 'portrait_letter' ? 'mode-portrait' : 'mode-landscape'
+          }`}
+        >
+          {/* Tier 1: Document Identity & Publishing Actions */}
+          <div className="studio-cmd-top">
+            <div className="studio-cmd-identity">
+              <button
+                type="button"
+                className="studio-back-btn"
+                onClick={() => {
+                  setActiveId(null);
+                  setDraft(null);
+                }}
+                title="Back to All Dashboards"
+              >
+                <ArrowLeft size={14} />
+                <span>Dashboards</span>
+              </button>
+              <span className="studio-breadcrumb-sep" aria-hidden="true">/</span>
+              <input
+                className="studio-title-input"
+                value={draft.title}
+                onChange={(e) => updateDraft((p) => ({ ...p, title: e.target.value }))}
+                aria-label="Dashboard title"
+                placeholder="Untitled Dashboard"
+              />
+              <span className={`studio-save-pill ${dirty ? 'dirty' : 'clean'}`}>
+                <span className="studio-save-dot" />
+                {saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}
+              </span>
+            </div>
+
+            <div className="studio-cmd-publish">
+              <a
+                href={`/d/${draft.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="studio-subtle-btn"
+                title="Open white-label client view in a new tab"
+              >
+                <ExternalLink size={13} />
+                <span>Preview</span>
+              </a>
+
+              <button
+                type="button"
+                className="studio-subtle-btn"
+                onClick={() => setShowShareModal(true)}
+              >
+                <Share2 size={13} />
+                <span>Share</span>
+                {draft.shareCount > 0 && <span className="studio-mini-count">{draft.shareCount}</span>}
+              </button>
+
+              {/* Dual-Mode PDF Export Dropdown */}
+              <div ref={pdfMenuRef} style={{ position: 'relative' }}>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setActiveId(null);
-                    setDraft(null);
-                  }}
+                  className="studio-subtle-btn"
+                  onClick={() => setShowPdfMenu((v) => !v)}
                 >
-                  <ArrowLeft size={14} /> All Dashboards
+                  <FileDown size={13} />
+                  <span>Export PDF</span>
+                  <ChevronDown size={12} style={{ opacity: 0.65 }} />
                 </button>
-                <input
-                  className="input"
-                  style={{ fontWeight: 700, fontSize: 14, width: 260, padding: '6px 10px' }}
-                  value={draft.title}
-                  onChange={(e) => updateDraft((p) => ({ ...p, title: e.target.value }))}
-                  aria-label="Dashboard title"
-                />
-                {availableAccounts.length > 0 && (
-                  <div ref={accountPickerRef} style={{ position: 'relative' }}>
+                {showPdfMenu && (
+                  <div className="studio-dropdown">
                     <button
                       type="button"
-                      className={`btn btn-sm ${(draft.accountScope || []).length > 0 ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => setShowAccountPicker((v) => !v)}
-                      title="Choose which connected account(s) power this dashboard"
+                      onClick={() => {
+                        setShowPdfMenu(false);
+                        triggerVectorPdfExport('landscape_16_9', draft.title);
+                      }}
                     >
-                      <Filter size={13} />
-                      {(draft.accountScope || []).length === 0
-                        ? 'All Accounts'
-                        : (draft.accountScope || []).length === 1
-                        ? `Account: ${draft.accountScope[0]}`
-                        : `${draft.accountScope.length} Accounts`}
-                      <ChevronDown size={13} />
+                      <Monitor size={13} />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>16:9 Slide Deck (Landscape)</div>
+                        <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>One dashboard page per slide</div>
+                      </div>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPdfMenu(false);
+                        triggerVectorPdfExport('portrait_letter', draft.title);
+                      }}
+                    >
+                      <FileText size={13} />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>Portrait Report (Letter)</div>
+                        <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Executive document layout</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`studio-save-btn ${dirty ? 'has-changes' : 'is-saved'}`}
+                disabled={saving || !dirty}
+                onClick={() => void handleSaveDraft()}
+              >
+                {dirty ? <Save size={13} /> : <Check size={13} />}
+                <span>{saving ? 'Saving…' : dirty ? 'Save Changes' : 'Saved'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Tier 2: Page Tabs + Unified Data Context Strip + Builder Controls */}
+          <div className="studio-cmd-bottom">
+            <div className="studio-cmd-tabs">
+              {draft.pages.map((page) => {
+                const isActive = page.id === activePageId;
+                return (
+                  <div
+                    key={page.id}
+                    className={`studio-page-tab ${isActive ? 'active' : ''}`}
+                    onClick={() => setActivePageId(page.id)}
+                  >
+                    {isActive ? (
+                      <input
+                        value={page.title}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateDraft((p) => ({
+                            ...p,
+                            pages: p.pages.map((pg) => (pg.id === page.id ? { ...pg, title: val } : pg)),
+                          }));
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          font: 'inherit',
+                          fontWeight: 700,
+                          color: 'inherit',
+                          width: Math.max(64, Math.min(200, page.title.length * 7.8)),
+                          outline: 'none',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Click to rename page"
+                      />
+                    ) : (
+                      <span>{page.title}</span>
+                    )}
+                    {draft.pages.length > 1 && (
+                      <button
+                        type="button"
+                        className="studio-tab-x"
+                        title="Remove page"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeletePage(page.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button type="button" className="studio-add-page-btn" onClick={handleAddPage} title="Add a new report page">
+                <Plus size={12} />
+                <span>Page</span>
+              </button>
+            </div>
+
+            <div className="studio-cmd-controls">
+              {/* Unified Data Scope Strip: Accounts + Client + Date Range + Refresh */}
+              <div className="studio-data-bar">
+                {availableAccounts.length > 0 && (
+                  <div ref={accountPickerRef} style={{ position: 'relative' }}>
+                    {(() => {
+                      const activeScope = draft.accountScope || [];
+                      const singleAcc =
+                        activeScope.length === 1
+                          ? availableAccounts.find((a) => a.value === activeScope[0])
+                          : null;
+                      return (
+                        <button
+                          type="button"
+                          className={`studio-data-segment ${activeScope.length > 0 ? 'has-filter' : ''}`}
+                          onClick={() => setShowAccountPicker((v) => !v)}
+                          title="Choose which connected account(s) power this dashboard"
+                        >
+                          {singleAcc ? (
+                            <span className="studio-platform-dot" style={{ background: singleAcc.color }} />
+                          ) : (
+                            <Filter size={12} style={{ opacity: 0.65 }} />
+                          )}
+                          <span className="studio-data-label">
+                            {activeScope.length === 0
+                              ? 'All Accounts'
+                              : activeScope.length === 1
+                              ? activeScope[0]
+                              : `${activeScope.length} Accounts`}
+                          </span>
+                          <ChevronDown size={12} style={{ opacity: 0.55 }} />
+                        </button>
+                      );
+                    })()}
                     {showAccountPicker && (
                       <div className="studio-dropdown studio-account-dropdown">
                         <div className="flex-between" style={{ gap: 6 }}>
@@ -530,204 +697,94 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     )}
                   </div>
                 )}
+
                 {availableClients.length > 0 && (
+                  <>
+                    <span className="studio-data-divider" />
+                    <select
+                      className="studio-data-select"
+                      value={draft.clientScope || ''}
+                      onChange={(e) => updateDraft((p) => ({ ...p, clientScope: e.target.value || null }))}
+                      title="Lock dashboard to a specific Client Tag"
+                    >
+                      <option value="">All Clients</option>
+                      {availableClients.map((cl) => (
+                        <option key={cl} value={cl}>
+                          {cl}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                {availableAccounts.length > 0 && <span className="studio-data-divider" />}
+
+                <label className="studio-data-date-wrap" title="Report date range">
+                  <Calendar size={12} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
                   <select
-                    className="select select-inline"
-                    value={draft.clientScope || ''}
-                    onChange={(e) => updateDraft((p) => ({ ...p, clientScope: e.target.value || null }))}
-                    title="Lock dashboard to a specific Client Tag"
+                    className="studio-data-select"
+                    value={datePreset}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDatePreset(v);
+                      if (v !== 'custom') {
+                        updateDraft((p) => ({ ...p, defaultDatePreset: v as DatePreset }));
+                      }
+                    }}
                   >
-                    <option value="">All Clients (Blended)</option>
-                    {availableClients.map((cl) => (
-                      <option key={cl} value={cl}>
-                        Client: {cl}
+                    {DATE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
                       </option>
                     ))}
+                    <option value="custom">Custom range…</option>
                   </select>
-                )}
-              </div>
+                </label>
 
-              <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingWidget('new')}
-                >
-                  <Plus size={14} /> Add Widget
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setShowThemeDrawer(true)}
-                >
-                  <Palette size={14} /> Theme &amp; Layout
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setShowShareModal(true)}
-                >
-                  <Share2 size={14} /> Share {draft.shareCount > 0 ? `(${draft.shareCount})` : ''}
-                </button>
-
-                {/* Dual-Mode PDF Export Dropdown */}
-                <div ref={pdfMenuRef} style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowPdfMenu((v) => !v)}
-                  >
-                    <FileDown size={14} /> Export PDF
-                  </button>
-                  {showPdfMenu && (
-                    <div className="studio-dropdown">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPdfMenu(false);
-                          triggerVectorPdfExport('landscape_16_9', draft.title);
-                        }}
-                      >
-                        <Monitor size={13} />
-                        <div>
-                          <div style={{ fontWeight: 600 }}>16:9 Slide Deck (Landscape)</div>
-                          <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>One dashboard page per slide</div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPdfMenu(false);
-                          triggerVectorPdfExport('portrait_letter', draft.title);
-                        }}
-                      >
-                        <FileText size={13} />
-                        <div>
-                          <div style={{ fontWeight: 600 }}>Portrait Report (Letter)</div>
-                          <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Executive document layout</div>
-                        </div>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <span className="studio-data-divider" />
 
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={saving}
-                  onClick={() => void handleSaveDraft()}
-                >
-                  <Save size={14} />
-                  {saving ? 'Saving…' : dirty ? 'Save Changes *' : 'Saved'}
-                </button>
-              </div>
-            </div>
-
-            {/* Second Row: Page Tabs + Date Range Picker */}
-            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-              <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                {draft.pages.map((page) => {
-                  const isActive = page.id === activePageId;
-                  return (
-                    <div
-                      key={page.id}
-                      className={`studio-page-tab ${isActive ? 'active' : ''}`}
-                      onClick={() => setActivePageId(page.id)}
-                    >
-                      {isActive ? (
-                        <input
-                          value={page.title}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            updateDraft((p) => ({
-                              ...p,
-                              pages: p.pages.map((pg) => (pg.id === page.id ? { ...pg, title: val } : pg)),
-                            }));
-                          }}
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            font: 'inherit',
-                            fontWeight: 700,
-                            color: 'inherit',
-                            width: Math.max(70, page.title.length * 8),
-                            outline: 'none',
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      ) : (
-                        <span>{page.title}</span>
-                      )}
-                      {draft.pages.length > 1 && (
-                        <button
-                          type="button"
-                          className="studio-tab-x"
-                          title="Remove page"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeletePage(page.id);
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddPage}>
-                  <Plus size={12} /> Add Page
-                </button>
-              </div>
-
-              <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <select
-                  className="select select-inline"
-                  value={datePreset}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setDatePreset(v);
-                    if (v !== 'custom') {
-                      updateDraft((p) => ({ ...p, defaultDatePreset: v as DatePreset }));
-                    }
-                  }}
-                >
-                  {DATE_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value="custom">Custom range…</option>
-                </select>
-                {datePreset === 'custom' && (
-                  <div className="date-range-inputs">
-                    <Calendar size={13} style={{ color: 'var(--ink-muted)' }} />
-                    <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
-                    <span>→</span>
-                    <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="studio-data-icon-btn"
                   disabled={querying}
                   onClick={() => void runQueries()}
-                  title="Refresh live widget data"
+                  title="Refresh live data"
                 >
-                  <RefreshCw size={13} className={querying ? 'spin' : ''} />
+                  <RefreshCw size={12} className={querying ? 'spin' : ''} />
                 </button>
-                <a
-                  href={`/d/${draft.slug}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-ghost btn-sm"
-                  title="Open white-label client viewer in a new tab"
+              </div>
+
+              {datePreset === 'custom' && (
+                <div className="date-range-inputs" style={{ padding: '3px 8px' }}>
+                  <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                  <span>→</span>
+                  <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                </div>
+              )}
+
+              {/* Builder Tools: Theme + Add Widget */}
+              <div className="studio-builder-actions">
+                <button
+                  type="button"
+                  className="studio-subtle-btn"
+                  onClick={() => setShowThemeDrawer(true)}
+                  title="Customize theme, colors, fonts & page format"
                 >
-                  <ExternalLink size={13} /> Preview Client View
-                </a>
+                  <Palette size={13} />
+                  <span>Theme</span>
+                </button>
+                <button
+                  type="button"
+                  className="studio-add-widget-btn"
+                  onClick={() => setEditingWidget('new')}
+                >
+                  <Plus size={13} />
+                  <span>Add Widget</span>
+                </button>
               </div>
             </div>
           </div>
-        </section>
+        </header>
 
         {/* Live Themeable Canvas + Multi-Page Print Layout */}
         <DashboardCanvas
