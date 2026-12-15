@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Database } from './index.js';
 import type {
   ApiKeySummary,
@@ -14,6 +15,14 @@ import type {
   SyncMode,
   SyncRunRecord,
 } from '../../shared/types.js';
+import {
+  DEFAULT_DASHBOARD_THEME,
+  type DashboardLayoutMode,
+  type DashboardPage,
+  type DashboardShareRecord,
+  type DashboardSummary,
+  type DashboardTheme,
+} from '../../shared/dashboards.js';
 import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
 
 export interface StoredConnection extends ConnectionSummary {
@@ -907,6 +916,276 @@ export class Repository {
     return {
       connectorId: String(row.connector_id) as ConnectorId,
       metadata: (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // UNO Studio Dashboards & Sharing
+  // ---------------------------------------------------------------------------
+
+  async listDashboards(): Promise<DashboardSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT d.*,
+              (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+       FROM dashboards d
+       ORDER BY d.updated_at DESC`
+    );
+    return res.rows.map((r) => this.mapDashboardSummary(r));
+  }
+
+  async getDashboardById(id: string): Promise<DashboardSummary | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT d.*,
+              (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+       FROM dashboards d
+       WHERE d.id = $1`,
+      [id]
+    );
+    return res.rows[0] ? this.mapDashboardSummary(res.rows[0]) : null;
+  }
+
+  async getDashboardBySlug(
+    slug: string
+  ): Promise<{ dashboard: DashboardSummary; passcodeHash: string | null } | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT d.*,
+              (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+       FROM dashboards d
+       WHERE d.slug = $1`,
+      [slug]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      dashboard: this.mapDashboardSummary(row),
+      passcodeHash: row.link_passcode_hash ? String(row.link_passcode_hash) : null,
+    };
+  }
+
+  async createDashboard(input: {
+    title: string;
+    description?: string;
+    clientScope?: string | null;
+    defaultDatePreset?: DatePreset;
+    layoutMode?: DashboardLayoutMode;
+    isPublicLink?: boolean;
+    theme: DashboardTheme;
+    pages: DashboardPage[];
+  }): Promise<DashboardSummary> {
+    const id = createId('dash');
+    const slug = crypto.randomBytes(9).toString('base64url');
+    await this.db.query(
+      `INSERT INTO dashboards (
+        id, slug, title, description, client_scope, default_date_preset,
+        layout_mode, is_public_link, theme_json, pages_json
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb)`,
+      [
+        id,
+        slug,
+        input.title,
+        input.description || '',
+        input.clientScope ?? null,
+        input.defaultDatePreset || 'last_30d',
+        input.layoutMode || 'landscape_16_9',
+        Boolean(input.isPublicLink),
+        JSON.stringify(input.theme),
+        JSON.stringify(input.pages),
+      ]
+    );
+    const created = await this.getDashboardById(id);
+    if (!created) throw new Error('Failed to load created dashboard');
+    return created;
+  }
+
+  async updateDashboard(
+    id: string,
+    patch: {
+      title?: string;
+      description?: string;
+      clientScope?: string | null;
+      defaultDatePreset?: DatePreset;
+      layoutMode?: DashboardLayoutMode;
+      isPublicLink?: boolean;
+      passcodeHash?: string | null;
+      theme?: DashboardTheme;
+      pages?: DashboardPage[];
+    }
+  ): Promise<DashboardSummary | null> {
+    const sets: string[] = ['updated_at = NOW()'];
+    const params: unknown[] = [id];
+
+    const addField = (col: string, val: unknown, isJson = false) => {
+      params.push(val);
+      sets.push(`${col} = $${params.length}${isJson ? '::jsonb' : ''}`);
+    };
+
+    if (patch.title !== undefined) addField('title', patch.title);
+    if (patch.description !== undefined) addField('description', patch.description);
+    if (patch.clientScope !== undefined) addField('client_scope', patch.clientScope);
+    if (patch.defaultDatePreset !== undefined) addField('default_date_preset', patch.defaultDatePreset);
+    if (patch.layoutMode !== undefined) addField('layout_mode', patch.layoutMode);
+    if (patch.isPublicLink !== undefined) addField('is_public_link', patch.isPublicLink);
+    if (patch.passcodeHash !== undefined) addField('link_passcode_hash', patch.passcodeHash);
+    if (patch.theme !== undefined) addField('theme_json', JSON.stringify(patch.theme), true);
+    if (patch.pages !== undefined) addField('pages_json', JSON.stringify(patch.pages), true);
+
+    const res = await this.db.query(`UPDATE dashboards SET ${sets.join(', ')} WHERE id = $1`, params);
+    if (res.rowCount === 0) return null;
+    return this.getDashboardById(id);
+  }
+
+  async deleteDashboard(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM dashboards WHERE id = $1', [id]);
+    return res.rowCount > 0;
+  }
+
+  async listDashboardShares(dashboardId: string): Promise<DashboardShareRecord[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM dashboard_shares WHERE dashboard_id = $1 ORDER BY invited_at DESC',
+      [dashboardId]
+    );
+    return res.rows.map((r) => this.mapDashboardShare(r));
+  }
+
+  async findDashboardShareByEmail(dashboardId: string, email: string): Promise<DashboardShareRecord | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM dashboard_shares WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2)',
+      [dashboardId, email.trim()]
+    );
+    return res.rows[0] ? this.mapDashboardShare(res.rows[0]) : null;
+  }
+
+  async upsertDashboardShare(input: {
+    dashboardId: string;
+    email: string;
+    role: 'viewer' | 'editor';
+    clientScopeOverride?: string | null;
+  }): Promise<DashboardShareRecord> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const id = createId('dsh');
+    await this.db.query(
+      `INSERT INTO dashboard_shares (id, dashboard_id, email, role, client_scope_override)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (dashboard_id, email) DO UPDATE SET
+         role = EXCLUDED.role,
+         client_scope_override = EXCLUDED.client_scope_override,
+         invited_at = NOW()`,
+      [id, input.dashboardId, normalizedEmail, input.role, input.clientScopeOverride ?? null]
+    );
+    const saved = await this.findDashboardShareByEmail(input.dashboardId, normalizedEmail);
+    if (!saved) throw new Error('Failed to load saved dashboard share');
+    return saved;
+  }
+
+  async deleteDashboardShare(dashboardId: string, shareId: string): Promise<boolean> {
+    const res = await this.db.query(
+      'DELETE FROM dashboard_shares WHERE dashboard_id = $1 AND id = $2',
+      [dashboardId, shareId]
+    );
+    return res.rowCount > 0;
+  }
+
+  async recordDashboardView(dashboardId: string, viewerEmail?: string): Promise<void> {
+    await this.db.query(
+      'UPDATE dashboards SET total_views = total_views + 1, last_viewed_at = NOW() WHERE id = $1',
+      [dashboardId]
+    );
+    if (viewerEmail) {
+      await this.db.query(
+        'UPDATE dashboard_shares SET view_count = view_count + 1, last_viewed_at = NOW() WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2)',
+        [dashboardId, viewerEmail]
+      );
+    }
+  }
+
+  async createDashboardAuthCode(input: {
+    dashboardId: string;
+    email: string;
+    codeHash: string;
+    magicTokenHash: string;
+    ttlMinutes?: number;
+  }): Promise<void> {
+    const id = createId('dcode');
+    const expiresAt = new Date(Date.now() + (input.ttlMinutes || 15) * 60 * 1000);
+    await this.db.query(
+      `INSERT INTO dashboard_auth_codes (id, dashboard_id, email, code_hash, magic_token_hash, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, input.dashboardId, input.email.trim().toLowerCase(), input.codeHash, input.magicTokenHash, expiresAt]
+    );
+  }
+
+  async consumeDashboardAuthCode(input: {
+    dashboardId: string;
+    email?: string;
+    codeHash?: string;
+    magicTokenHash?: string;
+  }): Promise<string | null> {
+    let res;
+    if (input.magicTokenHash) {
+      res = await this.db.query<Record<string, unknown>>(
+        `UPDATE dashboard_auth_codes
+         SET used_at = NOW()
+         WHERE id = (
+           SELECT id FROM dashboard_auth_codes
+           WHERE dashboard_id = $1 AND magic_token_hash = $2 AND used_at IS NULL AND expires_at > NOW()
+           ORDER BY created_at DESC LIMIT 1
+         )
+         RETURNING email`,
+        [input.dashboardId, input.magicTokenHash]
+      );
+    } else if (input.email && input.codeHash) {
+      res = await this.db.query<Record<string, unknown>>(
+        `UPDATE dashboard_auth_codes
+         SET used_at = NOW()
+         WHERE id = (
+           SELECT id FROM dashboard_auth_codes
+           WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2) AND code_hash = $3 AND used_at IS NULL AND expires_at > NOW()
+           ORDER BY created_at DESC LIMIT 1
+         )
+         RETURNING email`,
+        [input.dashboardId, input.email.trim(), input.codeHash]
+      );
+    } else {
+      return null;
+    }
+    return res.rows[0]?.email ? String(res.rows[0].email) : null;
+  }
+
+  private mapDashboardSummary(r: Record<string, unknown>): DashboardSummary {
+    const rawTheme = (typeof r.theme_json === 'object' && r.theme_json !== null
+      ? r.theme_json
+      : {}) as Partial<DashboardTheme>;
+    const rawPages = Array.isArray(r.pages_json) ? (r.pages_json as DashboardPage[]) : [];
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      description: String(r.description || ''),
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      defaultDatePreset: (r.default_date_preset ? String(r.default_date_preset) : 'last_30d') as DatePreset,
+      layoutMode: (r.layout_mode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9') as DashboardLayoutMode,
+      isPublicLink: Boolean(r.is_public_link),
+      hasPasscode: Boolean(r.link_passcode_hash),
+      theme: { ...DEFAULT_DASHBOARD_THEME, ...rawTheme },
+      pages: rawPages,
+      shareCount: Number(r.share_count || 0),
+      totalViews: Number(r.total_views || 0),
+      lastViewedAt: toIso(r.last_viewed_at),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  private mapDashboardShare(r: Record<string, unknown>): DashboardShareRecord {
+    return {
+      id: String(r.id),
+      dashboardId: String(r.dashboard_id),
+      email: String(r.email),
+      role: r.role === 'editor' ? 'editor' : 'viewer',
+      clientScopeOverride: r.client_scope_override ? String(r.client_scope_override) : null,
+      invitedAt: toIso(r.invited_at) || new Date().toISOString(),
+      lastViewedAt: toIso(r.last_viewed_at),
+      viewCount: Number(r.view_count || 0),
     };
   }
 }

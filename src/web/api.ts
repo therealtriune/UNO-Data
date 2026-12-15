@@ -180,6 +180,134 @@ export const api = {
     }),
   revokeApiKey: (id: string) => request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
 
+  // UNO Studio Dashboards (Admin)
+  listDashboards: () =>
+    request<{
+      dashboards: import('../shared/dashboards').DashboardSummary[];
+      emailConfigured: boolean;
+      fromEmail: string;
+    }>('/api/dashboards'),
+  createDashboard: (body: Record<string, unknown>) =>
+    request<{ dashboard: import('../shared/dashboards').DashboardSummary }>('/api/dashboards', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getDashboard: (id: string) =>
+    request<{
+      dashboard: import('../shared/dashboards').DashboardSummary;
+      shares: import('../shared/dashboards').DashboardShareRecord[];
+      emailConfigured: boolean;
+      fromEmail: string;
+    }>(`/api/dashboards/${id}`),
+  updateDashboard: (id: string, body: Record<string, unknown>) =>
+    request<{ dashboard: import('../shared/dashboards').DashboardSummary }>(`/api/dashboards/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  cloneDashboard: (id: string, body: { title?: string; clientScope?: string | null }) =>
+    request<{ dashboard: import('../shared/dashboards').DashboardSummary }>(`/api/dashboards/${id}/clone`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteDashboard: (id: string) => request<{ ok: boolean }>(`/api/dashboards/${id}`, { method: 'DELETE' }),
+  queryDashboardWidgets: (
+    id: string,
+    body: {
+      pageId?: string;
+      pages?: import('../shared/dashboards').DashboardPage[];
+      datePreset?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      clientFilter?: string | null;
+      sourceFilter?: string | null;
+    }
+  ) =>
+    request<{ results: Record<string, import('../shared/dashboards').WidgetQueryResult> }>(
+      `/api/dashboards/${id}/query`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
+  listDashboardShares: (id: string) =>
+    request<{
+      shares: import('../shared/dashboards').DashboardShareRecord[];
+      emailConfigured: boolean;
+      fromEmail: string;
+    }>(`/api/dashboards/${id}/shares`),
+  addDashboardShare: (
+    id: string,
+    body: {
+      email: string;
+      role?: 'viewer' | 'editor';
+      clientScopeOverride?: string | null;
+      sendEmail?: boolean;
+      note?: string;
+    }
+  ) =>
+    request<{
+      share: import('../shared/dashboards').DashboardShareRecord;
+      shareUrl: string;
+      emailStatus: { sent: boolean; warning?: string };
+    }>(`/api/dashboards/${id}/shares`, { method: 'POST', body: JSON.stringify(body) }),
+  deleteDashboardShare: (id: string, shareId: string) =>
+    request<{ ok: boolean }>(`/api/dashboards/${id}/shares/${shareId}`, { method: 'DELETE' }),
+
+  // UNO Studio Public / Shared Client Viewer
+  getPublicDashboard: (slug: string) =>
+    request<{
+      authorized: boolean;
+      accessMode?: 'admin' | 'public_link' | 'email_share';
+      viewerEmail?: string | null;
+      role?: 'viewer' | 'editor';
+      enforcedClientScope?: string | null;
+      requiresEmail?: boolean;
+      requiresPasscode?: boolean;
+      emailConfigured?: boolean;
+      dashboard?: import('../shared/dashboards').DashboardSummary;
+      preview?: {
+        id: string;
+        slug: string;
+        title: string;
+        description: string;
+        layoutMode: import('../shared/dashboards').DashboardLayoutMode;
+        isPublicLink: boolean;
+        hasPasscode: boolean;
+        theme: import('../shared/dashboards').DashboardTheme;
+      };
+    }>(`/api/public/dashboards/${encodeURIComponent(slug)}`),
+  requestPublicDashboardCode: (slug: string, email: string) =>
+    request<{ ok: boolean; sent: boolean; message?: string; warning?: string; devCode?: string }>(
+      `/api/public/dashboards/${encodeURIComponent(slug)}/request-code`,
+      { method: 'POST', body: JSON.stringify({ email }) }
+    ),
+  verifyPublicDashboardCode: (slug: string, body: { email?: string; code?: string; magicToken?: string }) =>
+    request<{
+      ok: boolean;
+      viewerEmail: string;
+      role: 'viewer' | 'editor';
+      dashboard: import('../shared/dashboards').DashboardSummary;
+    }>(`/api/public/dashboards/${encodeURIComponent(slug)}/verify-code`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  verifyPublicDashboardPasscode: (slug: string, passcode: string) =>
+    request<{ ok: boolean; dashboard: import('../shared/dashboards').DashboardSummary }>(
+      `/api/public/dashboards/${encodeURIComponent(slug)}/verify-passcode`,
+      { method: 'POST', body: JSON.stringify({ passcode }) }
+    ),
+  queryPublicDashboard: (
+    slug: string,
+    body: {
+      pageId?: string;
+      datePreset?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      sourceFilter?: string | null;
+    }
+  ) =>
+    request<{ results: Record<string, import('../shared/dashboards').WidgetQueryResult> }>(
+      `/api/public/dashboards/${encodeURIComponent(slug)}/query`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
+
   previewWindsorQuery: async (queryPath: string) => {
     const res = await fetch(queryPath);
     const contentType = res.headers.get('content-type') || '';

@@ -21,6 +21,10 @@ describe('UNO Data full API integration', () => {
     adminPassword: null,
     enableEmbeddedWorker: false,
     syncAlertWebhookUrl: null,
+    email: {
+      resendApiKey: null,
+      fromEmail: 'UNO Data Reports <reports@unomarketing.net>',
+    },
     oauth: {
       meta: {},
       google: {},
@@ -220,5 +224,73 @@ describe('UNO Data full API integration', () => {
     expect(csvBdRes.headers['content-type']).toContain('text/csv');
     expect(csvBdRes.text).toContain('breakdown_type');
     expect(csvBdRes.text).toContain('dimension_1');
+  });
+
+  it('creates, customizes, queries, clones, and shares UNO Studio dashboards with email access control', async () => {
+    // 1. Create dashboard from executive template
+    const createRes = await request(app).post('/api/dashboards').send({
+      title: 'Keck Executive Deck',
+      templateId: 'executive_overview',
+      clientScope: 'Keck Medicine USC',
+      layoutMode: 'landscape_16_9',
+    });
+    expect(createRes.status).toBe(201);
+    const dash = createRes.body.dashboard;
+    expect(dash.title).toBe('Keck Executive Deck');
+    expect(dash.pages.length).toBe(2);
+    expect(dash.layoutMode).toBe('landscape_16_9');
+
+    // 2. Query widgets on the dashboard
+    const queryRes = await request(app)
+      .post(`/api/dashboards/${dash.id}/query`)
+      .send({ datePreset: 'last_14d' });
+    expect(queryRes.status).toBe(200);
+    expect(queryRes.body.results.w_kpi_spend).toBeDefined();
+    expect(queryRes.body.results.w_kpi_spend.totals.spend).toBeGreaterThan(0);
+    expect(Array.isArray(queryRes.body.results.w_trend.rows)).toBe(true);
+    expect(queryRes.body.results.w_trend.rows.length).toBeGreaterThan(0);
+
+    // 3. Customize theme & layout mode
+    const patchRes = await request(app).patch(`/api/dashboards/${dash.id}`).send({
+      layoutMode: 'portrait_letter',
+      theme: { ...dash.theme, presetId: 'executive_dark', pageBg: '#0E1117' },
+    });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.dashboard.layoutMode).toBe('portrait_letter');
+    expect(patchRes.body.dashboard.theme.pageBg).toBe('#0E1117');
+
+    // 4. Invite an email address & request passwordless sign-in code
+    const shareRes = await request(app)
+      .post(`/api/dashboards/${dash.id}/shares`)
+      .send({ email: 'client@keck.usc.edu', role: 'viewer', sendEmail: false });
+    expect(shareRes.status).toBe(201);
+    expect(shareRes.body.share.email).toBe('client@keck.usc.edu');
+
+    // Uninvited email is rejected
+    const badCodeRes = await request(app)
+      .post(`/api/public/dashboards/${dash.slug}/request-code`)
+      .send({ email: 'stranger@example.com' });
+    expect(badCodeRes.status).toBe(403);
+
+    // Invited email gets a 6-digit devCode when RESEND_API_KEY is unset and verifies cleanly
+    const codeRes = await request(app)
+      .post(`/api/public/dashboards/${dash.slug}/request-code`)
+      .send({ email: 'client@keck.usc.edu' });
+    expect(codeRes.status).toBe(200);
+    expect(codeRes.body.devCode).toMatch(/^\d{6}$/);
+
+    const verifyRes = await request(app)
+      .post(`/api/public/dashboards/${dash.slug}/verify-code`)
+      .send({ email: 'client@keck.usc.edu', code: codeRes.body.devCode });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.viewerEmail).toBe('client@keck.usc.edu');
+
+    // 5. Clone dashboard for another client
+    const cloneRes = await request(app)
+      .post(`/api/dashboards/${dash.id}/clone`)
+      .send({ title: 'Spoken Med Spa Deck', clientScope: 'Spoken Med Spa' });
+    expect(cloneRes.status).toBe(201);
+    expect(cloneRes.body.dashboard.clientScope).toBe('Spoken Med Spa');
+    expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 });

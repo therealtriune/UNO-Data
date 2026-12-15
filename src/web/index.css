@@ -1450,3 +1450,337 @@ a:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   UNO Studio — Custom Dashboards, Theme Drawer & Vector Multi-Page PDF Print
+   ============================================================================ */
+
+.modal-dialog.modal-lg {
+  max-width: 680px;
+}
+
+.studio-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.studio-drawer {
+  width: 100%;
+  max-width: 420px;
+  height: 100vh;
+  background: var(--warm-white);
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: -8px 0 32px rgba(20, 14, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.studio-drawer .modal-body {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.studio-type-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms, background 140ms;
+}
+
+.studio-type-btn:hover {
+  border-color: var(--coral);
+}
+
+.studio-type-btn.active {
+  border-color: var(--coral);
+  background: rgba(250, 111, 97, 0.1);
+  color: var(--ink);
+}
+
+.studio-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.studio-color-row input[type='color'] {
+  width: 24px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.studio-page-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.studio-page-tab.active {
+  border-color: var(--coral);
+  background: rgba(250, 111, 97, 0.12);
+  color: var(--ink);
+}
+
+.studio-tab-x {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  opacity: 0.65;
+}
+
+.studio-tab-x:hover {
+  opacity: 1;
+}
+
+.studio-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 240px;
+  background: var(--warm-white);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-dropdown button {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.studio-dropdown button:hover {
+  background: var(--bg-subtle);
+}
+
+.studio-canvas-root {
+  width: 100%;
+}
+
+.studio-canvas-sheet {
+  margin: 0 auto;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  padding: 24px 26px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.studio-canvas-sheet.mode-landscape {
+  max-width: 1280px;
+}
+
+.studio-canvas-sheet.mode-portrait {
+  max-width: 880px;
+}
+
+.studio-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.studio-sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  font-size: 11px;
+}
+
+.studio-grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.studio-widget-card {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 140ms, transform 140ms;
+  break-inside: avoid;
+}
+
+.studio-widget-card.drag-over {
+  transform: scale(0.99);
+}
+
+.studio-widget-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-drag-handle {
+  cursor: grab;
+  opacity: 0.45;
+  display: inline-flex;
+  align-items: center;
+}
+
+.studio-drag-handle:hover {
+  opacity: 0.9;
+}
+
+.studio-widget-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.25;
+  transition: opacity 140ms;
+}
+
+.studio-widget-card:hover .studio-widget-actions {
+  opacity: 1;
+}
+
+.studio-icon-btn {
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 3px 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.studio-icon-btn:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.studio-icon-btn.danger:hover {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.4);
+}
+
+.studio-widget-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  padding: 20px 10px;
+  text-align: center;
+}
+
+.studio-print-all-container {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .studio-grid-12 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .studio-widget-card {
+    grid-column: span 6 / span 6 !important;
+  }
+}
+
+/* Precision Vector PDF Export (@media print) */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .sidebar,
+  .topbar,
+  .toast-stack,
+  .no-print,
+  .studio-screen-sheet {
+    display: none !important;
+  }
+
+  body,
+  .app-shell,
+  .main-area,
+  .page-content,
+  .shared-viewer-shell {
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    min-height: 0 !important;
+  }
+
+  .studio-print-all-container {
+    display: block !important;
+  }
+
+  .studio-print-sheet {
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 22px 28px !important;
+    margin: 0 !important;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .studio-print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .studio-grid-12 {
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+  }
+}

@@ -1,0 +1,627 @@
+import crypto from 'node:crypto';
+import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
+import {
+  DASHBOARD_TEMPLATES,
+  DASHBOARD_THEME_PRESETS,
+  DEFAULT_DASHBOARD_THEME,
+  type DashboardLayoutMode,
+  type DashboardPage,
+  type DashboardSummary,
+  type DashboardTheme,
+} from '../../shared/dashboards.js';
+import type { DatePreset } from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
+import { hashApiKey, signViewerToken, verifyViewerToken } from '../crypto.js';
+import type { Repository } from '../db/repository.js';
+import { executeDashboardWidgets } from '../services/dashboard-query.js';
+import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
+import { isAdminAuthenticated } from './auth.js';
+
+const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
+
+function parseCookies(header?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = decodeURIComponent(part.slice(idx + 1).trim());
+    out[key] = val;
+  }
+  return out;
+}
+
+function getViewerSigningSecret(config: AppConfig): string {
+  return config.encryptionKey || config.adminPassword || 'uno-studio-viewer-secret-key';
+}
+
+function getViewerSession(req: Request, dashboardId: string, config: AppConfig) {
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[`${VIEWER_COOKIE_PREFIX}${dashboardId}`];
+  const payload = verifyViewerToken(raw, getViewerSigningSecret(config));
+  if (!payload || payload.dashboardId !== dashboardId) return null;
+  return payload;
+}
+
+function setViewerCookie(
+  res: Response,
+  dashboardId: string,
+  payload: { email: string; role: 'viewer' | 'editor'; clientScope?: string | null },
+  config: AppConfig
+) {
+  const exp = Date.now() + 14 * 24 * 60 * 60 * 1000; // 14 days
+  const token = signViewerToken(
+    {
+      dashboardId,
+      email: payload.email,
+      role: payload.role,
+      clientScope: payload.clientScope ?? null,
+      exp,
+    },
+    getViewerSigningSecret(config)
+  );
+  const isProd = process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    `${VIEWER_COOKIE_PREFIX}${dashboardId}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${isProd ? '; Secure' : ''}`
+  );
+}
+
+const createDashboardSchema = z.object({
+  title: z.string().min(1).max(160),
+  description: z.string().max(500).optional(),
+  templateId: z.string().optional(),
+  clientScope: z.string().max(160).nullable().optional(),
+  defaultDatePreset: z.string().optional(),
+  layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
+  theme: z.record(z.unknown()).optional(),
+  pages: z.array(z.record(z.unknown())).optional(),
+});
+
+const updateDashboardSchema = z.object({
+  title: z.string().min(1).max(160).optional(),
+  description: z.string().max(500).optional(),
+  clientScope: z.string().max(160).nullable().optional(),
+  defaultDatePreset: z.string().optional(),
+  layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
+  isPublicLink: z.boolean().optional(),
+  passcode: z.string().max(80).nullable().optional(),
+  theme: z.record(z.unknown()).optional(),
+  pages: z.array(z.record(z.unknown())).optional(),
+});
+
+const shareSchema = z.object({
+  email: z.string().email().max(200),
+  role: z.enum(['viewer', 'editor']).optional(),
+  clientScopeOverride: z.string().max(160).nullable().optional(),
+  sendEmail: z.boolean().optional(),
+  note: z.string().max(400).optional(),
+});
+
+export function createDashboardsAdminRouter(repo: Repository, config: AppConfig): Router {
+  const router = Router();
+
+  router.get('/', async (_req, res) => {
+    try {
+      const dashboards = await repo.listDashboards();
+      return res.json({
+        dashboards,
+        emailConfigured: Boolean(config.email.resendApiKey),
+        fromEmail: config.email.fromEmail,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/', async (req, res) => {
+    try {
+      const parsed = createDashboardSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid dashboard payload', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      const template =
+        DASHBOARD_TEMPLATES.find((t) => t.id === d.templateId) || DASHBOARD_TEMPLATES[0];
+      const themePreset =
+        DASHBOARD_THEME_PRESETS.find((p) => p.id === template.defaultThemeId)?.theme ||
+        DEFAULT_DASHBOARD_THEME;
+
+      const pages: DashboardPage[] = d.pages
+        ? (d.pages as unknown as DashboardPage[])
+        : JSON.parse(JSON.stringify(template.pages));
+
+      const theme: DashboardTheme = d.theme
+        ? ({ ...themePreset, ...(d.theme as Partial<DashboardTheme>) } as DashboardTheme)
+        : { ...themePreset };
+
+      const created = await repo.createDashboard({
+        title: d.title.trim(),
+        description: d.description?.trim() || template.description,
+        clientScope: d.clientScope?.trim() || null,
+        defaultDatePreset: (d.defaultDatePreset || 'last_30d') as DatePreset,
+        layoutMode: (d.layoutMode || template.layoutMode) as DashboardLayoutMode,
+        theme,
+        pages,
+      });
+
+      return res.status(201).json({ dashboard: created });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get('/:id', async (req, res) => {
+    try {
+      const dashboard = await repo.getDashboardById(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+      const shares = await repo.listDashboardShares(dashboard.id);
+      return res.json({
+        dashboard,
+        shares,
+        emailConfigured: Boolean(config.email.resendApiKey),
+        fromEmail: config.email.fromEmail,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.patch('/:id', async (req, res) => {
+    try {
+      const parsed = updateDashboardSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid dashboard update', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      const updated = await repo.updateDashboard(req.params.id, {
+        title: d.title?.trim(),
+        description: d.description,
+        clientScope: d.clientScope !== undefined ? (d.clientScope?.trim() || null) : undefined,
+        defaultDatePreset: d.defaultDatePreset as DatePreset | undefined,
+        layoutMode: d.layoutMode,
+        isPublicLink: d.isPublicLink,
+        passcodeHash:
+          d.passcode !== undefined
+            ? d.passcode && d.passcode.trim().length > 0
+              ? hashApiKey(d.passcode.trim())
+              : null
+            : undefined,
+        theme: d.theme as unknown as DashboardTheme | undefined,
+        pages: d.pages as unknown as DashboardPage[] | undefined,
+      });
+      if (!updated) return res.status(404).json({ error: 'Dashboard not found' });
+      return res.json({ dashboard: updated });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/:id/clone', async (req, res) => {
+    try {
+      const source = await repo.getDashboardById(req.params.id);
+      if (!source) return res.status(404).json({ error: 'Dashboard not found' });
+      const nextClient = typeof req.body?.clientScope === 'string' ? req.body.clientScope.trim() || null : source.clientScope;
+      const nextTitle =
+        typeof req.body?.title === 'string' && req.body.title.trim()
+          ? req.body.title.trim()
+          : nextClient
+          ? `${nextClient} — ${source.title}`
+          : `${source.title} (Copy)`;
+
+      const cloned = await repo.createDashboard({
+        title: nextTitle,
+        description: source.description,
+        clientScope: nextClient,
+        defaultDatePreset: source.defaultDatePreset,
+        layoutMode: source.layoutMode,
+        theme: JSON.parse(JSON.stringify(source.theme)),
+        pages: JSON.parse(JSON.stringify(source.pages)),
+      });
+      return res.status(201).json({ dashboard: cloned });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete('/:id', async (req, res) => {
+    const ok = await repo.deleteDashboard(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Dashboard not found' });
+    return res.json({ ok: true });
+  });
+
+  // Query all widgets on a dashboard (or a specific page) for admin Studio preview
+  router.post('/:id/query', async (req, res) => {
+    try {
+      const dashboard = await repo.getDashboardById(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+
+      const pageId = typeof req.body?.pageId === 'string' ? req.body.pageId : null;
+      const customPages = Array.isArray(req.body?.pages) ? (req.body.pages as DashboardPage[]) : dashboard.pages;
+      const targetPages = pageId ? customPages.filter((p) => p.id === pageId) : customPages;
+      const widgets = targetPages.flatMap((p) => p.widgets || []);
+
+      const results = await executeDashboardWidgets(repo, widgets, {
+        datePreset: typeof req.body?.datePreset === 'string' ? req.body.datePreset : dashboard.defaultDatePreset,
+        dateFrom: typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined,
+        dateTo: typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined,
+        clientFilter: typeof req.body?.clientFilter === 'string' ? req.body.clientFilter : dashboard.clientScope,
+        enforcedClientScope: dashboard.clientScope,
+        sourceFilter: typeof req.body?.sourceFilter === 'string' ? req.body.sourceFilter : null,
+      });
+
+      return res.json({ results });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Shares management
+  router.get('/:id/shares', async (req, res) => {
+    try {
+      const shares = await repo.listDashboardShares(req.params.id);
+      return res.json({
+        shares,
+        emailConfigured: Boolean(config.email.resendApiKey),
+        fromEmail: config.email.fromEmail,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/:id/shares', async (req, res) => {
+    try {
+      const dashboard = await repo.getDashboardById(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+
+      const parsed = shareSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      const d = parsed.data;
+      const share = await repo.upsertDashboardShare({
+        dashboardId: dashboard.id,
+        email: d.email,
+        role: d.role || 'viewer',
+        clientScopeOverride: d.clientScopeOverride?.trim() || null,
+      });
+
+      const dashboardUrl = `${config.appUrl}/d/${dashboard.slug}`;
+      let emailStatus: { sent: boolean; warning?: string } = { sent: false };
+
+      if (d.sendEmail !== false) {
+        try {
+          const mail = await sendDashboardInviteEmail(config, {
+            to: share.email,
+            dashboardTitle: dashboard.title,
+            dashboardUrl,
+            brandName: dashboard.theme.brandName,
+            role: share.role,
+            note: d.note,
+          });
+          emailStatus = { sent: mail.sent, warning: mail.warning };
+        } catch (err) {
+          emailStatus = {
+            sent: false,
+            warning: err instanceof Error ? err.message : 'Failed to send invite email',
+          };
+        }
+      }
+
+      return res.status(201).json({
+        share,
+        shareUrl: dashboardUrl,
+        emailStatus,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete('/:id/shares/:shareId', async (req, res) => {
+    const ok = await repo.deleteDashboardShare(req.params.id, req.params.shareId);
+    if (!ok) return res.status(404).json({ error: 'Share entry not found' });
+    return res.json({ ok: true });
+  });
+
+  return router;
+}
+
+export function createDashboardsPublicRouter(repo: Repository, config: AppConfig): Router {
+  const router = Router();
+
+  function sanitizeForGate(dashboard: DashboardSummary) {
+    return {
+      id: dashboard.id,
+      slug: dashboard.slug,
+      title: dashboard.title,
+      description: dashboard.description,
+      layoutMode: dashboard.layoutMode,
+      isPublicLink: dashboard.isPublicLink,
+      hasPasscode: dashboard.hasPasscode,
+      theme: dashboard.theme,
+    };
+  }
+
+  async function resolvePublicAccess(req: Request, slug: string) {
+    const found = await repo.getDashboardBySlug(slug);
+    if (!found) return null;
+    const { dashboard, passcodeHash } = found;
+
+    const isAdmin = isAdminAuthenticated(req, config);
+    if (isAdmin) {
+      return {
+        authorized: true as const,
+        accessMode: 'admin' as const,
+        viewerEmail: 'admin',
+        role: 'editor' as const,
+        enforcedClientScope: dashboard.clientScope,
+        dashboard,
+        passcodeHash,
+      };
+    }
+
+    const viewerSession = getViewerSession(req, dashboard.id, config);
+    if (viewerSession) {
+      if (viewerSession.email === 'public_link') {
+        if (dashboard.isPublicLink) {
+          return {
+            authorized: true as const,
+            accessMode: 'public_link' as const,
+            viewerEmail: null,
+            role: 'viewer' as const,
+            enforcedClientScope: dashboard.clientScope,
+            dashboard,
+            passcodeHash,
+          };
+        }
+      } else {
+        const share = await repo.findDashboardShareByEmail(dashboard.id, viewerSession.email);
+        if (share) {
+          return {
+            authorized: true as const,
+            accessMode: 'email_share' as const,
+            viewerEmail: share.email,
+            role: share.role,
+            enforcedClientScope: share.clientScopeOverride || dashboard.clientScope,
+            dashboard,
+            passcodeHash,
+          };
+        }
+      }
+    }
+
+    if (dashboard.isPublicLink && !passcodeHash) {
+      return {
+        authorized: true as const,
+        accessMode: 'public_link' as const,
+        viewerEmail: null,
+        role: 'viewer' as const,
+        enforcedClientScope: dashboard.clientScope,
+        dashboard,
+        passcodeHash,
+      };
+    }
+
+    return {
+      authorized: false as const,
+      requiresPasscode: Boolean(dashboard.isPublicLink && passcodeHash),
+      requiresEmail: !dashboard.isPublicLink,
+      dashboard,
+      passcodeHash,
+    };
+  }
+
+  // GET /api/public/dashboards/:slug — metadata + auth status (or full dashboard if authorized)
+  router.get('/:slug', async (req, res) => {
+    try {
+      const access = await resolvePublicAccess(req, req.params.slug);
+      if (!access) return res.status(404).json({ error: 'Dashboard not found' });
+
+      if (!access.authorized) {
+        return res.json({
+          authorized: false,
+          requiresEmail: access.requiresEmail,
+          requiresPasscode: access.requiresPasscode,
+          emailConfigured: Boolean(config.email.resendApiKey),
+          preview: sanitizeForGate(access.dashboard),
+        });
+      }
+
+      if (access.accessMode !== 'admin') {
+        await repo.recordDashboardView(access.dashboard.id, access.viewerEmail || undefined);
+      }
+
+      return res.json({
+        authorized: true,
+        accessMode: access.accessMode,
+        viewerEmail: access.viewerEmail,
+        role: access.role,
+        enforcedClientScope: access.enforcedClientScope,
+        dashboard: access.dashboard,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/public/dashboards/:slug/request-code — sends a 6-digit code + 1-click magic link to an invited email
+  router.post('/:slug/request-code', async (req, res) => {
+    try {
+      const found = await repo.getDashboardBySlug(req.params.slug);
+      if (!found) return res.status(404).json({ error: 'Dashboard not found' });
+      const { dashboard } = found;
+
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+
+      const share = await repo.findDashboardShareByEmail(dashboard.id, email);
+      if (!share) {
+        return res.status(403).json({
+          error: 'This email address has not been invited to this dashboard. Ask your agency contact to add it under Share.',
+        });
+      }
+
+      const code = String(crypto.randomInt(100000, 999999));
+      const magicToken = crypto.randomBytes(20).toString('base64url');
+      await repo.createDashboardAuthCode({
+        dashboardId: dashboard.id,
+        email,
+        codeHash: hashApiKey(code),
+        magicTokenHash: hashApiKey(magicToken),
+        ttlMinutes: 15,
+      });
+
+      const magicUrl = `${config.appUrl}/d/${dashboard.slug}?magic=${encodeURIComponent(magicToken)}`;
+
+      if (config.email.resendApiKey) {
+        await sendDashboardLoginCodeEmail(config, {
+          to: email,
+          dashboardTitle: dashboard.title,
+          code,
+          magicUrl,
+          brandName: dashboard.theme.brandName,
+        });
+        return res.json({
+          ok: true,
+          sent: true,
+          message: `We sent a 6-digit sign-in code and 1-click link to ${email}.`,
+        });
+      }
+
+      // If RESEND_API_KEY is not configured yet (e.g. local dev/testing), return an informative warning
+      return res.json({
+        ok: true,
+        sent: false,
+        warning: 'Email delivery (RESEND_API_KEY) is not configured yet in Railway.',
+        devCode: process.env.NODE_ENV === 'production' ? undefined : code,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/public/dashboards/:slug/verify-code — verifies 6-digit code OR magic token and sets viewer session cookie
+  router.post('/:slug/verify-code', async (req, res) => {
+    try {
+      const found = await repo.getDashboardBySlug(req.params.slug);
+      if (!found) return res.status(404).json({ error: 'Dashboard not found' });
+      const { dashboard } = found;
+
+      const magicToken = typeof req.body?.magicToken === 'string' ? req.body.magicToken.trim() : '';
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+
+      let verifiedEmail: string | null = null;
+      if (magicToken) {
+        verifiedEmail = await repo.consumeDashboardAuthCode({
+          dashboardId: dashboard.id,
+          magicTokenHash: hashApiKey(magicToken),
+        });
+      } else if (email && code) {
+        verifiedEmail = await repo.consumeDashboardAuthCode({
+          dashboardId: dashboard.id,
+          email,
+          codeHash: hashApiKey(code),
+        });
+      } else {
+        return res.status(400).json({ error: 'Provide either email + 6-digit code or a magic link token.' });
+      }
+
+      if (!verifiedEmail) {
+        return res.status(401).json({ error: 'Invalid or expired sign-in code. Please request a new code.' });
+      }
+
+      const share = await repo.findDashboardShareByEmail(dashboard.id, verifiedEmail);
+      if (!share) {
+        return res.status(403).json({ error: 'Access for this email was revoked.' });
+      }
+
+      setViewerCookie(
+        res,
+        dashboard.id,
+        {
+          email: share.email,
+          role: share.role,
+          clientScope: share.clientScopeOverride || dashboard.clientScope,
+        },
+        config
+      );
+      await repo.recordDashboardView(dashboard.id, share.email);
+
+      return res.json({
+        ok: true,
+        viewerEmail: share.email,
+        role: share.role,
+        dashboard,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/public/dashboards/:slug/verify-passcode — unlocks passcode-protected public link
+  router.post('/:slug/verify-passcode', async (req, res) => {
+    try {
+      const found = await repo.getDashboardBySlug(req.params.slug);
+      if (!found) return res.status(404).json({ error: 'Dashboard not found' });
+      const { dashboard, passcodeHash } = found;
+      if (!dashboard.isPublicLink || !passcodeHash) {
+        return res.status(400).json({ error: 'This dashboard does not use passcode access.' });
+      }
+      const passcode = String(req.body?.passcode || '').trim();
+      if (!passcode || hashApiKey(passcode) !== passcodeHash) {
+        return res.status(401).json({ error: 'Incorrect passcode.' });
+      }
+
+      setViewerCookie(
+        res,
+        dashboard.id,
+        { email: 'public_link', role: 'viewer', clientScope: dashboard.clientScope },
+        config
+      );
+      await repo.recordDashboardView(dashboard.id);
+      return res.json({ ok: true, dashboard });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/public/dashboards/:slug/query — executes widget queries under enforced client scope
+  router.post('/:slug/query', async (req, res) => {
+    try {
+      const access = await resolvePublicAccess(req, req.params.slug);
+      if (!access) return res.status(404).json({ error: 'Dashboard not found' });
+      if (!access.authorized) {
+        return res.status(401).json({ error: 'Sign in required to view this dashboard.' });
+      }
+
+      const pageId = typeof req.body?.pageId === 'string' ? req.body.pageId : null;
+      const targetPages = pageId
+        ? access.dashboard.pages.filter((p) => p.id === pageId)
+        : access.dashboard.pages;
+      const widgets = targetPages.flatMap((p) => p.widgets || []);
+
+      const results = await executeDashboardWidgets(repo, widgets, {
+        datePreset:
+          typeof req.body?.datePreset === 'string' ? req.body.datePreset : access.dashboard.defaultDatePreset,
+        dateFrom: typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined,
+        dateTo: typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined,
+        clientFilter: access.enforcedClientScope,
+        enforcedClientScope: access.enforcedClientScope,
+        sourceFilter: typeof req.body?.sourceFilter === 'string' ? req.body.sourceFilter : null,
+      });
+
+      return res.json({ results });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return router;
+}

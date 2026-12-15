@@ -13,6 +13,7 @@ import { createDestinationsRouter } from './routes/destinations.js';
 import { createSchedulesRouter } from './routes/schedules.js';
 import { createApiKeysRouter } from './routes/api-keys.js';
 import { createOverviewRouter } from './routes/overview.js';
+import { createDashboardsAdminRouter, createDashboardsPublicRouter } from './routes/dashboards.js';
 
 export interface AppContext {
   app: Express;
@@ -107,6 +108,9 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   // Auth routes (public)
   app.use('/api/auth', createAuthRouter(config));
 
+  // Public / Client Viewer shared dashboards API (self-guarded via admin cookie, viewer cookie, or public link)
+  app.use('/api/public/dashboards', createDashboardsPublicRouter(repo, config));
+
   // Windsor-compatible unified data API (authenticated via API key or admin preview)
   app.use('/api/v1', createWindsorApiRouter(repo, config));
 
@@ -120,6 +124,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     return adminGuard(req, res, next);
   }, createConnectionsRouter(repo, syncEngine, config));
 
+  app.use('/api/dashboards', adminGuard, createDashboardsAdminRouter(repo, config));
   app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
   app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));

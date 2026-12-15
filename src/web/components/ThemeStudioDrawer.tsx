@@ -1,0 +1,286 @@
+import React, { useRef } from 'react';
+import { FileText, Monitor, Palette, Upload, X } from 'lucide-react';
+import {
+  DASHBOARD_THEME_PRESETS,
+  type DashboardCardStyle,
+  type DashboardFontFamily,
+  type DashboardLayoutMode,
+  type DashboardTheme,
+} from '../../shared/dashboards';
+
+interface Props {
+  theme: DashboardTheme;
+  layoutMode: DashboardLayoutMode;
+  onChangeTheme: (next: DashboardTheme) => void;
+  onChangeLayoutMode: (next: DashboardLayoutMode) => void;
+  onClose: () => void;
+}
+
+export const ThemeStudioDrawer: React.FC<Props> = ({
+  theme,
+  layoutMode,
+  onChangeTheme,
+  onChangeLayoutMode,
+  onClose,
+}) => {
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const update = (patch: Partial<DashboardTheme>) => {
+    onChangeTheme({ ...theme, ...patch });
+  };
+
+  const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 400_000) {
+      alert('Please choose a logo image under 400 KB (PNG, SVG, or WebP recommended).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        update({ logoUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose} style={{ justifyContent: 'flex-end', padding: 0 }}>
+      <aside
+        className="studio-drawer"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Theme & Layout Studio"
+      >
+        <div className="modal-header">
+          <div className="flex-row" style={{ gap: 8 }}>
+            <Palette size={17} style={{ color: 'var(--coral)' }} />
+            <h2>Theme &amp; Report Studio</h2>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body" style={{ gap: 18 }}>
+          {/* PDF / Canvas Layout Mode */}
+          <div className="field-group">
+            <label className="field-label">Canvas &amp; PDF Page Format</label>
+            <div className="grid-form-2" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className={`studio-type-btn ${layoutMode === 'landscape_16_9' ? 'active' : ''}`}
+                onClick={() => onChangeLayoutMode('landscape_16_9')}
+              >
+                <Monitor size={15} />
+                <span>16:9 Slide Deck</span>
+              </button>
+              <button
+                type="button"
+                className={`studio-type-btn ${layoutMode === 'portrait_letter' ? 'active' : ''}`}
+                onClick={() => onChangeLayoutMode('portrait_letter')}
+              >
+                <FileText size={15} />
+                <span>Portrait Report</span>
+              </button>
+            </div>
+            <span className="field-help">
+              Both modes are supported — switch anytime or choose the orientation when exporting PDF.
+            </span>
+          </div>
+
+          {/* Curated Theme Presets */}
+          <div className="field-group">
+            <label className="field-label">Theme Presets</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              {DASHBOARD_THEME_PRESETS.map((preset) => {
+                const active = theme.presetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeTheme({
+                        ...preset.theme,
+                        logoUrl: theme.logoUrl,
+                        brandName: theme.brandName || preset.theme.brandName,
+                        headerSubtitle: theme.headerSubtitle,
+                      })
+                    }
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 10px',
+                      borderRadius: 10,
+                      cursor: 'pointer',
+                      border: active ? '2px solid var(--coral)' : '1px solid var(--border-subtle)',
+                      background: preset.theme.pageBg,
+                      color: preset.theme.textPrimary,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 700 }}>{preset.name}</div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {[preset.theme.cardBg, preset.theme.accentPrimary, preset.theme.accentSecondary, preset.theme.palette[2]].map(
+                        (c, i) => (
+                          <span
+                            key={i}
+                            style={{
+                              width: 16,
+                              height: 10,
+                              borderRadius: 3,
+                              background: c,
+                              border: '1px solid rgba(128,128,128,0.25)',
+                            }}
+                          />
+                        )
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Custom Colors */}
+          <div className="field-group">
+            <label className="field-label">Custom Brand Colors</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              {(
+                [
+                  ['pageBg', 'Page Background'],
+                  ['cardBg', 'Card Surface'],
+                  ['textPrimary', 'Primary Text'],
+                  ['borderColor', 'Card Border'],
+                  ['accentPrimary', 'Primary Accent'],
+                  ['accentSecondary', 'Secondary Accent'],
+                ] as Array<[keyof DashboardTheme, string]>
+              ).map(([key, label]) => (
+                <label key={key} className="studio-color-row">
+                  <input
+                    type="color"
+                    value={String(theme[key] || '#000000')}
+                    onChange={(e) => update({ [key]: e.target.value, presetId: 'custom' })}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Chart Series Palette */}
+          <div className="field-group">
+            <label className="field-label">Chart Series Palette (6 Colors)</label>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(theme.palette || []).slice(0, 6).map((hex, idx) => (
+                <input
+                  key={idx}
+                  type="color"
+                  value={hex}
+                  title={`Series color ${idx + 1}`}
+                  style={{ width: 34, height: 30, padding: 2, borderRadius: 6, border: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                  onChange={(e) => {
+                    const next = [...(theme.palette || [])];
+                    next[idx] = e.target.value;
+                    update({ palette: next, presetId: 'custom' });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Typography & Card Style */}
+          <div className="grid-form-2">
+            <div className="field-group">
+              <label className="field-label">Font Style</label>
+              <select
+                className="select"
+                value={theme.fontFamily}
+                onChange={(e) => update({ fontFamily: e.target.value as DashboardFontFamily })}
+              >
+                <option value="sans">Modern Sans (Clean)</option>
+                <option value="geometric">Geometric Studio</option>
+                <option value="editorial">Editorial Serif</option>
+                <option value="mono">Technical Mono</option>
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label">Card Elevation</label>
+              <select
+                className="select"
+                value={theme.cardStyle}
+                onChange={(e) => update({ cardStyle: e.target.value as DashboardCardStyle })}
+              >
+                <option value="subtle">Subtle Border</option>
+                <option value="elevated">Soft Shadow</option>
+                <option value="minimal">Borderless Minimal</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">Card Corner Radius: {theme.borderRadius}px</label>
+            <input
+              type="range"
+              min={4}
+              max={22}
+              step={2}
+              value={theme.borderRadius}
+              onChange={(e) => update({ borderRadius: Number(e.target.value) })}
+            />
+          </div>
+
+          {/* White-Label Logo & Header/Footer */}
+          <div className="field-group">
+            <label className="field-label">White-Label Client / Agency Logo</label>
+            <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => void handleLogoFile(e)} />
+            <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current?.click()}>
+                <Upload size={13} /> Upload Logo
+              </button>
+              {theme.logoUrl && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => update({ logoUrl: '' })}>
+                  Remove Logo
+                </button>
+              )}
+            </div>
+            <input
+              className="input"
+              placeholder="Or paste HTTPS logo URL"
+              value={theme.logoUrl && !theme.logoUrl.startsWith('data:') ? theme.logoUrl : ''}
+              onChange={(e) => update({ logoUrl: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">Header Brand Name</label>
+            <input
+              className="input"
+              placeholder="UNO Marketing Creative"
+              value={theme.brandName || ''}
+              onChange={(e) => update({ brandName: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">PDF &amp; Report Footer Text</label>
+            <input
+              className="input"
+              placeholder="Prepared by UNO Marketing Creative"
+              value={theme.footerText || ''}
+              onChange={(e) => update({ footerText: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            Done Styling
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+};

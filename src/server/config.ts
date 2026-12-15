@@ -11,6 +11,10 @@ export interface AppConfig {
   adminPassword: string | null;
   enableEmbeddedWorker: boolean;
   syncAlertWebhookUrl: string | null;
+  email: {
+    resendApiKey: string | null;
+    fromEmail: string;
+  };
   oauth: {
     meta: { clientId?: string; clientSecret?: string };
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
@@ -39,6 +43,10 @@ export function loadConfig(): AppConfig {
     adminPassword: process.env.ADMIN_PASSWORD?.trim() || null,
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
     syncAlertWebhookUrl: process.env.SYNC_ALERT_WEBHOOK_URL?.trim() || null,
+    email: {
+      resendApiKey: process.env.RESEND_API_KEY?.trim() || null,
+      fromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'UNO Data Reports <reports@unomarketing.net>',
+    },
     oauth: {
       meta: {
         clientId: (process.env.META_CLIENT_ID || process.env.META_APP_ID)?.trim(),

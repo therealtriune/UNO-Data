@@ -5,6 +5,7 @@ import {
   Code2,
   Database,
   Layers,
+  LayoutDashboard,
   Lock,
   LogOut,
   Send,
@@ -20,13 +21,15 @@ import type {
 } from '../shared/types';
 import { api, type SystemStatus } from './api';
 import { OverviewPage } from './pages/OverviewPage';
+import { DashboardsPage } from './pages/DashboardsPage';
+import { SharedDashboardPage } from './pages/SharedDashboardPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { ApiExplorerPage } from './pages/ApiExplorerPage';
 import { DestinationsPage } from './pages/DestinationsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-type TabId = 'overview' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
+type TabId = 'overview' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
 
 interface ToastItem {
   id: number;
@@ -39,9 +42,13 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
     title: 'Overview',
     subtitle: 'Blended cross-channel marketing, analytics, commerce, and CRM telemetry',
   },
+  dashboards: {
+    title: 'UNO Studio Dashboards',
+    subtitle: 'Build custom white-label reports, share securely to any email, and export 16:9 or Portrait PDFs',
+  },
   sources: {
     title: 'Data Sources',
-    subtitle: 'Connect Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, WooCommerce, Stripe, HubSpot & Salesforce',
+    subtitle: 'Connect Meta Ads, Google Ads, Microsoft Ads, GA4, Search Console, TikTok, LinkedIn, Shopify, WooCommerce, Stripe, Klaviyo, HubSpot & Salesforce',
   },
   api: {
     title: 'API & Query Explorer',
@@ -63,6 +70,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
 
 const TAB_PATHS: Record<TabId, string> = {
   overview: '/',
+  dashboards: '/dashboards',
   sources: '/sources',
   api: '/apiandexplore',
   destinations: '/destinations',
@@ -70,8 +78,14 @@ const TAB_PATHS: Record<TabId, string> = {
   settings: '/settings',
 };
 
+function resolveSharedSlug(): string | null {
+  const m = window.location.pathname.match(/^\/d\/([^/]+)\/?$/i);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 function resolveTabFromLocation(): TabId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (path === '/dashboards') return 'dashboards';
   if (path === '/sources') return 'sources';
   if (path === '/apiandexplore' || path === '/api-explorer' || path === '/api') return 'api';
   if (path === '/destinations') return 'destinations';
@@ -83,6 +97,15 @@ function resolveTabFromLocation(): TabId {
 }
 
 export const App: React.FC = () => {
+  const sharedSlug = resolveSharedSlug();
+  if (sharedSlug) {
+    return <SharedDashboardPage slug={sharedSlug} />;
+  }
+
+  return <AdminApp />;
+};
+
+const AdminApp: React.FC = () => {
   const [authState, setAuthState] = useState<{ checked: boolean; passwordProtected: boolean; authenticated: boolean }>({
     checked: false,
     passwordProtected: false,
@@ -466,6 +489,15 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            id="nav-dashboards"
+            className={`nav-item ${activeTab === 'dashboards' ? 'active' : ''}`}
+            onClick={() => navigateToTab('dashboards')}
+          >
+            <LayoutDashboard size={16} />
+            Dashboards
+          </button>
+          <button
+            type="button"
             id="nav-sources"
             className={`nav-item ${activeTab === 'sources' ? 'active' : ''}`}
             onClick={() => navigateToTab('sources')}
@@ -563,6 +595,8 @@ export const App: React.FC = () => {
               busy={busy}
             />
           )}
+
+          {activeTab === 'dashboards' && <DashboardsPage connections={connections} onToast={pushToast} />}
 
           {activeTab === 'sources' && (
             <SourcesPage

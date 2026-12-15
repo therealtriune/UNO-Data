@@ -317,6 +317,53 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS dashboards (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  client_scope TEXT,
+  default_date_preset TEXT NOT NULL DEFAULT 'last_30d',
+  layout_mode TEXT NOT NULL DEFAULT 'landscape_16_9',
+  is_public_link BOOLEAN NOT NULL DEFAULT FALSE,
+  link_passcode_hash TEXT,
+  theme_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pages_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_views INTEGER NOT NULL DEFAULT 0,
+  last_viewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dashboards_slug ON dashboards (slug);
+
+CREATE TABLE IF NOT EXISTS dashboard_shares (
+  id TEXT PRIMARY KEY,
+  dashboard_id TEXT NOT NULL REFERENCES dashboards(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'viewer',
+  client_scope_override TEXT,
+  invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_viewed_at TIMESTAMPTZ,
+  view_count INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (dashboard_id, email)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dashboard_shares_dash ON dashboard_shares (dashboard_id);
+
+CREATE TABLE IF NOT EXISTS dashboard_auth_codes (
+  id TEXT PRIMARY KEY,
+  dashboard_id TEXT NOT NULL REFERENCES dashboards(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  magic_token_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dashboard_auth_codes_lookup ON dashboard_auth_codes (dashboard_id, email);
 `;
 
 export async function runMigrations(db: Database): Promise<void> {
