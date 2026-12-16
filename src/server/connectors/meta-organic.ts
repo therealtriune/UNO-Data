@@ -8,12 +8,18 @@ interface MetaPageItem {
   name?: string;
   access_token?: string;
   fan_count?: number;
+  businessName?: string;
   instagram_business_account?: {
     id: string;
     username?: string;
     name?: string;
     followers_count?: number;
   };
+}
+
+interface MetaPagedResponse<T> {
+  data?: T[];
+  paging?: { next?: string };
 }
 
 interface InsightValuePoint {
@@ -35,6 +41,118 @@ function numericInsight(v: number | Record<string, number> | undefined): number 
   return 0;
 }
 
+async function fetchAllMetaPages<T>(initialUrl: string, maxPages = 10): Promise<T[]> {
+  const out: T[] = [];
+  let nextUrl: string | undefined = initialUrl;
+  let pageCount = 0;
+
+  while (nextUrl && pageCount < maxPages) {
+    const res: MetaPagedResponse<T> = await fetchJsonWithRetry<MetaPagedResponse<T>>(nextUrl);
+    if (Array.isArray(res.data)) {
+      out.push(...res.data);
+    }
+    nextUrl = res.paging?.next;
+    pageCount += 1;
+  }
+
+  return out;
+}
+
+async function discoverAllMetaPages(accessToken: string): Promise<MetaPageItem[]> {
+  const pageFields = 'id,name,access_token,instagram_business_account{id,username,name}';
+  const byId = new Map<string, MetaPageItem>();
+
+  const upsert = (item: MetaPageItem, businessName?: string) => {
+    if (!item?.id) return;
+    const existing = byId.get(item.id);
+    byId.set(item.id, {
+      ...existing,
+      ...item,
+      name: item.name || existing?.name,
+      access_token: item.access_token || existing?.access_token,
+      businessName: businessName || existing?.businessName,
+      instagram_business_account: item.instagram_business_account || existing?.instagram_business_account,
+    });
+  };
+
+  // 1. Direct user Pages (/me/accounts) with full pagination
+  try {
+    const meUrl = new URL(`${META_GRAPH}/me/accounts`);
+    meUrl.searchParams.set('fields', pageFields);
+    meUrl.searchParams.set('limit', '100');
+    meUrl.searchParams.set('access_token', accessToken);
+    const directPages = await fetchAllMetaPages<MetaPageItem>(meUrl.toString());
+    for (const p of directPages) upsert(p);
+  } catch (err) {
+    console.warn('[meta_organic] /me/accounts failed:', err instanceof Error ? err.message : String(err));
+  }
+
+  // 2. Agency Business Manager Portfolios (/me/businesses -> owned_pages & client_pages)
+  try {
+    const bizUrl = new URL(`${META_GRAPH}/me/businesses`);
+    bizUrl.searchParams.set('fields', 'id,name');
+    bizUrl.searchParams.set('limit', '100');
+    bizUrl.searchParams.set('access_token', accessToken);
+    const businesses = await fetchAllMetaPages<{ id: string; name?: string }>(bizUrl.toString(), 5);
+
+    for (const biz of businesses) {
+      for (const edge of ['owned_pages', 'client_pages'] as const) {
+        try {
+          const edgeUrl = new URL(`${META_GRAPH}/${encodeURIComponent(biz.id)}/${edge}`);
+          edgeUrl.searchParams.set('fields', pageFields);
+          edgeUrl.searchParams.set('limit', '100');
+          edgeUrl.searchParams.set('access_token', accessToken);
+          const bizPages = await fetchAllMetaPages<MetaPageItem>(edgeUrl.toString(), 10);
+          for (const p of bizPages) upsert(p, biz.name);
+        } catch {
+          // Some Business roles allow owned_pages but not client_pages (or vice versa)
+        }
+      }
+    }
+  } catch {
+    // Token may not have business_management granted yet
+  }
+
+  return Array.from(byId.values()).sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
+}
+
+async function fetchInsightSeriesResilient(params: {
+  nodeId: string;
+  metrics: string[];
+  sinceUnix: number;
+  untilUnix: number;
+  accessToken: string;
+  metricType?: 'time_series' | 'total_value';
+}): Promise<InsightMetricSeries[]> {
+  const buildUrl = (metricList: string[]) => {
+    const url = new URL(`${META_GRAPH}/${encodeURIComponent(params.nodeId)}/insights`);
+    url.searchParams.set('metric', metricList.join(','));
+    url.searchParams.set('period', 'day');
+    if (params.metricType) url.searchParams.set('metric_type', params.metricType);
+    url.searchParams.set('since', String(params.sinceUnix));
+    url.searchParams.set('until', String(params.untilUnix));
+    url.searchParams.set('access_token', params.accessToken);
+    return url.toString();
+  };
+
+  try {
+    const res = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(buildUrl(params.metrics), {}, 1);
+    return res.data || [];
+  } catch {
+    // Fallback to querying individually so one deprecated or unsupported metric doesn't block all others
+    const combined: InsightMetricSeries[] = [];
+    for (const metric of params.metrics) {
+      try {
+        const res = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(buildUrl([metric]), {}, 0);
+        if (Array.isArray(res.data)) combined.push(...res.data);
+      } catch {
+        // Skip unsupported metric for this account/version
+      }
+    }
+    return combined;
+  }
+}
+
 export const metaOrganicConnector: ConnectorAdapter = {
   id: 'meta_organic',
 
@@ -45,7 +163,8 @@ export const metaOrganicConnector: ConnectorAdapter = {
       client_id: clientId,
       redirect_uri: redirectUri,
       state,
-      scope: 'pages_show_list,pages_read_engagement,read_insights,instagram_basic,instagram_manage_insights',
+      scope: 'pages_show_list,pages_read_engagement,read_insights,instagram_basic,instagram_manage_insights,business_management',
+      auth_type: 'rerequest',
       response_type: 'code',
     });
     return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
@@ -87,12 +206,8 @@ export const metaOrganicConnector: ConnectorAdapter = {
     let igBusinessId: string | undefined;
 
     try {
-      const pagesUrl = new URL(`${META_GRAPH}/me/accounts`);
-      pagesUrl.searchParams.set('fields', 'id,name,access_token,instagram_business_account{id,username,name}');
-      pagesUrl.searchParams.set('limit', '50');
-      pagesUrl.searchParams.set('access_token', accessToken);
-      const pages = await fetchJsonWithRetry<{ data?: MetaPageItem[] }>(pagesUrl.toString());
-      const first = pages.data?.[0];
+      const pages = await discoverAllMetaPages(accessToken);
+      const first = pages[0];
       if (first) {
         accountId = first.id;
         accountName = first.instagram_business_account?.username
@@ -125,22 +240,19 @@ export const metaOrganicConnector: ConnectorAdapter = {
     const accessToken = String(connection.credentials.accessToken || '');
     if (!accessToken) throw new Error('No Meta access token stored on this connection.');
 
-    const url = new URL(`${META_GRAPH}/me/accounts`);
-    url.searchParams.set('fields', 'id,name,instagram_business_account{id,username,name}');
-    url.searchParams.set('limit', '100');
-    url.searchParams.set('access_token', accessToken);
-
-    const res = await fetchJsonWithRetry<{ data?: MetaPageItem[] }>(url.toString());
-    const out: Array<{ id: string; name: string; extra?: string }> = [];
-    for (const p of res.data || []) {
+    const pages = await discoverAllMetaPages(accessToken);
+    return pages.map((p) => {
       const ig = p.instagram_business_account;
-      out.push({
+      const parts: string[] = [];
+      if (ig) parts.push(`FB Page + IG @${ig.username || ig.id}`);
+      else parts.push('Facebook Page');
+      if (p.businessName) parts.push(p.businessName);
+      return {
         id: p.id,
         name: ig?.username ? `${p.name || p.id} (@${ig.username})` : p.name || `Page ${p.id}`,
-        extra: ig ? `FB Page + IG @${ig.username || ig.id}` : 'Facebook Page',
-      });
-    }
-    return out;
+        extra: parts.join(' | '),
+      };
+    });
   },
 
   async fetchMetrics({ connection, dateFrom, dateTo }) {
@@ -181,21 +293,25 @@ export const metaOrganicConnector: ConnectorAdapter = {
     const untilUnix = Math.floor(new Date(`${dateTo}T23:59:59Z`).getTime() / 1000);
     const rows: NormalizedMetricRow[] = [];
 
-    // 1. Facebook Page Daily Insights
+    // 1. Facebook Page Daily Insights (resilient across v21+ metric updates)
     try {
-      const fbUrl = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/insights`);
-      fbUrl.searchParams.set(
-        'metric',
-        'page_impressions,page_impressions_unique,page_post_engagements,page_fan_adds_unique,page_views_total,page_video_views'
-      );
-      fbUrl.searchParams.set('period', 'day');
-      fbUrl.searchParams.set('since', String(sinceUnix));
-      fbUrl.searchParams.set('until', String(untilUnix));
-      fbUrl.searchParams.set('access_token', pageToken);
+      const fbSeries = await fetchInsightSeriesResilient({
+        nodeId: pageId,
+        metrics: [
+          'page_media_view',
+          'page_impressions_unique',
+          'page_post_engagements',
+          'page_daily_follows_unique',
+          'page_views_total',
+          'page_video_views',
+        ],
+        sinceUnix,
+        untilUnix,
+        accessToken: pageToken,
+      });
 
-      const fbRes = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(fbUrl.toString());
       const byDate = new Map<string, Record<string, number>>();
-      for (const series of fbRes.data || []) {
+      for (const series of fbSeries) {
         for (const pt of series.values || []) {
           const dt = pt.end_time ? pt.end_time.slice(0, 10) : dateTo;
           const bucket = byDate.get(dt) || {};
@@ -220,10 +336,10 @@ export const metaOrganicConnector: ConnectorAdapter = {
           adName: '',
           channel: 'Organic Social',
           currency: connection.currency || 'USD',
-          impressions: Math.round(m.page_impressions || 0),
+          impressions: Math.round(m.page_media_view || m.page_impressions || m.page_impressions_unique || 0),
           reach: Math.round(m.page_impressions_unique || 0),
           engagements: Math.round(m.page_post_engagements || 0),
-          follows: Math.round(m.page_fan_adds_unique || 0),
+          follows: Math.round(m.page_daily_follows_unique || m.page_fan_adds_unique || 0),
           pageviews: Math.round(m.page_views_total || 0),
           videoViews: Math.round(m.page_video_views || 0),
           clicks: 0,
@@ -243,16 +359,17 @@ export const metaOrganicConnector: ConnectorAdapter = {
     // 2. Instagram Business Account Daily Insights (when linked)
     if (igId) {
       try {
-        const igUrl = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/insights`);
-        igUrl.searchParams.set('metric', 'reach,follower_count,profile_views,website_clicks,accounts_engaged,total_interactions');
-        igUrl.searchParams.set('period', 'day');
-        igUrl.searchParams.set('since', String(sinceUnix));
-        igUrl.searchParams.set('until', String(untilUnix));
-        igUrl.searchParams.set('access_token', pageToken);
+        const igSeries = await fetchInsightSeriesResilient({
+          nodeId: igId,
+          metrics: ['reach', 'follower_count', 'views', 'accounts_engaged', 'total_interactions', 'profile_views', 'website_clicks'],
+          sinceUnix,
+          untilUnix,
+          accessToken: pageToken,
+          metricType: 'time_series',
+        });
 
-        const igRes = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(igUrl.toString());
         const byDate = new Map<string, Record<string, number>>();
-        for (const series of igRes.data || []) {
+        for (const series of igSeries) {
           for (const pt of series.values || []) {
             const dt = pt.end_time ? pt.end_time.slice(0, 10) : dateTo;
             const bucket = byDate.get(dt) || {};
@@ -278,7 +395,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             adName: '',
             channel: 'Organic Social',
             currency: connection.currency || 'USD',
-            impressions: Math.round(m.impressions || reach),
+            impressions: Math.round(m.views || reach),
             reach,
             engagements: Math.round(m.total_interactions || m.accounts_engaged || 0),
             follows: Math.round(m.follower_count || 0),
