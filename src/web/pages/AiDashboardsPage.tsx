@@ -126,6 +126,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [showLlmModal, setShowLlmModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newAccountScope, setNewAccountScope] = useState<string[]>([]);
+  const [showLaunchAccountPicker, setShowLaunchAccountPicker] = useState(false);
+  const [launchAccountSearch, setLaunchAccountSearch] = useState('');
   const [newLayoutMode, setNewLayoutMode] = useState<DashboardLayoutMode>('landscape_16_9');
   const [launchPrompt, setLaunchPrompt] = useState('');
   const [creating, setCreating] = useState(false);
@@ -176,6 +178,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
   const frameRef = useRef<AiDashboardFrameHandle | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const launchAccountPickerRef = useRef<HTMLDivElement | null>(null);
   const accountPickerRef = useRef<HTMLDivElement | null>(null);
   const pdfMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -223,9 +226,17 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   }, [loadAll]);
 
   useEffect(() => {
-    if (!showAccountPicker && !showPdfMenu) return;
+    if (!showLaunchAccountPicker && !showAccountPicker && !showPdfMenu) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
+      if (
+        showLaunchAccountPicker &&
+        launchAccountPickerRef.current &&
+        target &&
+        !launchAccountPickerRef.current.contains(target)
+      ) {
+        setShowLaunchAccountPicker(false);
+      }
       if (showAccountPicker && accountPickerRef.current && target && !accountPickerRef.current.contains(target)) {
         setShowAccountPicker(false);
       }
@@ -235,6 +246,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setShowLaunchAccountPicker(false);
         setShowAccountPicker(false);
         setShowPdfMenu(false);
       }
@@ -245,7 +257,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showAccountPicker, showPdfMenu]);
+  }, [showLaunchAccountPicker, showAccountPicker, showPdfMenu]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -337,6 +349,10 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       presetTitle ||
       (newAccountScope.length === 1
         ? `${newAccountScope[0]} Performance Report`
+        : newAccountScope.length === 2
+        ? `${newAccountScope[0]} & ${newAccountScope[1]} Report`
+        : newAccountScope.length > 2
+        ? `${newAccountScope[0]} + ${newAccountScope.length - 1} Accounts Report`
         : 'AI Performance Report');
 
     setCreating(true);
@@ -352,6 +368,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setDashboards((prev) => [created, ...prev]);
       setNewTitle('');
       setNewAccountScope([]);
+      setLaunchAccountSearch('');
+      setShowLaunchAccountPicker(false);
       setLaunchPrompt('');
       openDashboard(created, true);
 
@@ -724,19 +742,137 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 aria-label="Report title"
               />
 
-              <select
-                className="input ai-launchpad-select"
-                value={newAccountScope[0] || ''}
-                onChange={(e) => setNewAccountScope(e.target.value ? [e.target.value] : [])}
-                aria-label="Account scope"
-              >
-                <option value="">All connected accounts</option>
-                {mergedAccounts.map((acc) => (
-                  <option key={`${acc.source}-${acc.accountName}`} value={acc.accountName}>
-                    {acc.accountName} ({CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source})
-                  </option>
-                ))}
-              </select>
+              <div className="ai-launchpad-account-picker" ref={launchAccountPickerRef}>
+                <button
+                  type="button"
+                  className={`input ai-launchpad-account-btn ${newAccountScope.length > 0 ? 'has-selection' : ''}`}
+                  onClick={() => setShowLaunchAccountPicker((v) => !v)}
+                  aria-label="Account scope"
+                  aria-expanded={showLaunchAccountPicker}
+                  title={newAccountScope.length > 0 ? newAccountScope.join(', ') : 'All connected accounts'}
+                >
+                  <span className="ai-launchpad-account-label">
+                    {newAccountScope.length === 0
+                      ? 'All connected accounts'
+                      : newAccountScope.length === 1
+                      ? newAccountScope[0]
+                      : `${newAccountScope.length} accounts selected`}
+                  </span>
+                  <ChevronDown size={14} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+                </button>
+
+                {showLaunchAccountPicker && (() => {
+                  const q = launchAccountSearch.trim().toLowerCase();
+                  const visibleLaunchAccounts = mergedAccounts.filter((acc) => {
+                    if (!q) return true;
+                    const plat = (CONNECTOR_DEFINITIONS[acc.source]?.name || acc.source).toLowerCase();
+                    return (
+                      acc.accountName.toLowerCase().includes(q) ||
+                      acc.source.toLowerCase().includes(q) ||
+                      plat.includes(q) ||
+                      (acc.clientName || '').toLowerCase().includes(q)
+                    );
+                  });
+
+                  return (
+                    <div className="ai-popover-menu" style={{ width: '100%', minWidth: 300, left: 0 }}>
+                      <div style={{ padding: '6px 6px 8px' }}>
+                        <input
+                          className="input"
+                          style={{ padding: '6px 9px', fontSize: 12.5 }}
+                          placeholder="Search accounts or platforms..."
+                          value={launchAccountSearch}
+                          onChange={(e) => setLaunchAccountSearch(e.target.value)}
+                          autoFocus
+                        />
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          padding: '0 6px 6px',
+                          borderBottom: '1px solid var(--border-subtle)',
+                          marginBottom: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ fontSize: 11.5, padding: '4px 7px' }}
+                          onClick={() => setNewAccountScope([])}
+                        >
+                          {newAccountScope.length === 0 && <Check size={12} />}
+                          All accounts
+                        </button>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {q && visibleLaunchAccounts.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--coral-dark)' }}
+                              onClick={() => {
+                                const merged = Array.from(
+                                  new Set([...newAccountScope, ...visibleLaunchAccounts.map((a) => a.accountName)])
+                                );
+                                setNewAccountScope(merged);
+                              }}
+                            >
+                              Select {visibleLaunchAccounts.length} matching
+                            </button>
+                          )}
+                          {newAccountScope.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 11.5, padding: '4px 7px' }}
+                              onClick={() => setNewAccountScope([])}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ maxHeight: 240, overflowY: 'auto', padding: '0 4px 4px' }}>
+                        {visibleLaunchAccounts.length === 0 ? (
+                          <div style={{ padding: '12px 8px', fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
+                            No matching accounts
+                          </div>
+                        ) : (
+                          visibleLaunchAccounts.map((acc) => {
+                            const active = newAccountScope.includes(acc.accountName);
+                            const shortPlatform = CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source;
+                            return (
+                              <label
+                                key={`${acc.source}-${acc.accountName}`}
+                                className={`ai-account-option ${active ? 'active' : ''}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={active}
+                                  onChange={() => setNewAccountScope((prev) => toggleInList(prev, acc.accountName))}
+                                />
+                                <span
+                                  style={{
+                                    flex: 1,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {acc.accountName}
+                                </span>
+                                <span className="ai-account-source-tag">{shortPlatform}</span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
 
               <select
                 className="input ai-launchpad-select"
@@ -748,6 +884,33 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <option value="portrait_letter">Portrait Letter PDF</option>
               </select>
             </div>
+
+            {newAccountScope.length > 0 && (
+              <div className="ai-launchpad-account-chips">
+                {newAccountScope.map((accName) => (
+                  <span key={accName} className="ai-launchpad-account-chip">
+                    <span>{accName}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${accName}`}
+                      onClick={() => setNewAccountScope((prev) => prev.filter((a) => a !== accName))}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+                {newAccountScope.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: 11.5, padding: '2px 7px' }}
+                    onClick={() => setNewAccountScope([])}
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="ai-launchpad-promptbox">
               <textarea
@@ -914,12 +1077,17 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   // ---------------------------------------------------------------------------
   // SPLIT-PANE AI STUDIO EDITOR VIEW
   // ---------------------------------------------------------------------------
-  const filteredAccounts = mergedAccounts.filter(
-    (a) =>
-      !accountSearch.trim() ||
-      a.accountName.toLowerCase().includes(accountSearch.toLowerCase()) ||
-      a.source.toLowerCase().includes(accountSearch.toLowerCase())
-  );
+  const accountSearchLower = accountSearch.trim().toLowerCase();
+  const filteredAccounts = mergedAccounts.filter((a) => {
+    if (!accountSearchLower) return true;
+    const plat = (CONNECTOR_DEFINITIONS[a.source]?.name || a.source).toLowerCase();
+    return (
+      a.accountName.toLowerCase().includes(accountSearchLower) ||
+      a.source.toLowerCase().includes(accountSearchLower) ||
+      plat.includes(accountSearchLower) ||
+      (a.clientName || '').toLowerCase().includes(accountSearchLower)
+    );
+  });
 
   return (
     <div className="ai-studio-root">
@@ -965,6 +1133,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => setShowAccountPicker((v) => !v)}
+              title={draft.accountScope.length > 0 ? draft.accountScope.join(', ') : 'All Accounts'}
             >
               <Filter size={13} />
               {draft.accountScope.length === 0
@@ -975,63 +1144,107 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               <ChevronDown size={12} />
             </button>
             {showAccountPicker && (
-              <div className="ai-popover-menu" style={{ width: 290, right: 0 }}>
-                <div style={{ padding: '6px 8px' }}>
+              <div className="ai-popover-menu" style={{ width: 310, right: 0 }}>
+                <div style={{ padding: '6px 6px 8px' }}>
                   <input
                     className="input"
                     style={{ padding: '6px 9px', fontSize: 12 }}
-                    placeholder="Filter accounts…"
+                    placeholder="Search accounts or platforms..."
                     value={accountSearch}
                     onChange={(e) => setAccountSearch(e.target.value)}
+                    autoFocus
                   />
                 </div>
-                <div style={{ maxHeight: 220, overflowY: 'auto', padding: '0 6px 6px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: '0 6px 6px',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    marginBottom: 4,
+                  }}
+                >
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}
+                    style={{ fontSize: 11.5, padding: '4px 7px' }}
                     onClick={() => {
                       setDraft({ ...draft, accountScope: [] });
                       setDirty(true);
                       bumpFilters();
                     }}
                   >
-                    <span>All Accounts</span>
-                    {draft.accountScope.length === 0 && <Check size={13} />}
+                    {draft.accountScope.length === 0 && <Check size={12} />}
+                    All Accounts
                   </button>
-                  {filteredAccounts.map((acc) => {
-                    const active = draft.accountScope.includes(acc.accountName);
-                    return (
-                      <label
-                        key={`${acc.source}-${acc.accountName}`}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '5px 8px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          fontSize: 12,
-                          background: active ? 'var(--bg-subtle)' : 'transparent',
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {accountSearchLower && filteredAccounts.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--coral-dark)' }}
+                        onClick={() => {
+                          const next = Array.from(
+                            new Set([...draft.accountScope, ...filteredAccounts.map((a) => a.accountName)])
+                          );
+                          setDraft({ ...draft, accountScope: next });
+                          setDirty(true);
+                          bumpFilters();
                         }}
                       >
-                        <input
-                          type="checkbox"
-                          checked={active}
-                          onChange={() => {
-                            const next = toggleInList(draft.accountScope, acc.accountName);
-                            setDraft({ ...draft, accountScope: next });
-                            setDirty(true);
-                            bumpFilters();
-                          }}
-                        />
-                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {acc.accountName}
-                        </span>
-                        <span style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>{acc.source}</span>
-                      </label>
-                    );
-                  })}
+                        Select {filteredAccounts.length} matching
+                      </button>
+                    )}
+                    {draft.accountScope.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ fontSize: 11.5, padding: '4px 7px' }}
+                        onClick={() => {
+                          setDraft({ ...draft, accountScope: [] });
+                          setDirty(true);
+                          bumpFilters();
+                        }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div style={{ maxHeight: 240, overflowY: 'auto', padding: '0 4px 4px' }}>
+                  {filteredAccounts.length === 0 ? (
+                    <div style={{ padding: '12px 8px', fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
+                      No matching accounts
+                    </div>
+                  ) : (
+                    filteredAccounts.map((acc) => {
+                      const active = draft.accountScope.includes(acc.accountName);
+                      const shortPlatform = CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source;
+                      return (
+                        <label
+                          key={`${acc.source}-${acc.accountName}`}
+                          className={`ai-account-option ${active ? 'active' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => {
+                              const next = toggleInList(draft.accountScope, acc.accountName);
+                              setDraft({ ...draft, accountScope: next });
+                              setDirty(true);
+                              bumpFilters();
+                            }}
+                          />
+                          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {acc.accountName}
+                          </span>
+                          <span className="ai-account-source-tag">{shortPlatform}</span>
+                        </label>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             )}
