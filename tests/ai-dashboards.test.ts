@@ -36,6 +36,10 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
       shopify: {},
       hubspot: {},
       salesforce: { loginUrl: 'https://login.salesforce.com' },
+      pinterest: {},
+      snapchat: {},
+      reddit: {},
+      amazonAds: {},
     },
   };
 
