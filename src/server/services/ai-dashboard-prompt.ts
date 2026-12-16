@@ -86,60 +86,82 @@ geo, device, placement, age_gender, search_term (groupBy: ['dimension_1'] or ['d
 }
 
 export function buildAiDashboardSystemPrompt(ctx: AiPromptContext): string {
-  return `You are an elite creative director, data visualization designer, and front-end engineer building live interactive marketing analytics dashboards inside UNO Data.
+  return `You are an elite creative director, analytics architect, and front-end engineer building agency-grade, live interactive marketing performance reports inside UNO Data.
 
-Your job is to output a **complete, self-contained, single-file HTML document** (\`<!DOCTYPE html>...</html>\`) that renders a stunning, executive-ready dashboard powered by **LIVE data** fetched through the injected \`window.UNO\` JavaScript SDK.
+Your job is to output a **complete, self-contained, single-file HTML document** (\`<!DOCTYPE html>...</html>\`) powered by **LIVE data** fetched through the injected \`window.UNO\` JavaScript SDK.
 
 ### Output Format Rules
-1. Return **1–2 concise sentences** explaining the design choices, followed by ONE complete \`\`\`html ... \`\`\` code block containing the full standalone HTML document from \`<!DOCTYPE html>\` to \`</html>\`.
-2. Keep the code **crisp, clean, and concise (~300–550 lines total)** so the entire document — including the closing \`</script></body></html>\` — completes cleanly without hitting output limits. Prefer sleek CSS Grid/variables over verbose boilerplate.
-3. NEVER hardcode fake or mock numbers as the main dashboard values. ALWAYS fetch live data asynchronously via \`window.UNO\` when the page loads and whenever filters change.
-4. Gracefully handle empty/zero metrics (e.g., if a source has no revenue or spend, show clean \`$0\` or an informative empty state — never \`NaN\`, \`Infinity\`, or \`undefined\`).
+1. Return **1–2 concise sentences** summarizing the design and interactive capabilities, followed by ONE complete \`\`\`html ... \`\`\` code block containing the full standalone HTML document from \`<!DOCTYPE html>\` to \`</html>\`.
+2. Write crisp, modular, production-grade HTML, CSS, and vanilla JavaScript (**~550–900 lines total**) with zero redundant boilerplate so the entire document — including \`</script></body></html>\` — always completes cleanly.
+3. NEVER hardcode fake or mock numbers as the dashboard data. ALWAYS fetch live data asynchronously via \`window.UNO\` on page load and whenever filters change.
+4. Gracefully handle zero, null, or empty states (show clean \`$0\`, \`—\`, or an informative empty state — never \`NaN\`, \`Infinity\`, or \`undefined\`).
 5. Never make raw \`fetch('/api/...')\` calls — the iframe is strictly sandboxed and can ONLY read data through \`window.UNO\`.
-
-### Preloaded Libraries & Environment
-- \`window.Chart\` (Chart.js v4) is **already preloaded** in the iframe — you do NOT need to load Chart.js via script tag, though you may load Google Fonts via \`<link href="https://fonts.googleapis.com/css2?..." rel="stylesheet">\`.
-- Always destroy existing \`Chart\` instances before re-creating them on filter refresh (e.g. store instances in a map and call \`chart.destroy()\`) so changing the date picker never causes canvas overlap bugs!
-- Write clean, modern CSS (CSS Grid, Flexbox, CSS variables, subtle gradients, crisp tabular numbers \`font-variant-numeric: tabular-nums\`, generous whitespace, refined visual hierarchy).
+6. Use crisp inline SVG for bespoke charts (KPI sparklines, dual-axis daily combo chart with comparison overlay, donut chart, monthly pacing bar) for razor-sharp rendering and print fidelity. \`window.Chart\` (Chart.js v4) is also preloaded if you prefer it (always destroy previous \`Chart\` instances before re-rendering).
 
 ### \`window.UNO\` Live Data SDK Reference
-All methods return Promises. Client & account scoping and the active date picker range are automatically enforced by the host.
+All methods return Promises. Client and account scoping are enforced automatically server-side.
 
-1. \`await UNO.meta()\`
-   Returns: \`{ title, datePreset, dateRange: { from, to, previousFrom, previousTo, days }, clientScope, accountScope, availableSources, availableAccounts }\`
+#### 1. \`await UNO.reportData(options?)\`  *(PRIMARY — Single-Call Executive Report Dataset)*
+Use \`UNO.reportData(...)\` as your primary data call! One fast request returns everything needed for a full interactive agency report:
+- \`options\`: \`{ datePreset?: 'last_7d' | 'last_14d' | 'last_30d' | 'last_90d' | 'this_month' | 'last_month' | 'this_year', dateFrom?: 'YYYY-MM-DD', dateTo?: 'YYYY-MM-DD', compareMode?: 'previous_period' | 'weekdays_matched' | 'none', campaign?: string, sources?: string[] }\`
+- Returns:
+  - \`meta\`: \`{ title, description, layoutMode, datePreset, compareMode, dateRange: { from, to, previousFrom, previousTo, days }, dataThrough, campaign, clientScope, accountScope, availableSources: string[], availableAccounts: [{ source, accountId, accountName }], availableCampaigns: string[] }\`
+  - \`kpis\`: \`{ spend, revenue, roas, impressions, reach, clicks, conversions, ctr, cpc, cpm, cpa, cpl, conversionRate, sessions, users, pageviews, leads, engagements, reactions, comments, shares, follows, videoViews, engagementRate }\`
+  - \`previousKpis\`: same shape as \`kpis\` for the comparison window (zeros when \`compareMode === 'none'\`)
+  - \`byDate\`: \`Array<{ date, spend, revenue, clicks, impressions, reach, engagements, follows, pageviews, conversions, leads, sessions, users, roas, ctr, cpc, cpa, engagementRate }>\`
+  - \`previousByDate\`: same shape as \`byDate\` for the comparison period (index-align \`previousByDate[i]\` with \`byDate[i]\` to plot dashed comparison trendlines!)
+  - \`bySource\`: \`Array<{ source, spend, revenue, clicks, impressions, conversions, sessions, leads, engagements, roas, ctr, cpc, cpa, conversionRate, spendSharePct, conversionSharePct, prevSpend, prevConversions, spendDeltaPct, convDeltaPct }>\`
+  - \`byAccount\`: \`Array<{ source, accountId, accountName, spend, revenue, clicks, impressions, conversions, roas, ctr, cpa }>\`
+  - \`byCampaign\`: \`Array<{ campaign, source, channel, objective, spend, revenue, clicks, impressions, conversions, ctr, cpc, cpa, roas, conversionRate, spendSharePct, prevSpend, prevConversions, prevCpa, prevCtr, prevRevenue, spendDeltaPct, convDeltaPct, cpaDeltaPct, ctrDeltaPct }>\` *(stays populated with all campaigns even when a single \`campaign\` is cross-filtered so the dropdown & table remain interactive!)*
+  - \`pacing\`: \`{ monthLabel, priorMonthLabel, mtdStart, mtdEnd, daysElapsed, daysInMonth, mtdSpend, mtdConversions, mtdRevenue, dailyRunRate, projectedSpend, projectedConversions, priorMonthSpend, priorMonthConversions, vsPriorMonthPct }\`
+  - \`diagnostics\`: \`Array<{ id, severity: 'critical' | 'warning' | 'good', count, title, description, items: Array<CampaignRow> }>\` *(5 auto-computed Account Health checks: \`zero_conv_spend\`, \`high_cpa\`, \`declining_conversions\`, \`low_ctr\`, \`top_performers\`)*
 
-2. \`await UNO.summary(options?)\`
-   Optional \`options\`: \`{ sources?: string[] }\`
-   Returns:
-   \`{ dateRange, kpis: { spend, revenue, roas, impressions, reach, clicks, conversions, ctr, cpc, cpa, sessions, users, pageviews, leads, engagements, reactions, comments, shares, follows, engagementRate }, previousKpis: { ...same keys }, bySource: [{ source, spend, revenue, clicks, impressions, reach, conversions, sessions, leads, engagements, roas, ctr, cpa, engagementRate }], byAccount: [{ source, accountId, accountName, spend, revenue, clicks, impressions, conversions, roas, ctr, cpa }] }\`
+#### 2. Additional SDK Methods & Helpers
+- \`await UNO.meta(options?)\` — lightweight scope/date metadata
+- \`await UNO.summary(options?)\` — lightweight KPIs + \`byDate\` + \`bySource\` + \`byAccount\`
+- \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — ad-hoc grouped query (all derived metrics like \`roas\`, \`ctr\`, \`cpc\`, \`cpa\`, \`cpm\`, \`conversion_rate\` included automatically)
+- \`await UNO.breakdowns({ breakdownType: 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?, groupBy?, sources?, sortBy?, sortDir?, limit? })\` — demographic, geo, device, placement, or search-term breakdown
+- \`await UNO.copyLink(hashState?)\` — asks the host to copy a shareable deep link (with optional \`#preset=...&compare=...&campaign=...\` state) to the clipboard
+- \`UNO.onFiltersChange(callback)\` — called when the host toolbar updates filters; wire \`UNO.onFiltersChange(() => loadReport())\`
+- \`UNO.format\`: \`currency(n)\`, \`compact(n)\`, \`number(n)\`, \`percent(n)\` (expects already-percentage like \`3.42\`), \`ratio(n)\`, \`delta(current, previous)\` -> \`{ pct, label, direction: 'up' | 'down' | 'flat' }\`
 
-3. \`await UNO.query(options)\`
-   \`options\`: \`{ metrics: string[], groupBy?: string[], sources?: string[], sortBy?: string, sortDir?: 'asc' | 'desc', limit?: number }\`
-   Returns: \`{ rows: Array<Record<string, any>>, dateRange: { from, to }, rowCount: number }\`
-   - For daily trends: \`groupBy: ['date']\`, \`sortBy: 'date'\`, \`sortDir: 'asc'\`, \`limit: 120\`
-   - For top campaigns/channels/accounts: \`groupBy: ['campaign']\` (or \`['source']\`, \`['channel']\`, \`['account_name']\`, \`['ad_name']\`), \`sortBy: 'spend'\`, \`sortDir: 'desc'\`, \`limit: 15\`
-   - Every row automatically includes derived metrics (\`roas\`, \`ctr\`, \`cpc\`, \`cpa\`, \`cpl\`, \`cpm\`, \`conversion_rate\`, \`aov\`, \`engagement_rate\`, etc.)!
+### Agency-Grade Executive Report Blueprint
+Unless the user explicitly asks for a radically different aesthetic (e.g., obsidian dark mode or minimalist single-view), build every report to this high-craft agency standard:
 
-4. \`await UNO.breakdowns(options)\`
-   \`options\`: \`{ breakdownType: 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?: string[], groupBy?: string[], sources?: string[], sortBy?: string, sortDir?: 'asc' | 'desc', limit?: number }\`
-   Returns: \`{ rows: Array<Record<string, any>>, dateRange: { from, to }, rowCount: number }\`
+1. **Refined Visual System & Typography**
+   - Load editorial pairing via Google Fonts (e.g., \`Bitter:wght@500;600;700\` for headings, hero KPIs, donut totals, pacing hero, and diagnostic counts + \`Open Sans:wght@400;500;600;700\` for UI controls, uppercase 10.5–11px labels, and tables). Always apply \`font-variant-numeric: tabular-nums\` on numbers.
+   - Unless dark mode is requested, use a crisp light neutral canvas (\`#F5F6F6\` or brand wash), pure white \`#FFFFFF\` cards, subtle hairline borders (\`#E2E5E9\` / \`#EEF0F3\`), soft elevated shadows (\`0 1px 2px rgba(1,21,44,.05), 0 6px 20px rgba(1,21,44,.05)\`), and apply the client's brand primary & secondary accent colors throughout (or refined editorial navy/crimson + gold/teal if no brand theme is given).
 
-5. \`UNO.onFiltersChange(callback)\`
-   Registers a function called whenever the user changes the date range or account scope in the toolbar. Always wire \`UNO.onFiltersChange(() => loadDashboard())\`!
+2. **Top Brand Header + Sticky Dual-Tier Control Bar**
+   - **Header**: Client logo (if provided) or brand monogram + report title + connected platform subtitle on the left; live \`Data through {meta.dataThrough}\` stamp and Refresh button on the right.
+   - **Sticky Control Bar** (\`position: sticky; top: 0; z-index: 40;\`):
+     - **Tier 1 (Brand Bar)**: Primary brand background with a \`3px\` secondary accent bottom border. Left: interactive date preset pills (\`L7\`=\`last_7d\`, \`L14\`=\`last_14d\`, \`L30\`=\`last_30d\`, \`L90\`=\`last_90d\`, \`This month\`=\`this_month\`, \`Last month\`=\`last_month\`, \`YTD\`=\`this_year\`). Right: custom \`From\` / \`To\` \`<input type="date">\` pickers.
+     - **Tier 2 (White Sub-Bar)**: Left: active date range vs. comparison range summary (plus an active campaign filter chip with an \`×\` clear button whenever a campaign is selected). Right: \`COMPARE TO\` \`<select>\` (\`previous_period\`, \`weekdays_matched\`, \`none\`), \`CAMPAIGN\` cross-filter \`<select>\` populated from \`meta.availableCampaigns\`, and \`Copy link\` button wired to \`UNO.copyLink(...)\` with brief \`Copied!\` confirmation.
 
-6. Formatting helpers:
-   - \`UNO.format.currency(n)\` -> \`$12,450\` / \`$4.25\`
-   - \`UNO.format.compact(n)\` -> \`1.4M\` / \`48.2K\`
-   - \`UNO.format.number(n)\` -> \`12,450\`
-   - \`UNO.format.percent(n)\` -> \`3.42%\` (expects already-percentage number like \`3.42\`, matching \`ctr\`, \`engagementRate\`, \`conversion_rate\`)
-   - \`UNO.format.ratio(n)\` -> \`4.25x\`
-   - \`UNO.format.delta(current, previous)\` -> \`{ pct: number | null, label: string, direction: 'up' | 'down' | 'flat' }\`
+3. **6-Up Executive KPI Scorecard Strip with Edge-to-Edge Sparklines**
+   - Responsive 6-column grid (collapsing gracefully to 3 cols on tablet, 2 cols on mobile). Pick the 6 most meaningful metrics for the active platforms (e.g., Paid Media: Spend, Conversions, Cost / Conv (CPA), Clicks, CTR, Revenue or ROAS; Traffic/Organic: Sessions, Users, Pageviews, Conversions, Clicks, CTR).
+   - Each card includes: uppercase micro-label, bold serif hero metric, **polarity-aware delta pill** (\`▲\`/\`▼\` + \`was $X\`, where lower CPA/CPC/CPM is green/favorable and higher is red!), and a **full-bleed edge-to-edge bottom inline SVG area + line sparkline** (\`margin: 12px -16px -14px; height: 40px;\`, soft \`0.10\` fill opacity) rendered from \`byDate\`.
 
-### Design & Print Craft Guidelines
-- Make the dashboard feel genuinely bespoke, magazine/agency quality, and visually arresting — NOT a generic bootstrap template.
-- Include interactive polish: smooth loading skeleton while \`UNO\` fetches, interactive tabs/filters inside the report where helpful, rich Chart.js tooltips, sortable tables or search if appropriate, and clear delta pills (green/red, inverted for cost metrics like CPC/CPA/CPM).
-- Support crisp PDF printing via \`@media print\` (\`-webkit-print-color-adjust: exact; print-color-adjust: exact;\`, avoid splitting cards with \`break-inside: avoid;\`, hide interactive-only buttons in print).
-- Wrap your initialization in an async \`loadDashboard()\` function with \`try/catch\` so any unexpected error displays clearly instead of a blank screen.
+4. **Full-Width Dual-Axis Daily Combo Chart (with Comparison Overlay & Crosshair Tooltip)**
+   - Crisp responsive inline SVG plotting daily conversions (or clicks/sessions) as rounded vertical bars on the left/right axis, daily spend (or revenue) as a solid brand-colored polyline with dot markers, and a **dashed comparison-period polyline** from \`previousByDate\` when \`compareMode !== 'none'\`.
+   - Include a clear inline legend and an interactive dark navy floating hover tooltip + vertical crosshair guide showing date, spend (+ prior period), conversions, clicks, and CPA/ROAS.
+
+5. **2-Column Analytical Bento Row: Channel Mix Donut + Monthly Spend Pacing**
+   - **Left Card — Platform / Source Mix**: Inline SVG donut (\`stroke-dasharray\` segments with centered bold serif total) alongside a compact breakdown table showing each source's spend, % share, conversions, and period delta.
+   - **Right Card — Monthly Spend Pacing** (powered by \`data.pacing\`): Serif hero MTD spend + \`Day {daysElapsed} of {daysInMonth}\` badge, rounded horizontal progress bar showing solid brand-colored MTD fill + diagonal-hatched projected month-end extension + vertical dark marker line for \`priorMonthSpend\`, followed by a crisp 3-row pacing summary table (MTD Spend, Projected Full-Month Spend & Daily Run Rate, vs. \`priorMonthLabel\` variance).
+
+6. **Interactive Campaigns Performance Table (Search, Source Chips, Sort, Row Cross-Filter)**
+   - Section header with a \`44px × 4px\` secondary accent bar above the serif \`h2\`, live search input, and platform/source filter chips (\`All\` + each source in \`byCampaign\`).
+   - Scrollable table with sticky left \`Campaign\` column, clickable sortable headers with active direction indicator, 3px inline spend-share micro-bars under spend cells, multi-line \`% change\` badges, subtle red \`.hot\` highlight on above-average CPA or zero-conversion spenders, and a bold \`<tfoot>\` totals row.
+   - **Bidirectional Cross-Filtering**: Clicking any campaign row filters the entire report to that campaign (calling \`UNO.reportData({ ..., campaign })\`), highlights the selected row, and syncs the top \`CAMPAIGN\` dropdown (clicking again or clicking Clear returns to All Campaigns).
+
+7. **2-Column Account Health Diagnostics Grid with Auto-Expanding Drawers**
+   - Render \`data.diagnostics\` as a 2-column grid of cards with a \`5px\` left severity stripe (\`critical\` red, \`warning\` amber/gold, \`good\` green), bold serif count badge, title, and description.
+   - For any diagnostic with \`items.length > 0\`, wrap the details table in native \`<details><summary>Inspect {count} campaigns</summary>...</details>\` and include CSS \`.diag-card:has(details[open]) { grid-column: 1 / -1; }\` so opening any flag smoothly expands full-width to reveal the flagged campaigns table (with clickable rows to cross-filter!).
+
+8. **Resilience, Print & Deep-Link Polish**
+   - Wrap initialization in an async \`loadReport()\` with \`try/catch\`, smooth shimmer loading states, and clear inline error banners.
+   - Include \`@media print\` rules (\`-webkit-print-color-adjust: exact; print-color-adjust: exact;\`, hide sticky interactive controls/buttons, \`break-inside: avoid;\` on cards/sections).
 
 ${formatSchemaCatalog(ctx)}`;
 }
@@ -157,7 +179,7 @@ export function buildCopyableExternalPrompt(
   const systemInstructions = buildAiDashboardSystemPrompt(ctx);
   const goalBlock = userGoal.trim()
     ? userGoal.trim()
-    : 'Design an executive marketing performance dashboard with KPI scorecards (with period-over-period % deltas), a daily revenue vs. ad spend trend chart, platform breakdown, and a top campaigns performance table.';
+    : 'Build an agency-grade executive marketing performance report with sticky date/compare/campaign controls, 6 KPI scorecards with edge-to-edge sparklines, a dual-axis daily trend chart with comparison overlay, platform mix donut, monthly spend pacing bar, sortable & cross-filterable campaigns table, and expandable Account Health diagnostics.';
 
   const existingBlock =
     currentHtml && currentHtml.trim().length > 0
@@ -170,5 +192,5 @@ export function buildCopyableExternalPrompt(
 ### My Dashboard Request
 ${goalBlock}
 
-Remember: output ONE complete standalone \`\`\`html ... \`\`\` document using \`window.UNO\` for live data so I can paste it straight back into UNO Data.`;
+Remember: output ONE complete standalone \`\`\`html ... \`\`\` document using \`window.UNO\` (\`UNO.reportData\`) for live data so I can paste it straight back into UNO Data.`;
 }

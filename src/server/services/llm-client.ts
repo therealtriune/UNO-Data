@@ -116,7 +116,7 @@ export async function generateLlmCompletion(
   }
 
   const baseUrl = resolveBaseUrl(provider);
-  const maxTokens = options.maxTokens ?? 16384;
+  const maxTokens = options.maxTokens ?? 24000;
   const temperature = options.temperature ?? 0.35;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 150_000);
@@ -135,7 +135,7 @@ export async function generateLlmCompletion(
       // - Cache the system prompt ephemerally for faster, cheaper follow-up edits.
       const anthropicBody: Record<string, unknown> = {
         model: provider.model,
-        max_tokens: Math.min(maxTokens, 16384),
+        max_tokens: Math.min(maxTokens, 24000),
         system: [
           {
             type: 'text',
@@ -203,7 +203,7 @@ export async function generateLlmCompletion(
             parts: [{ text: m.content }],
           })),
           generationConfig: {
-            maxOutputTokens: Math.min(maxTokens, 16384),
+            maxOutputTokens: Math.min(maxTokens, 24000),
           },
         }),
         signal: controller.signal,
@@ -251,12 +251,12 @@ export async function generateLlmCompletion(
     const isReasoningModel =
       provider.provider === 'openai' && /^(o[1-9]|gpt-[5-9])/i.test(provider.model.trim());
     if (isReasoningModel) {
-      payload.max_completion_tokens = Math.min(maxTokens, 16384);
+      payload.max_completion_tokens = Math.min(maxTokens, 24000);
       if (!options.isConnectionTest) {
         payload.reasoning_effort = 'low';
       }
     } else {
-      payload.max_tokens = Math.min(maxTokens, 16384);
+      payload.max_tokens = Math.min(maxTokens, provider.provider === 'openrouter' ? 24000 : 16384);
       payload.temperature = temperature;
     }
 

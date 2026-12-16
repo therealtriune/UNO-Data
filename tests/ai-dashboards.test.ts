@@ -159,10 +159,11 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     });
     expect(packRes.status).toBe(200);
     expect(packRes.body.prompt).toContain('window.UNO');
+    expect(packRes.body.prompt).toContain('UNO.reportData');
     expect(packRes.body.prompt).toContain('UNO.summary');
     expect(packRes.body.prompt).toContain('Make a luxury dark agency deck');
 
-    // Admin SDK queries: meta, summary, query
+    // Admin SDK queries: meta, summary, query, reportData
     const metaRes = await request(app).post(`/api/dashboards/${aiDash.id}/sdk-query`).send({ action: 'meta' });
     expect(metaRes.status).toBe(200);
     expect(metaRes.body.data.title).toBe('AI Executive Canvas');
@@ -174,6 +175,49 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.data.kpis.spend).toBeGreaterThan(0);
     expect(summaryRes.body.data.bySource.length).toBe(6);
+
+    const reportRes = await request(app)
+      .post(`/api/dashboards/${aiDash.id}/sdk-query`)
+      .send({ action: 'reportData', datePreset: 'last_30d', compareMode: 'weekdays_matched' });
+    expect(reportRes.status).toBe(200);
+    const rData = reportRes.body.data;
+    expect(rData.meta.compareMode).toBe('weekdays_matched');
+    expect(rData.meta.dataThrough).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(rData.meta.availableCampaigns.length).toBeGreaterThan(0);
+    expect(rData.kpis.spend).toBeGreaterThan(0);
+    expect(rData.previousKpis).toHaveProperty('spend');
+    expect(rData.byDate.length).toBeGreaterThan(0);
+    expect(Array.isArray(rData.previousByDate)).toBe(true);
+    expect(rData.bySource.length).toBe(6);
+    expect(rData.bySource[0]).toHaveProperty('spendSharePct');
+    expect(rData.byCampaign.length).toBeGreaterThan(0);
+    expect(rData.byCampaign[0]).toHaveProperty('spendSharePct');
+    expect(rData.byCampaign[0]).toHaveProperty('spendDeltaPct');
+    expect(rData.pacing.daysElapsed).toBeGreaterThan(0);
+    expect(rData.pacing.daysInMonth).toBeGreaterThanOrEqual(28);
+    expect(typeof rData.pacing.projectedSpend).toBe('number');
+    expect(rData.diagnostics.length).toBe(5);
+    expect(rData.diagnostics.map((d: { id: string }) => d.id)).toEqual([
+      'zero_conv_spend',
+      'high_cpa',
+      'declining_conversions',
+      'low_ctr',
+      'top_performers',
+    ]);
+
+    // Campaign cross-filter narrows KPIs while keeping full byCampaign & availableCampaigns populated
+    const targetCampaign = rData.byCampaign[0].campaign as string;
+    const filteredReportRes = await request(app)
+      .post(`/api/dashboards/${aiDash.id}/sdk-query`)
+      .send({ action: 'reportData', datePreset: 'last_30d', campaign: targetCampaign, compareMode: 'none' });
+    expect(filteredReportRes.status).toBe(200);
+    const fData = filteredReportRes.body.data;
+    expect(fData.meta.campaign).toBe(targetCampaign);
+    expect(fData.meta.compareMode).toBe('none');
+    expect(fData.previousByDate).toEqual([]);
+    expect(fData.kpis.spend).toBeLessThanOrEqual(rData.kpis.spend);
+    expect(fData.byCampaign.length).toBe(rData.byCampaign.length);
+    expect(fData.meta.availableCampaigns.length).toBe(rData.meta.availableCampaigns.length);
 
     const queryRes = await request(app)
       .post(`/api/dashboards/${aiDash.id}/sdk-query`)
@@ -202,8 +246,10 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
 
     const pubSdk = await request(app)
       .post(`/api/public/dashboards/${aiDash.slug}/sdk-query`)
-      .send({ action: 'summary', datePreset: 'last_30d' });
+      .send({ action: 'reportData', datePreset: 'last_14d', compareMode: 'previous_period' });
     expect(pubSdk.status).toBe(200);
     expect(pubSdk.body.data.kpis.spend).toBeGreaterThan(0);
+    expect(pubSdk.body.data.meta.datePreset).toBe('last_14d');
+    expect(pubSdk.body.data.diagnostics.length).toBe(5);
   });
 });

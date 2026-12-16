@@ -31,14 +31,33 @@ function safeDiv(num: number, den: number, multiplier = 1): number {
   return Number(((num / den) * multiplier).toFixed(4));
 }
 
-function computePreviousRange(dateFrom: string, dateTo: string): {
-  previousFrom: string;
-  previousTo: string;
-  days: number;
-} {
+function pctDelta(current: number, previous: number): number | null {
+  if (!Number.isFinite(previous) || previous === 0) {
+    return current === 0 ? 0 : null;
+  }
+  return Number((((current - previous) / Math.abs(previous)) * 100).toFixed(1));
+}
+
+function computeComparisonRange(
+  dateFrom: string,
+  dateTo: string,
+  compareMode: 'previous_period' | 'weekdays_matched' | 'none' = 'previous_period'
+): { previousFrom: string; previousTo: string; days: number } {
   const start = new Date(`${dateFrom}T00:00:00Z`);
   const end = new Date(`${dateTo}T00:00:00Z`);
   const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
+
+  if (compareMode === 'weekdays_matched') {
+    // Shift backward by the smallest whole number of weeks >= days (preserves Mon-Sun alignment)
+    const shiftWeeks = Math.max(1, Math.ceil(days / 7));
+    const shiftMs = shiftWeeks * 7 * 86_400_000;
+    return {
+      previousFrom: formatIsoDate(new Date(start.getTime() - shiftMs)),
+      previousTo: formatIsoDate(new Date(end.getTime() - shiftMs)),
+      days,
+    };
+  }
+
   const prevEnd = new Date(start.getTime() - 86_400_000);
   const prevStart = new Date(prevEnd.getTime() - (days - 1) * 86_400_000);
   return {
@@ -65,6 +84,7 @@ function mapKpiRow(row: Record<string, unknown> | undefined) {
   const comments = Math.round(Number(k.comments || 0));
   const shares = Math.round(Number(k.shares || 0));
   const follows = Math.round(Number(k.follows || 0));
+  const videoViews = Math.round(Number(k.video_views || 0));
 
   return {
     spend,
@@ -76,7 +96,10 @@ function mapKpiRow(row: Record<string, unknown> | undefined) {
     conversions,
     ctr: safeDiv(clicks, impressions, 100),
     cpc: safeDiv(spend, clicks),
+    cpm: safeDiv(spend, impressions, 1000),
     cpa: safeDiv(spend, conversions),
+    cpl: safeDiv(spend, leads),
+    conversionRate: safeDiv(conversions, clicks, 100),
     sessions,
     users,
     pageviews,
@@ -86,6 +109,36 @@ function mapKpiRow(row: Record<string, unknown> | undefined) {
     comments,
     shares,
     follows,
+    videoViews,
+    engagementRate: safeDiv(engagements, impressions, 100),
+  };
+}
+
+function mapDateRow(r: Record<string, unknown>) {
+  const spend = Number(Number(r.spend || 0).toFixed(2));
+  const revenue = Number(Number(r.revenue || 0).toFixed(2));
+  const clicks = Math.round(Number(r.clicks || 0));
+  const impressions = Math.round(Number(r.impressions || 0));
+  const conversions = Number(Number(r.conversions || 0).toFixed(2));
+  const engagements = Math.round(Number(r.engagements || 0));
+  return {
+    date: String(r.date),
+    spend,
+    revenue,
+    clicks,
+    impressions,
+    reach: Math.round(Number(r.reach || 0)),
+    engagements,
+    follows: Math.round(Number(r.follows || 0)),
+    pageviews: Math.round(Number(r.pageviews || 0)),
+    conversions,
+    leads: Math.round(Number(r.leads || 0)),
+    sessions: Math.round(Number(r.sessions || 0)),
+    users: Math.round(Number(r.users || 0)),
+    roas: safeDiv(revenue, spend),
+    ctr: safeDiv(clicks, impressions, 100),
+    cpc: safeDiv(spend, clicks),
+    cpa: safeDiv(spend, conversions),
     engagementRate: safeDiv(engagements, impressions, 100),
   };
 }
@@ -134,124 +187,100 @@ function sortRows(
   });
 }
 
+function buildWhereClause(
+  from: string,
+  to: string,
+  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string }
+) {
+  const where: string[] = ['m.date >= $1', 'm.date <= $2'];
+  const params: unknown[] = [from, to];
+
+  const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
+  const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
+  const validClients = (filters.clients || []).filter((c) => c && c !== 'all');
+  const cleanCampaign = filters.campaign?.trim();
+
+  if (validSources.length > 0) {
+    params.push(validSources);
+    where.push(`m.source = ANY($${params.length}::text[])`);
+  }
+  if (validAccounts.length > 0) {
+    params.push(validAccounts);
+    where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
+  }
+  if (validClients.length > 0) {
+    params.push(validClients);
+    where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
+  }
+  if (cleanCampaign && cleanCampaign !== 'all') {
+    params.push(cleanCampaign);
+    where.push(`m.campaign = $${params.length}`);
+  }
+
+  return {
+    whereSql: where.join(' AND '),
+    params,
+    joinSql: validClients.length > 0 ? 'LEFT JOIN connections c ON c.id = m.connection_id' : '',
+  };
+}
+
+const KPI_AGG_SELECT = `
+  COALESCE(SUM(m.spend), 0) AS spend,
+  COALESCE(SUM(m.revenue), 0) AS revenue,
+  COALESCE(SUM(m.impressions), 0) AS impressions,
+  COALESCE(SUM(m.reach), 0) AS reach,
+  COALESCE(SUM(m.clicks), 0) AS clicks,
+  COALESCE(SUM(m.conversions), 0) AS conversions,
+  COALESCE(SUM(m.sessions), 0) AS sessions,
+  COALESCE(SUM(m.users), 0) AS users,
+  COALESCE(SUM(m.pageviews), 0) AS pageviews,
+  COALESCE(SUM(m.leads), 0) AS leads,
+  COALESCE(SUM(m.engagements), 0) AS engagements,
+  COALESCE(SUM(m.reactions), 0) AS reactions,
+  COALESCE(SUM(m.comments), 0) AS comments,
+  COALESCE(SUM(m.shares), 0) AS shares,
+  COALESCE(SUM(m.follows), 0) AS follows,
+  COALESCE(SUM(m.video_views), 0) AS video_views
+`;
+
 async function executeFastSummary(
   repo: Repository,
   dateFrom: string,
   dateTo: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[] }
+  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string },
+  compareMode: 'previous_period' | 'weekdays_matched' | 'none' = 'previous_period'
 ) {
-  const { previousFrom, previousTo, days } = computePreviousRange(dateFrom, dateTo);
-  const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
-  const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
-  const validClients = (filters.clients || []).filter((c) => c && c !== 'all');
+  const { previousFrom, previousTo, days } = computeComparisonRange(dateFrom, dateTo, compareMode);
+  const cur = buildWhereClause(dateFrom, dateTo, filters);
+  const prev = buildWhereClause(previousFrom, previousTo, filters);
 
-  const buildClause = (from: string, to: string) => {
-    const where: string[] = ['m.date >= $1', 'm.date <= $2'];
-    const params: unknown[] = [from, to];
-    if (validSources.length > 0) {
-      params.push(validSources);
-      where.push(`m.source = ANY($${params.length}::text[])`);
-    }
-    if (validAccounts.length > 0) {
-      params.push(validAccounts);
-      where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
-    }
-    if (validClients.length > 0) {
-      params.push(validClients);
-      where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
-    }
-    return { whereSql: where.join(' AND '), params };
-  };
-
-  const cur = buildClause(dateFrom, dateTo);
-  const prev = buildClause(previousFrom, previousTo);
-  const joinSql = validClients.length > 0 ? 'LEFT JOIN connections c ON c.id = m.connection_id' : '';
-
-  const kpiSql = (whereSql: string) => `
-    SELECT
-      COALESCE(SUM(m.spend), 0) AS spend,
-      COALESCE(SUM(m.revenue), 0) AS revenue,
-      COALESCE(SUM(m.impressions), 0) AS impressions,
-      COALESCE(SUM(m.reach), 0) AS reach,
-      COALESCE(SUM(m.clicks), 0) AS clicks,
-      COALESCE(SUM(m.conversions), 0) AS conversions,
-      COALESCE(SUM(m.sessions), 0) AS sessions,
-      COALESCE(SUM(m.users), 0) AS users,
-      COALESCE(SUM(m.pageviews), 0) AS pageviews,
-      COALESCE(SUM(m.leads), 0) AS leads,
-      COALESCE(SUM(m.engagements), 0) AS engagements,
-      COALESCE(SUM(m.reactions), 0) AS reactions,
-      COALESCE(SUM(m.comments), 0) AS comments,
-      COALESCE(SUM(m.shares), 0) AS shares,
-      COALESCE(SUM(m.follows), 0) AS follows
-    FROM metrics_daily m
-    ${joinSql}
-    WHERE ${whereSql}
-  `;
-
-  const [kpiRes, prevKpiRes, byDateRes, bySourceRes, byAccountRes] = await Promise.all([
-    repo.db.query<Record<string, unknown>>(kpiSql(cur.whereSql), cur.params),
-    repo.db.query<Record<string, unknown>>(kpiSql(prev.whereSql), prev.params),
+  const [kpiRes, prevKpiRes, byDateRes, prevByDateRes, bySourceRes, byAccountRes] = await Promise.all([
     repo.db.query<Record<string, unknown>>(
-      `SELECT
-        m.date,
-        COALESCE(SUM(m.spend), 0) AS spend,
-        COALESCE(SUM(m.revenue), 0) AS revenue,
-        COALESCE(SUM(m.clicks), 0) AS clicks,
-        COALESCE(SUM(m.impressions), 0) AS impressions,
-        COALESCE(SUM(m.reach), 0) AS reach,
-        COALESCE(SUM(m.engagements), 0) AS engagements,
-        COALESCE(SUM(m.follows), 0) AS follows,
-        COALESCE(SUM(m.pageviews), 0) AS pageviews,
-        COALESCE(SUM(m.conversions), 0) AS conversions,
-        COALESCE(SUM(m.sessions), 0) AS sessions
-      FROM metrics_daily m
-      ${joinSql}
-      WHERE ${cur.whereSql}
-      GROUP BY m.date
-      ORDER BY m.date ASC`,
+      `SELECT ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql}`,
+      cur.params
+    ),
+    compareMode === 'none'
+      ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
+      : repo.db.query<Record<string, unknown>>(
+          `SELECT ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql}`,
+          prev.params
+        ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT m.date, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
+      cur.params
+    ),
+    compareMode === 'none'
+      ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
+      : repo.db.query<Record<string, unknown>>(
+          `SELECT m.date, ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
+          prev.params
+        ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT m.source, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
       cur.params
     ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT
-        m.source,
-        COALESCE(SUM(m.spend), 0) AS spend,
-        COALESCE(SUM(m.revenue), 0) AS revenue,
-        COALESCE(SUM(m.clicks), 0) AS clicks,
-        COALESCE(SUM(m.impressions), 0) AS impressions,
-        COALESCE(SUM(m.reach), 0) AS reach,
-        COALESCE(SUM(m.engagements), 0) AS engagements,
-        COALESCE(SUM(m.follows), 0) AS follows,
-        COALESCE(SUM(m.pageviews), 0) AS pageviews,
-        COALESCE(SUM(m.conversions), 0) AS conversions,
-        COALESCE(SUM(m.sessions), 0) AS sessions,
-        COALESCE(SUM(m.leads), 0) AS leads
-      FROM metrics_daily m
-      ${joinSql}
-      WHERE ${cur.whereSql}
-      GROUP BY m.source
-      ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
-      cur.params
-    ),
-    repo.db.query<Record<string, unknown>>(
-      `SELECT
-        m.source,
-        m.account_id,
-        m.account_name,
-        COALESCE(SUM(m.spend), 0) AS spend,
-        COALESCE(SUM(m.revenue), 0) AS revenue,
-        COALESCE(SUM(m.clicks), 0) AS clicks,
-        COALESCE(SUM(m.impressions), 0) AS impressions,
-        COALESCE(SUM(m.reach), 0) AS reach,
-        COALESCE(SUM(m.engagements), 0) AS engagements,
-        COALESCE(SUM(m.conversions), 0) AS conversions,
-        COALESCE(SUM(m.sessions), 0) AS sessions,
-        COALESCE(SUM(m.leads), 0) AS leads
-      FROM metrics_daily m
-      ${joinSql}
-      WHERE ${cur.whereSql}
-      GROUP BY m.source, m.account_id, m.account_name
-      ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
+      `SELECT m.source, m.account_id, m.account_name, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source, m.account_id, m.account_name ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
       cur.params
     ),
   ]);
@@ -260,71 +289,295 @@ async function executeFastSummary(
     dateRange: { from: dateFrom, to: dateTo, previousFrom, previousTo, days },
     kpis: mapKpiRow(kpiRes.rows[0]),
     previousKpis: mapKpiRow(prevKpiRes.rows[0]),
-    byDate: byDateRes.rows.map((r) => ({
-      date: String(r.date),
-      spend: Number(Number(r.spend || 0).toFixed(2)),
-      revenue: Number(Number(r.revenue || 0).toFixed(2)),
-      clicks: Math.round(Number(r.clicks || 0)),
-      impressions: Math.round(Number(r.impressions || 0)),
-      reach: Math.round(Number(r.reach || 0)),
-      engagements: Math.round(Number(r.engagements || 0)),
-      follows: Math.round(Number(r.follows || 0)),
-      pageviews: Math.round(Number(r.pageviews || 0)),
-      conversions: Number(Number(r.conversions || 0).toFixed(2)),
-      sessions: Math.round(Number(r.sessions || 0)),
+    byDate: byDateRes.rows.map(mapDateRow),
+    previousByDate: prevByDateRes.rows.map(mapDateRow),
+    bySource: bySourceRes.rows.map((r) => ({
+      source: String(r.source) as ConnectorId,
+      ...mapKpiRow(r),
     })),
-    bySource: bySourceRes.rows.map((r) => {
-      const sSpend = Number(Number(r.spend || 0).toFixed(2));
-      const sRev = Number(Number(r.revenue || 0).toFixed(2));
-      const sImpr = Math.round(Number(r.impressions || 0));
-      const sClicks = Math.round(Number(r.clicks || 0));
-      const sEng = Math.round(Number(r.engagements || 0));
-      const sConv = Number(Number(r.conversions || 0).toFixed(2));
-      return {
-        source: String(r.source) as ConnectorId,
-        spend: sSpend,
-        revenue: sRev,
-        clicks: sClicks,
-        impressions: sImpr,
-        reach: Math.round(Number(r.reach || 0)),
-        engagements: sEng,
-        follows: Math.round(Number(r.follows || 0)),
-        pageviews: Math.round(Number(r.pageviews || 0)),
-        conversions: sConv,
-        sessions: Math.round(Number(r.sessions || 0)),
-        leads: Math.round(Number(r.leads || 0)),
-        roas: safeDiv(sRev, sSpend),
-        ctr: safeDiv(sClicks, sImpr, 100),
-        cpa: safeDiv(sSpend, sConv),
-        engagementRate: safeDiv(sEng, sImpr, 100),
-      };
-    }),
-    byAccount: byAccountRes.rows.map((r) => {
-      const aSpend = Number(Number(r.spend || 0).toFixed(2));
-      const aRev = Number(Number(r.revenue || 0).toFixed(2));
-      const aImpr = Math.round(Number(r.impressions || 0));
-      const aClicks = Math.round(Number(r.clicks || 0));
-      const aConv = Number(Number(r.conversions || 0).toFixed(2));
-      const aEng = Math.round(Number(r.engagements || 0));
-      return {
-        source: String(r.source) as ConnectorId,
-        accountId: String(r.account_id || ''),
-        accountName: String(r.account_name || r.account_id || ''),
-        spend: aSpend,
-        revenue: aRev,
-        clicks: aClicks,
-        impressions: aImpr,
-        reach: Math.round(Number(r.reach || 0)),
-        engagements: aEng,
-        conversions: aConv,
-        sessions: Math.round(Number(r.sessions || 0)),
-        leads: Math.round(Number(r.leads || 0)),
-        roas: safeDiv(aRev, aSpend),
-        ctr: safeDiv(aClicks, aImpr, 100),
-        cpa: safeDiv(aSpend, aConv),
-        engagementRate: safeDiv(aEng, aImpr, 100),
-      };
-    }),
+    byAccount: byAccountRes.rows.map((r) => ({
+      source: String(r.source) as ConnectorId,
+      accountId: String(r.account_id || ''),
+      accountName: String(r.account_name || r.account_id || ''),
+      ...mapKpiRow(r),
+    })),
+  };
+}
+
+/**
+ * Single-call executive report dataset powering agency-grade interactive dashboards:
+ * returns current & previous KPIs, daily series + comparison-period daily overlay,
+ * platform mix + deltas, full campaign table with period deltas & spend share,
+ * monthly spend pacing projection, and auto-computed Account Health diagnostics.
+ */
+async function executeReportData(
+  repo: Repository,
+  datePreset: string,
+  dateFrom: string,
+  dateTo: string,
+  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string },
+  compareMode: 'previous_period' | 'weekdays_matched' | 'none',
+  ctx: AiSdkQueryContext
+) {
+  const { previousFrom, previousTo, days } = computeComparisonRange(dateFrom, dateTo, compareMode);
+  const cur = buildWhereClause(dateFrom, dateTo, filters);
+  const prev = buildWhereClause(previousFrom, previousTo, filters);
+
+  // Month-to-date pacing bounds anchored to the active dateTo month
+  const endDt = new Date(`${dateTo}T00:00:00Z`);
+  const mtdStart = new Date(Date.UTC(endDt.getUTCFullYear(), endDt.getUTCMonth(), 1));
+  const daysInMonth = new Date(Date.UTC(endDt.getUTCFullYear(), endDt.getUTCMonth() + 1, 0)).getUTCDate();
+  const daysElapsed = Math.max(1, endDt.getUTCDate());
+  const priorMonthStart = new Date(Date.UTC(endDt.getUTCFullYear(), endDt.getUTCMonth() - 1, 1));
+  const priorMonthEnd = new Date(Date.UTC(endDt.getUTCFullYear(), endDt.getUTCMonth(), 0));
+  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const monthLabel = monthNames[endDt.getUTCMonth()];
+  const priorMonthLabel = monthNames[priorMonthStart.getUTCMonth()];
+
+  const mtdClause = buildWhereClause(formatIsoDate(mtdStart), formatIsoDate(endDt), filters);
+  const priorMonthClause = buildWhereClause(formatIsoDate(priorMonthStart), formatIsoDate(priorMonthEnd), filters);
+
+  // Unfiltered-by-campaign clause so campaign dropdown & table stay populated when a campaign is selected
+  const allCampaignsClause = buildWhereClause(dateFrom, dateTo, {
+    sources: filters.sources,
+    accounts: filters.accounts,
+    clients: filters.clients,
+  });
+  const allCampaignsPrevClause = buildWhereClause(previousFrom, previousTo, {
+    sources: filters.sources,
+    accounts: filters.accounts,
+    clients: filters.clients,
+  });
+
+  const [
+    summaryData,
+    prevSourceRes,
+    campaignsCurRes,
+    campaignsPrevRes,
+    mtdRes,
+    priorMonthRes,
+    latestDateRes,
+  ] = await Promise.all([
+    executeFastSummary(repo, dateFrom, dateTo, filters, compareMode),
+    compareMode === 'none'
+      ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
+      : repo.db.query<Record<string, unknown>>(
+          `SELECT m.source, ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.source`,
+          prev.params
+        ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT
+        m.campaign,
+        m.source,
+        COALESCE(MAX(NULLIF(m.channel, '')), m.source) AS channel,
+        COALESCE(MAX(NULLIF(m.objective, '')), '') AS objective,
+        ${KPI_AGG_SELECT}
+      FROM metrics_daily m
+      ${allCampaignsClause.joinSql}
+      WHERE ${allCampaignsClause.whereSql} AND m.campaign <> ''
+      GROUP BY m.campaign, m.source
+      ORDER BY SUM(m.spend) DESC, SUM(m.clicks) DESC, SUM(m.impressions) DESC
+      LIMIT 150`,
+      allCampaignsClause.params
+    ),
+    compareMode === 'none'
+      ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
+      : repo.db.query<Record<string, unknown>>(
+          `SELECT m.campaign, m.source, ${KPI_AGG_SELECT}
+           FROM metrics_daily m
+           ${allCampaignsPrevClause.joinSql}
+           WHERE ${allCampaignsPrevClause.whereSql} AND m.campaign <> ''
+           GROUP BY m.campaign, m.source`,
+          allCampaignsPrevClause.params
+        ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT COALESCE(SUM(m.spend), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(m.revenue), 0) AS revenue
+       FROM metrics_daily m ${mtdClause.joinSql} WHERE ${mtdClause.whereSql}`,
+      mtdClause.params
+    ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT COALESCE(SUM(m.spend), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(m.revenue), 0) AS revenue
+       FROM metrics_daily m ${priorMonthClause.joinSql} WHERE ${priorMonthClause.whereSql}`,
+      priorMonthClause.params
+    ),
+    repo.db.query<{ max_date: string | null }>(
+      `SELECT MAX(m.date) AS max_date FROM metrics_daily m ${allCampaignsClause.joinSql} WHERE ${allCampaignsClause.whereSql}`,
+      allCampaignsClause.params
+    ),
+  ]);
+
+  // Platform mix with period deltas & share
+  const prevSourceMap = new Map(prevSourceRes.rows.map((r) => [String(r.source), mapKpiRow(r)]));
+  const totalSpendAll = summaryData.kpis.spend;
+  const totalConvAll = summaryData.kpis.conversions;
+  const bySource = summaryData.bySource.map((s) => {
+    const prevS = prevSourceMap.get(s.source);
+    return {
+      ...s,
+      spendSharePct: safeDiv(s.spend, totalSpendAll, 100),
+      conversionSharePct: safeDiv(s.conversions, totalConvAll, 100),
+      prevSpend: prevS?.spend ?? 0,
+      prevConversions: prevS?.conversions ?? 0,
+      spendDeltaPct: prevS ? pctDelta(s.spend, prevS.spend) : null,
+      convDeltaPct: prevS ? pctDelta(s.conversions, prevS.conversions) : null,
+    };
+  });
+
+  // Campaigns table with period-over-period deltas and spend share
+  const prevCampMap = new Map(
+    campaignsPrevRes.rows.map((r) => [`${String(r.source)}::${String(r.campaign)}`, mapKpiRow(r)])
+  );
+  const totalCampSpend = campaignsCurRes.rows.reduce((sum, r) => sum + Number(r.spend || 0), 0);
+
+  const byCampaign = campaignsCurRes.rows.map((r) => {
+    const k = mapKpiRow(r);
+    const key = `${String(r.source)}::${String(r.campaign)}`;
+    const prevK = prevCampMap.get(key);
+    return {
+      campaign: String(r.campaign),
+      source: String(r.source) as ConnectorId,
+      channel: String(r.channel || r.source),
+      objective: String(r.objective || ''),
+      ...k,
+      spendSharePct: safeDiv(k.spend, totalCampSpend, 100),
+      prevSpend: prevK?.spend ?? 0,
+      prevConversions: prevK?.conversions ?? 0,
+      prevCpa: prevK?.cpa ?? 0,
+      prevCtr: prevK?.ctr ?? 0,
+      prevRevenue: prevK?.revenue ?? 0,
+      spendDeltaPct: prevK ? pctDelta(k.spend, prevK.spend) : null,
+      convDeltaPct: prevK ? pctDelta(k.conversions, prevK.conversions) : null,
+      cpaDeltaPct: prevK ? pctDelta(k.cpa, prevK.cpa) : null,
+      ctrDeltaPct: prevK ? pctDelta(k.ctr, prevK.ctr) : null,
+    };
+  });
+
+  // Monthly Pacing
+  const mtdSpend = Number(Number(mtdRes.rows[0]?.spend || 0).toFixed(2));
+  const mtdConversions = Number(Number(mtdRes.rows[0]?.conversions || 0).toFixed(2));
+  const mtdRevenue = Number(Number(mtdRes.rows[0]?.revenue || 0).toFixed(2));
+  const priorMonthSpend = Number(Number(priorMonthRes.rows[0]?.spend || 0).toFixed(2));
+  const priorMonthConversions = Number(Number(priorMonthRes.rows[0]?.conversions || 0).toFixed(2));
+  const dailyRunRate = Number((mtdSpend / daysElapsed).toFixed(2));
+  const projectedSpend = Number((dailyRunRate * daysInMonth).toFixed(2));
+  const projectedConversions = Number(((mtdConversions / daysElapsed) * daysInMonth).toFixed(1));
+
+  const pacing = {
+    monthLabel,
+    priorMonthLabel,
+    mtdStart: formatIsoDate(mtdStart),
+    mtdEnd: formatIsoDate(endDt),
+    daysElapsed,
+    daysInMonth,
+    mtdSpend,
+    mtdConversions,
+    mtdRevenue,
+    dailyRunRate,
+    projectedSpend,
+    projectedConversions,
+    priorMonthSpend,
+    priorMonthConversions,
+    vsPriorMonthPct: pctDelta(projectedSpend, priorMonthSpend),
+  };
+
+  // Auto-computed Account Health Diagnostics (actionable flags for expandable drawers!)
+  const avgCpa = summaryData.kpis.cpa;
+  const zeroConvSpenders = byCampaign.filter((c) => c.spend >= 50 && c.conversions === 0);
+  const highCpaCampaigns =
+    avgCpa > 0
+      ? byCampaign.filter((c) => c.conversions > 0 && c.cpa > avgCpa * 1.35)
+      : [];
+  const droppingConvCampaigns = byCampaign.filter(
+    (c) => c.prevConversions >= 5 && c.convDeltaPct !== null && c.convDeltaPct <= -20
+  );
+  const lowCtrCampaigns = byCampaign.filter((c) => c.impressions >= 1000 && c.ctr < 1.0);
+  const topPerformers = byCampaign
+    .filter((c) => c.conversions >= 3 && (avgCpa === 0 || c.cpa <= avgCpa * 0.85 || c.roas >= 3))
+    .slice(0, 12);
+
+  const diagnostics = [
+    {
+      id: 'zero_conv_spend',
+      severity: zeroConvSpenders.length > 0 ? 'critical' : 'good',
+      count: zeroConvSpenders.length,
+      title: 'Spend with zero conversions',
+      description:
+        zeroConvSpenders.length > 0
+          ? `Campaigns spending $50+ in this range with 0 attributed conversions ($${Math.round(
+              zeroConvSpenders.reduce((s, c) => s + c.spend, 0)
+            ).toLocaleString()} total spend).`
+          : 'No campaigns spent $50+ without recording a conversion.',
+      items: zeroConvSpenders.slice(0, 20),
+    },
+    {
+      id: 'high_cpa',
+      severity: highCpaCampaigns.length > 0 ? 'warning' : 'good',
+      count: highCpaCampaigns.length,
+      title: 'Above-average cost per conversion',
+      description:
+        avgCpa > 0
+          ? `Campaigns running more than 35% above the blended CPA of $${avgCpa.toFixed(2)}.`
+          : 'Blended CPA is not yet active for this date window.',
+      items: highCpaCampaigns.slice(0, 20),
+    },
+    {
+      id: 'declining_conversions',
+      severity: droppingConvCampaigns.length > 0 ? 'warning' : 'good',
+      count: droppingConvCampaigns.length,
+      title: 'Conversion volume down 20%+',
+      description:
+        droppingConvCampaigns.length > 0
+          ? 'Campaigns that dropped at least 20% in conversions versus the comparison period.'
+          : 'No high-volume campaigns dropped more than 20% versus the comparison period.',
+      items: droppingConvCampaigns.slice(0, 20),
+    },
+    {
+      id: 'low_ctr',
+      severity: lowCtrCampaigns.length > 0 ? 'warning' : 'good',
+      count: lowCtrCampaigns.length,
+      title: 'Low click-through rate (< 1.0%)',
+      description: 'Campaigns with 1,000+ impressions and CTR under 1.0% — candidates for creative or audience refresh.',
+      items: lowCtrCampaigns.slice(0, 20),
+    },
+    {
+      id: 'top_performers',
+      severity: 'good',
+      count: topPerformers.length,
+      title: 'Top efficiency winners',
+      description: 'High-converting campaigns outperforming blended efficiency benchmarks — prime candidates to scale budget.',
+      items: topPerformers,
+    },
+  ];
+
+  return {
+    meta: {
+      title: ctx.dashboard.title,
+      description: ctx.dashboard.description,
+      layoutMode: ctx.dashboard.layoutMode,
+      datePreset,
+      compareMode,
+      dateRange: { from: dateFrom, to: dateTo, previousFrom, previousTo, days },
+      dataThrough: latestDateRes.rows[0]?.max_date || dateTo,
+      campaign: filters.campaign?.trim() || null,
+      clientScope: ctx.enforcedClientScope || null,
+      accountScope: filters.accounts || [],
+      availableSources: Array.from(new Set(summaryData.byAccount.map((a) => a.source))),
+      availableAccounts: summaryData.byAccount.map((a) => ({
+        source: a.source,
+        accountId: a.accountId,
+        accountName: a.accountName,
+      })),
+      availableCampaigns: byCampaign.map((c) => c.campaign),
+    },
+    kpis: summaryData.kpis,
+    previousKpis: summaryData.previousKpis,
+    byDate: summaryData.byDate,
+    previousByDate: summaryData.previousByDate,
+    bySource,
+    byAccount: summaryData.byAccount,
+    byCampaign,
+    pacing,
+    diagnostics,
   };
 }
 
@@ -338,6 +591,7 @@ export async function executeAiSdkQuery(
   const dateFromInput = req.dateFrom || ctx.dateFrom;
   const dateToInput = req.dateTo || ctx.dateTo;
   const { dateFrom, dateTo } = resolveDateRange(datePreset, dateFromInput, dateToInput);
+  const compareMode = req.compareMode || 'previous_period';
 
   // Strict server-side isolation: NEVER allow iframe to escape enforced clientScope or accountScope
   const clients = ctx.enforcedClientScope?.trim() ? [ctx.enforcedClientScope.trim()] : undefined;
@@ -345,9 +599,24 @@ export async function executeAiSdkQuery(
   const sources = Array.isArray(req.sources)
     ? req.sources.map((s) => String(s).trim()).filter((s) => s && s !== 'all')
     : undefined;
+  const campaign = typeof req.campaign === 'string' && req.campaign.trim() && req.campaign !== 'all'
+    ? req.campaign.trim()
+    : undefined;
+
+  if (req.action === 'reportData') {
+    return executeReportData(
+      repo,
+      datePreset,
+      dateFrom,
+      dateTo,
+      { sources, accounts, clients, campaign },
+      compareMode,
+      ctx
+    );
+  }
 
   if (req.action === 'meta') {
-    const { previousFrom, previousTo, days } = computePreviousRange(dateFrom, dateTo);
+    const { previousFrom, previousTo, days } = computeComparisonRange(dateFrom, dateTo, compareMode);
     const allAccounts = await repo.listSyncedAccounts();
     const scopedAccounts = allAccounts.filter((a) => {
       if (clients && clients.length > 0) {
@@ -377,7 +646,7 @@ export async function executeAiSdkQuery(
   }
 
   if (req.action === 'summary') {
-    return executeFastSummary(repo, dateFrom, dateTo, { sources, accounts, clients });
+    return executeFastSummary(repo, dateFrom, dateTo, { sources, accounts, clients, campaign }, compareMode);
   }
 
   if (req.action === 'breakdowns') {

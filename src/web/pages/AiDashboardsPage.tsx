@@ -65,24 +65,24 @@ interface AvailableAccount {
 
 const STARTER_PROMPTS = [
   {
-    title: 'Executive Agency Deck',
+    title: 'Executive Client Report',
     prompt:
-      'Design a warm luxury editorial marketing performance report with a crisp header, 4 hero KPI cards (Ad Spend, Attributed Revenue, Blended ROAS, Conversions) with period-over-period % deltas, a smooth dual-axis Daily Revenue vs. Ad Spend Chart.js line chart, a Platform Spend Allocation donut chart, and a sortable Top Campaigns performance table.',
+      'Build an agency-grade executive performance report powered by UNO.reportData() with a branded header, sticky dual-tier filter bar (L7/L14/L30/L90/This month/Last month/YTD, custom dates, Compare To, Campaign cross-filter, Copy link), 6 KPI scorecards with polarity-aware deltas and edge-to-edge SVG sparklines, a dual-axis daily combo chart with dashed comparison-period overlay, Platform Mix SVG donut, Monthly Spend Pacing bar, sortable & clickable Campaigns table with spend-share micro-bars, and expandable Account Health diagnostics.',
   },
   {
     title: 'Dark Obsidian Command Center',
     prompt:
-      'Create an ultra-sleek obsidian dark-mode executive dashboard with glowing emerald and indigo accents, high-contrast tabular KPI scorecards, a multi-channel comparison bar chart, daily pacing area chart, and an interactive campaign breakdown table with search filter and ROAS badges.',
+      'Create an obsidian dark-mode executive command center powered by UNO.reportData() with emerald and amber accents, sticky date/compare/campaign controls, 6 high-contrast KPI scorecards with bottom sparklines, a dual-axis daily performance chart with comparison overlay, Monthly Spend Pacing card, interactive cross-filterable campaign table, and expandable Account Health diagnostics.',
   },
   {
-    title: 'Paid Media Efficiency Deep Dive',
+    title: 'Paid Media Pacing & Diagnostics',
     prompt:
-      'Build a paid media performance dashboard comparing Meta Ads, Google Ads, Microsoft Ads, TikTok, and LinkedIn. Show Spend, Impressions, Clicks, CTR, CPC, Conversions, and CPA cards with inverted cost-delta indicators, daily Spend vs Clicks chart, Account spend horizontal bar chart, and a Top Paid Campaigns table.',
+      'Build a paid media efficiency and budget pacing report powered by UNO.reportData() comparing Meta Ads, Google Ads, Microsoft Ads, TikTok, and LinkedIn. Highlight Spend, Conversions, CPA, Clicks, CTR, and ROAS with inverted cost-delta pills, daily Spend vs Conversions with dashed prior-period trend, Monthly Spend Pacing against prior month, sortable campaign table with high-CPA outlier highlighting, and full Account Health diagnostics.',
   },
   {
-    title: 'GA4 & Organic Growth Brief',
+    title: 'GA4 & Search Growth Briefing',
     prompt:
-      'Design a clean minimalist editorial analytics report focusing on website traffic and organic search: Sessions, Active Users, Pageviews, and Conversions scorecards, Daily Sessions & Pageviews trend, Sessions by Channel bar chart, and Top Search Terms breakdown table using UNO.breakdowns({ breakdownType: "search_term" }).',
+      'Design a clean editorial traffic and organic search report combining UNO.reportData() and UNO.breakdowns({ breakdownType: "search_term" }): sticky date & compare bar, Sessions, Users, Pageviews, Conversions, Clicks, and CTR scorecards with sparklines, Daily Sessions & Conversions trend with prior-period overlay, Channel Mix donut, and sortable Top Campaigns & Search Terms tables.',
   },
 ];
 
@@ -577,11 +577,24 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const handleSdkQuery = useCallback(
     async (req: AiSdkQueryRequest) => {
       if (!draft) throw new Error('No active dashboard');
+      const hasInReportDates = Boolean(req.dateFrom || req.dateTo || req.datePreset);
       const res = await api.sdkQueryDashboard(draft.id, {
         ...req,
-        datePreset: datePreset === 'custom' ? 'last_30d' : datePreset,
-        dateFrom: datePreset === 'custom' && customFrom ? customFrom : req.dateFrom,
-        dateTo: datePreset === 'custom' && customTo ? customTo : req.dateTo,
+        datePreset: hasInReportDates
+          ? req.datePreset
+          : datePreset === 'custom'
+          ? 'last_30d'
+          : datePreset,
+        dateFrom: hasInReportDates
+          ? req.dateFrom
+          : datePreset === 'custom' && customFrom
+          ? customFrom
+          : undefined,
+        dateTo: hasInReportDates
+          ? req.dateTo
+          : datePreset === 'custom' && customTo
+          ? customTo
+          : undefined,
         accountFilter: draft.accountScope,
         clientFilter: draft.clientScope,
       });

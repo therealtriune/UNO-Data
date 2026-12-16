@@ -117,11 +117,24 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
 
   const handlePublicSdkQuery = useCallback(
     async (req: AiSdkQueryRequest) => {
+      const hasInReportDates = Boolean(req.dateFrom || req.dateTo || req.datePreset);
       const res = await api.sdkQueryPublicDashboard(slug, {
         ...req,
-        datePreset: datePreset === 'custom' ? 'last_30d' : datePreset,
-        dateFrom: datePreset === 'custom' && customFrom ? customFrom : req.dateFrom,
-        dateTo: datePreset === 'custom' && customTo ? customTo : req.dateTo,
+        datePreset: hasInReportDates
+          ? req.datePreset
+          : datePreset === 'custom'
+          ? 'last_30d'
+          : datePreset,
+        dateFrom: hasInReportDates
+          ? req.dateFrom
+          : datePreset === 'custom' && customFrom
+          ? customFrom
+          : undefined,
+        dateTo: hasInReportDates
+          ? req.dateTo
+          : datePreset === 'custom' && customTo
+          ? customTo
+          : undefined,
       });
       return res.data;
     },
@@ -321,6 +334,124 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
 
   if (!dashboard) return null;
 
+  if (dashboard.renderMode === 'ai_html') {
+    return (
+      <div
+        className="shared-viewer-shell"
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100vh',
+          minHeight: '100vh',
+          margin: 0,
+          padding: 0,
+          overflow: 'hidden',
+          background: '#FFFFFF',
+        }}
+      >
+        <AiDashboardFrame
+          ref={aiFrameRef}
+          htmlCode={dashboard.htmlCode}
+          filterVersion={aiFilterVersion}
+          title={dashboard.title}
+          minHeight={680}
+          onSdkQuery={handlePublicSdkQuery}
+          onLoadingChange={setQuerying}
+        />
+
+        {/* Minimal floating export & viewer pill (hidden on print, never clashes with the report's sticky brand bar) */}
+        <div
+          className="no-print"
+          style={{
+            position: 'fixed',
+            right: 16,
+            bottom: 16,
+            zIndex: 60,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '5px 8px',
+            borderRadius: 999,
+            background: 'rgba(20, 22, 26, 0.88)',
+            backdropFilter: 'blur(10px)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+          }}
+        >
+          {viewerEmail && viewerEmail !== 'admin' && (
+            <span
+              style={{
+                fontSize: 11,
+                color: 'rgba(255, 255, 255, 0.82)',
+                padding: '0 6px',
+                maxWidth: 180,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+              title={`Signed in as ${viewerEmail}`}
+            >
+              {viewerEmail}
+            </span>
+          )}
+
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{
+                background: 'rgba(255, 255, 255, 0.14)',
+                color: '#FFFFFF',
+                border: '1px solid rgba(255, 255, 255, 0.18)',
+                borderRadius: 999,
+                padding: '5px 11px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+              onClick={() => setShowPdfMenu((v) => !v)}
+            >
+              <FileDown size={13} /> PDF
+            </button>
+            {showPdfMenu && (
+              <div
+                className="studio-dropdown"
+                style={{ top: 'auto', bottom: 'calc(100% + 8px)', right: 0 }}
+                onMouseLeave={() => setShowPdfMenu(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPdfMenu(false);
+                    aiFrameRef.current?.triggerPrint('landscape_16_9');
+                  }}
+                >
+                  <Monitor size={13} />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>16:9 Slide Deck (Landscape)</div>
+                    <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Presentation format</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPdfMenu(false);
+                    aiFrameRef.current?.triggerPrint('portrait_letter');
+                  }}
+                >
+                  <FileText size={13} />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>Portrait Report (Letter)</div>
+                    <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Document format</div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const dateLabel =
     datePreset === 'custom' && customFrom && customTo
       ? `${customFrom} → ${customTo}`
@@ -406,11 +537,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                   type="button"
                   onClick={() => {
                     setShowPdfMenu(false);
-                    if (dashboard.renderMode === 'ai_html') {
-                      aiFrameRef.current?.triggerPrint('landscape_16_9');
-                    } else {
-                      triggerVectorPdfExport('landscape_16_9', dashboard.title);
-                    }
+                    triggerVectorPdfExport('landscape_16_9', dashboard.title);
                   }}
                 >
                   <Monitor size={13} />
@@ -423,11 +550,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                   type="button"
                   onClick={() => {
                     setShowPdfMenu(false);
-                    if (dashboard.renderMode === 'ai_html') {
-                      aiFrameRef.current?.triggerPrint('portrait_letter');
-                    } else {
-                      triggerVectorPdfExport('portrait_letter', dashboard.title);
-                    }
+                    triggerVectorPdfExport('portrait_letter', dashboard.title);
                   }}
                 >
                   <FileText size={13} />
@@ -442,47 +565,22 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
         </div>
       </div>
 
-      {dashboard.renderMode === 'ai_html' ? (
-        <div
-          style={{
-            maxWidth: dashboard.layoutMode === 'portrait_letter' ? 960 : 1400,
-            margin: '0 auto',
-            borderRadius: 16,
-            overflow: 'hidden',
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-sm)',
-            background: '#FFFFFF',
-            height: 'calc(100vh - 96px)',
-            minHeight: 680,
-          }}
-        >
-          <AiDashboardFrame
-            ref={aiFrameRef}
-            htmlCode={dashboard.htmlCode}
-            filterVersion={aiFilterVersion}
-            title={dashboard.title}
-            onSdkQuery={handlePublicSdkQuery}
-            onLoadingChange={setQuerying}
-          />
-        </div>
-      ) : (
-        <DashboardCanvas
-          title={dashboard.title}
-          subtitle={dashboard.description}
-          dateLabel={dateLabel}
-          clientScope={
-            enforcedClientScope ||
-            (dashboard.accountScope?.length ? dashboard.accountScope.join(', ') : null)
-          }
-          theme={dashboard.theme}
-          layoutMode={dashboard.layoutMode}
-          pages={dashboard.pages}
-          activePageId={activePageId}
-          results={results}
-          loading={querying}
-          editable={false}
-        />
-      )}
+      <DashboardCanvas
+        title={dashboard.title}
+        subtitle={dashboard.description}
+        dateLabel={dateLabel}
+        clientScope={
+          enforcedClientScope ||
+          (dashboard.accountScope?.length ? dashboard.accountScope.join(', ') : null)
+        }
+        theme={dashboard.theme}
+        layoutMode={dashboard.layoutMode}
+        pages={dashboard.pages}
+        activePageId={activePageId}
+        results={results}
+        loading={querying}
+        editable={false}
+      />
     </div>
   );
 };

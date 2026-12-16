@@ -334,7 +334,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const completion = await generateLlmCompletion(provider, {
         systemPrompt,
         messages,
-        maxTokens: 16384,
+        maxTokens: 24000,
         temperature: 0.35,
         appUrl: config.appUrl,
       });

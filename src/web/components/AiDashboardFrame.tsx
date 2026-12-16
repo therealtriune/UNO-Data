@@ -131,6 +131,9 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
   }
 
   window.UNO = {
+    reportData: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'reportData' }));
+    },
     meta: function (opts) {
       return sendQuery(Object.assign({}, opts || {}, { action: 'meta' }));
     },
@@ -142,6 +145,18 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     },
     breakdowns: function (opts) {
       return sendQuery(Object.assign({}, opts || {}, { action: 'breakdowns' }));
+    },
+    copyLink: function (hashState) {
+      try {
+        window.parent.postMessage({
+          type: 'uno:copy-link',
+          token: CHANNEL_TOKEN,
+          hashState: typeof hashState === 'string' ? hashState : ''
+        }, '*');
+        return Promise.resolve(true);
+      } catch (_e) {
+        return Promise.resolve(false);
+      }
     },
     onFiltersChange: function (cb) {
       if (typeof cb === 'function') {
@@ -304,6 +319,20 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
 
         if (msg.type === 'uno:runtime-error') {
           onRuntimeErrorRef.current?.(String(msg.message || 'Dashboard script error'));
+          return;
+        }
+
+        if (msg.type === 'uno:copy-link') {
+          try {
+            const hashPart = typeof msg.hashState === 'string' ? msg.hashState.replace(/^#/, '') : '';
+            const base = `${window.location.origin}${window.location.pathname}`;
+            const url = hashPart ? `${base}#${hashPart}` : window.location.href;
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(url);
+            }
+          } catch {
+            // Clipboard permission may be unavailable in some contexts
+          }
           return;
         }
 

@@ -109,10 +109,12 @@ const updateDashboardSchema = z.object({
 });
 
 const sdkQuerySchema = z.object({
-  action: z.enum(['meta', 'summary', 'query', 'breakdowns']),
+  action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData']),
   datePreset: z.string().optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
+  compareMode: z.enum(['previous_period', 'weekdays_matched', 'none']).optional(),
+  campaign: z.string().max(300).optional(),
   sources: z.array(z.string()).max(30).optional(),
   accounts: z.array(z.string()).max(100).optional(),
   metrics: z.array(z.string()).max(40).optional(),

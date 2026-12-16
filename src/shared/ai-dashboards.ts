@@ -163,10 +163,12 @@ export interface AiDashboardVersion {
 }
 
 export interface AiSdkQueryRequest {
-  action: 'meta' | 'summary' | 'query' | 'breakdowns';
+  action: 'meta' | 'summary' | 'query' | 'breakdowns' | 'reportData';
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
+  compareMode?: 'previous_period' | 'weekdays_matched' | 'none';
+  campaign?: string;
   sources?: string[];
   accounts?: string[];
   metrics?: string[];
