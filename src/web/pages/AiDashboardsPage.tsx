@@ -54,6 +54,8 @@ interface Props {
 
 type StudioTab = 'chat' | 'byo' | 'code';
 
+const BYO_CHAT_SENTINEL = '__byo_chat__';
+
 interface AvailableAccount {
   source: ConnectorId;
   accountId: string;
@@ -120,13 +122,12 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [loadingList, setLoadingList] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  // Modals
+  // Launchpad & Modals
   const [showLlmModal, setShowLlmModal] = useState(false);
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newClientScope, setNewClientScope] = useState('');
   const [newAccountScope, setNewAccountScope] = useState<string[]>([]);
   const [newLayoutMode, setNewLayoutMode] = useState<DashboardLayoutMode>('landscape_16_9');
+  const [launchPrompt, setLaunchPrompt] = useState('');
   const [creating, setCreating] = useState(false);
 
   const [deletingDash, setDeletingDash] = useState<DashboardSummary | null>(null);
@@ -187,8 +188,9 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setAvailableAccounts(dashRes.availableAccounts || []);
       setProviders(llmRes.providers);
       setSelectedProviderId((prev) => {
+        if (prev === BYO_CHAT_SENTINEL) return prev;
         if (prev && llmRes.providers.some((p) => p.id === prev)) return prev;
-        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || '';
+        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || BYO_CHAT_SENTINEL;
       });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load AI dashboards', 'error');
@@ -202,8 +204,12 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       const llmRes = await api.listLlmProviders();
       setProviders(llmRes.providers);
       setSelectedProviderId((prev) => {
-        if (prev && llmRes.providers.some((p) => p.id === prev)) return prev;
-        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || '';
+        if (prev && prev !== BYO_CHAT_SENTINEL && llmRes.providers.some((p) => p.id === prev)) return prev;
+        if (llmRes.providers.length > 0 && prev === BYO_CHAT_SENTINEL) {
+          // If user just added a new key while on BYO, auto-select the newly added/default model
+          return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0].id;
+        }
+        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || BYO_CHAT_SENTINEL;
       });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load LLM providers', 'error');
@@ -289,33 +295,44 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setRuntimeError(null);
     setBrandContext(null);
     setBrandUrlInput('');
-    setStudioTab('chat');
+    setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim()) {
-      onToast('Enter a title for your AI dashboard.', 'error');
-      return;
-    }
+  const handleCreate = async (e?: React.FormEvent, presetTitle?: string, presetPrompt?: string) => {
+    if (e) e.preventDefault();
+    const effectivePrompt = (presetPrompt !== undefined ? presetPrompt : launchPrompt).trim();
+    const derivedTitle =
+      newTitle.trim() ||
+      presetTitle ||
+      (newAccountScope.length === 1
+        ? `${newAccountScope[0]} Performance Report`
+        : 'AI Performance Report');
+
     setCreating(true);
     try {
       const res = await api.createDashboard({
-        title: newTitle.trim(),
+        title: derivedTitle,
         renderMode: 'ai_html',
-        clientScope: newClientScope.trim() || null,
         accountScope: newAccountScope,
         layoutMode: newLayoutMode,
         defaultDatePreset: 'last_30d',
       });
-      setDashboards((prev) => [res.dashboard, ...prev]);
-      setShowCreateModal(false);
+      const created = res.dashboard;
+      setDashboards((prev) => [created, ...prev]);
       setNewTitle('');
-      setNewClientScope('');
       setNewAccountScope([]);
-      openDashboard(res.dashboard);
-      onToast('AI Dashboard created — describe your dream design to begin!', 'success');
+      setLaunchPrompt('');
+      openDashboard(created);
+
+      if (selectedProviderId === BYO_CHAT_SENTINEL) {
+        if (effectivePrompt) setByoGoal(effectivePrompt);
+        onToast('Report ready. Copy your prompt and paste the HTML reply from your chat app.', 'success');
+      } else if (effectivePrompt && providers.length > 0) {
+        void handleGenerate(effectivePrompt, undefined, created);
+      } else {
+        onToast('Report created. Describe your design to generate live charts.', 'success');
+      }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to create AI dashboard', 'error');
     } finally {
@@ -395,34 +412,42 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     }
   };
 
-  const handleGenerate = async (overridePrompt?: string, errorToFix?: string) => {
-    if (!draft) return;
+  const handleGenerate = async (
+    overridePrompt?: string,
+    errorToFix?: string,
+    targetDashboard?: DashboardSummary
+  ) => {
+    const activeDash = targetDashboard || draft;
+    if (!activeDash) return;
     const text = (overridePrompt !== undefined ? overridePrompt : promptInput).trim();
     if (!text) return;
 
     if (providers.length === 0) {
       setShowLlmModal(true);
-      onToast('Add an encrypted LLM API key first, or use the "BYO Chat" tab.', 'error');
+      onToast('Add an encrypted LLM API key first, or use the BYO Chat tab.', 'error');
       return;
     }
+
+    const effectiveProviderId =
+      selectedProviderId && selectedProviderId !== BYO_CHAT_SENTINEL ? selectedProviderId : undefined;
 
     setGenerating(true);
     try {
       // Save any pending scope/title changes first so prompt context matches
-      if (dirty) {
-        await api.updateDashboard(draft.id, {
-          title: draft.title.trim() || 'Untitled AI Dashboard',
-          clientScope: draft.clientScope,
-          accountScope: draft.accountScope,
-          defaultDatePreset: draft.defaultDatePreset,
-          layoutMode: draft.layoutMode,
+      if (dirty && !targetDashboard) {
+        await api.updateDashboard(activeDash.id, {
+          title: activeDash.title.trim() || 'Untitled AI Dashboard',
+          clientScope: activeDash.clientScope,
+          accountScope: activeDash.accountScope,
+          defaultDatePreset: activeDash.defaultDatePreset,
+          layoutMode: activeDash.layoutMode,
         });
       }
 
-      const res = await api.generateAiDashboard(draft.id, {
+      const res = await api.generateAiDashboard(activeDash.id, {
         prompt: text,
-        providerId: selectedProviderId || undefined,
-        currentHtml: draft.htmlCode || undefined,
+        providerId: effectiveProviderId,
+        currentHtml: activeDash.htmlCode || undefined,
         brandTheme: brandContext ? (brandContext as Record<string, unknown>) : undefined,
         runtimeError: errorToFix,
       });
@@ -538,269 +563,275 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   // Trigger live iframe refresh when filters change
   const bumpFilters = () => setFilterVersion((v) => v + 1);
 
-  const selectedProvider = providers.find((p) => p.id === selectedProviderId) || providers[0] || null;
+  const selectedProvider =
+    selectedProviderId === BYO_CHAT_SENTINEL
+      ? null
+      : providers.find((p) => p.id === selectedProviderId) || providers[0] || null;
+
+  const activeModelSummary =
+    selectedProviderId === BYO_CHAT_SENTINEL
+      ? 'External Chat (No API Key)'
+      : selectedProvider
+      ? `${selectedProvider.label} · ${selectedProvider.model}`
+      : 'Choose Model';
 
   // ---------------------------------------------------------------------------
-  // LIST / GALLERY VIEW
+  // LIST / GALLERY VIEW (Unified High-End SaaS Launchpad + Saved Reports)
   // ---------------------------------------------------------------------------
   if (!activeId || !draft) {
     return (
       <div className="page-stack">
-        <div className="panel">
-          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12, borderBottom: 'none' }}>
+        {/* Single Unified Launch Surface: Choose Model -> Configure -> Build Report */}
+        <section className="ai-launchpad">
+          <div className="ai-launchpad-top">
             <div>
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Sparkles size={20} style={{ color: 'var(--coral)' }} />
-                AI Dashboard Studio
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.07em',
-                    padding: '2px 8px',
-                    borderRadius: 99,
-                    background: 'var(--blush)',
-                    color: 'var(--coral-dark)',
-                  }}
+              <span className="eyebrow">AI Report Builder</span>
+              <h2 className="ai-launchpad-heading">What report would you like to build?</h2>
+            </div>
+          </div>
+
+          {/* Step 1: Choose Model / Subscription */}
+          <div className="ai-launchpad-section">
+            <div className="ai-launchpad-label">
+              <span>1. Choose your model</span>
+              {providers.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 8px', fontSize: 12, textTransform: 'none', letterSpacing: 0 }}
+                  onClick={() => setShowLlmModal(true)}
                 >
-                  Beta
-                </span>
-              </h2>
-              <p className="panel-sub">
-                Bring your own LLM (ChatGPT, Claude, Gemini, Perplexity, OpenRouter) to design unlimited bespoke
-                live dashboards powered by your synced UNO Data.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setShowLlmModal(true)}>
-                <KeyRound size={14} />
-                LLM Models
-                <span
-                  style={{
-                    marginLeft: 4,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: '1px 7px',
-                    borderRadius: 99,
-                    background: providers.length > 0 ? 'rgba(31,107,92,0.14)' : 'rgba(138,123,114,0.15)',
-                    color: providers.length > 0 ? 'var(--teal)' : 'var(--ink-muted)',
-                  }}
-                >
-                  {providers.length > 0 ? `${providers.length} active` : 'Setup'}
-                </span>
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
-                <Plus size={15} /> New AI Dashboard
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {loadingList ? (
-          <div className="panel" style={{ padding: 40, textAlign: 'center', color: 'var(--ink-muted)' }}>
-            Loading AI dashboards…
-          </div>
-        ) : dashboards.length === 0 ? (
-          <div className="panel" style={{ padding: '48px 24px', textAlign: 'center' }}>
-            <div
-              style={{
-                width: 54,
-                height: 54,
-                borderRadius: 16,
-                background: 'var(--blush)',
-                color: 'var(--coral-dark)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 14,
-              }}
-            >
-              <Wand2 size={26} />
-            </div>
-            <h3 style={{ margin: '0 0 8px', fontSize: 19 }}>Build your first AI-designed dashboard</h3>
-            <p style={{ maxWidth: 540, margin: '0 auto 20px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
-              Describe the exact aesthetic, layout, charts, and storytelling you want — your chosen LLM writes bespoke
-              HTML/CSS/Chart.js wired directly into your live UNO Data warehouse, with client scoping, share links, and
-              PDF export built in.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
-                <Plus size={15} /> Create AI Dashboard
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setShowLlmModal(true)}>
-                <KeyRound size={14} /> Connect OpenAI / Claude / Gemini Key
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="dash-card-grid">
-            {dashboards.map((d) => {
-              const scopeText = formatScopeLabel(d.clientScope, d.accountScope);
-              return (
-                <div key={d.id} className="dash-card">
-                  <div className="dash-card-top" style={{ cursor: 'pointer' }} onClick={() => openDashboard(d)}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span
-                        className="pill"
-                        style={{
-                          fontSize: 11,
-                          background: 'var(--blush)',
-                          color: 'var(--coral-dark)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        <Sparkles size={11} /> AI HTML
-                      </span>
-                      <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                        {d.versions.length > 0 ? `${d.versions.length} version${d.versions.length === 1 ? '' : 's'}` : 'Blank'}
-                      </span>
-                    </div>
-                    <h3 style={{ margin: '10px 0 4px', fontSize: 16 }}>{d.title}</h3>
-                    <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                      {scopeText ? `Scoped: ${scopeText}` : 'All connected accounts'} ·{' '}
-                      {d.layoutMode === 'portrait_letter' ? 'Portrait PDF' : '16:9 Deck'}
-                    </p>
-                    <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--ink-muted)', display: 'flex', gap: 12 }}>
-                      <span>{d.shareCount} invited</span>
-                      <span>{d.totalViews} views</span>
-                      <span>Updated {formatRelativeTime(d.updatedAt)}</span>
-                    </div>
-                  </div>
-                  <div className="dash-card-actions">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => openDashboard(d)}>
-                      <Wand2 size={13} /> Open Studio
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareModalDash(d)}>
-                      <Share2 size={13} /> Share
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleClone(d)} title="Clone">
-                      <Copy size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setDeletingDash(d)}
-                      title="Delete"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Create Modal */}
-        {showCreateModal && (
-          <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
-            <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540 }}>
-              <div className="modal-header">
-                <h3>New AI Dashboard</h3>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowCreateModal(false)}>
-                  <X size={16} />
+                  <KeyRound size={12} /> Manage saved keys
                 </button>
-              </div>
-              <form onSubmit={handleCreate}>
-                <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <label className="field">
-                    <span>Dashboard Title</span>
-                    <input
-                      className="input"
-                      autoFocus
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      placeholder="e.g. Q4 Client Executive Performance Deck"
-                    />
-                  </label>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <label className="field">
-                      <span>Client Tag Scope (optional)</span>
-                      <input
-                        className="input"
-                        list="ai-dash-clients-list"
-                        value={newClientScope}
-                        onChange={(e) => setNewClientScope(e.target.value)}
-                        placeholder="All clients"
-                      />
-                      <datalist id="ai-dash-clients-list">
-                        {availableClients.map((c) => (
-                          <option key={c} value={c} />
-                        ))}
-                      </datalist>
-                    </label>
-
-                    <label className="field">
-                      <span>PDF / Deck Format</span>
-                      <select
-                        className="input"
-                        value={newLayoutMode}
-                        onChange={(e) => setNewLayoutMode(e.target.value as DashboardLayoutMode)}
-                      >
-                        <option value="landscape_16_9">16:9 Landscape Deck</option>
-                        <option value="portrait_letter">Portrait Letter Report</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  {mergedAccounts.length > 0 && (
-                    <div className="field">
-                      <span>Restrict to Specific Accounts (optional)</span>
-                      <div
-                        style={{
-                          maxHeight: 150,
-                          overflowY: 'auto',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 10,
-                          padding: 8,
-                          background: 'var(--bg-surface)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 6,
-                        }}
-                      >
-                        {mergedAccounts.map((acc) => {
-                          const checked = newAccountScope.includes(acc.accountName);
-                          return (
-                            <label
-                              key={`${acc.source}-${acc.accountName}`}
-                              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => setNewAccountScope((prev) => toggleInList(prev, acc.accountName))}
-                              />
-                              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {acc.accountName}
-                              </span>
-                              <span className="pill" style={{ fontSize: 10.5 }}>
-                                {CONNECTOR_DEFINITIONS[acc.source]?.name || acc.source}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
+              ) : (
+                <span className="ai-launchpad-hint">Use any connected API key or your own chat tab</span>
+              )}
+            </div>
+            <div className="ai-model-selector-grid">
+              {providers.map((p) => {
+                const isSelected = selectedProviderId === p.id;
+                const meta = LLM_PROVIDER_MAP[p.provider];
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`ai-model-tile ${isSelected ? 'selected' : ''}`}
+                    onClick={() => setSelectedProviderId(p.id)}
+                  >
+                    <div className="ai-model-tile-head">
+                      <span className="ai-model-tile-name">{p.label}</span>
+                      {isSelected && (
+                        <span className="ai-model-tile-check">
+                          <Check size={11} />
+                        </span>
+                      )}
                     </div>
+                    <div className="ai-model-tile-meta">
+                      <code className="mono">{p.model}</code>
+                      <span>{meta?.name || p.provider}</span>
+                    </div>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                className={`ai-model-tile ${selectedProviderId === BYO_CHAT_SENTINEL ? 'selected' : ''}`}
+                onClick={() => setSelectedProviderId(BYO_CHAT_SENTINEL)}
+              >
+                <div className="ai-model-tile-head">
+                  <span className="ai-model-tile-name">External Chat</span>
+                  {selectedProviderId === BYO_CHAT_SENTINEL && (
+                    <span className="ai-model-tile-check">
+                      <Check size={11} />
+                    </span>
                   )}
                 </div>
-                <div className="modal-footer">
-                  <button type="button" className="btn btn-ghost" onClick={() => setShowCreateModal(false)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={creating}>
-                    {creating ? 'Creating…' : 'Open AI Studio'}
-                  </button>
+                <div className="ai-model-tile-meta">
+                  <span>ChatGPT, Claude, Gemini or Perplexity tab</span>
+                  <span>No API key</span>
                 </div>
-              </form>
+              </button>
+
+              <button
+                type="button"
+                className="ai-model-tile ai-model-tile-add"
+                onClick={() => setShowLlmModal(true)}
+              >
+                <div className="ai-model-tile-head">
+                  <span className="ai-model-tile-name">
+                    <Plus size={13} /> Connect Model
+                  </span>
+                </div>
+                <div className="ai-model-tile-meta">
+                  <span>Claude, OpenAI, Gemini, OpenRouter</span>
+                </div>
+              </button>
             </div>
           </div>
-        )}
+
+          {/* Step 2: Prompt + Report Setup */}
+          <form onSubmit={(e) => void handleCreate(e)} className="ai-launchpad-composer">
+            <div className="ai-launchpad-controls">
+              <input
+                className="input ai-launchpad-input"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Report title (optional, e.g. Q4 Paid Media Executive Deck)"
+                aria-label="Report title"
+              />
+
+              <select
+                className="input ai-launchpad-select"
+                value={newAccountScope[0] || ''}
+                onChange={(e) => setNewAccountScope(e.target.value ? [e.target.value] : [])}
+                aria-label="Account scope"
+              >
+                <option value="">All connected accounts</option>
+                {mergedAccounts.map((acc) => (
+                  <option key={`${acc.source}-${acc.accountName}`} value={acc.accountName}>
+                    {acc.accountName} ({CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="input ai-launchpad-select"
+                value={newLayoutMode}
+                onChange={(e) => setNewLayoutMode(e.target.value as DashboardLayoutMode)}
+                aria-label="Report format"
+              >
+                <option value="landscape_16_9">16:9 Landscape Deck</option>
+                <option value="portrait_letter">Portrait Letter PDF</option>
+              </select>
+            </div>
+
+            <div className="ai-launchpad-promptbox">
+              <textarea
+                className="ai-launchpad-textarea"
+                rows={3}
+                value={launchPrompt}
+                onChange={(e) => setLaunchPrompt(e.target.value)}
+                placeholder="Describe the design, layout, metrics, and storytelling you want (or pick a style starter below)..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void handleCreate();
+                  }
+                }}
+              />
+
+              <div className="ai-launchpad-promptbar">
+                <div className="ai-launchpad-starters">
+                  {STARTER_PROMPTS.map((sp) => (
+                    <button
+                      key={sp.title}
+                      type="button"
+                      className="ai-launchpad-starter-pill"
+                      onClick={() => {
+                        setLaunchPrompt(sp.prompt);
+                        if (!newTitle.trim()) setNewTitle(sp.title);
+                      }}
+                    >
+                      <Sparkles size={11} />
+                      {sp.title}
+                    </button>
+                  ))}
+                </div>
+
+                <button type="submit" className="btn btn-primary ai-launchpad-cta" disabled={creating}>
+                  <Wand2 size={14} />
+                  {creating
+                    ? 'Building...'
+                    : launchPrompt.trim()
+                    ? 'Build Report'
+                    : 'Open Blank Studio'}
+                </button>
+              </div>
+            </div>
+
+            <div className="ai-launchpad-foot">
+              <span>
+                Selected: <strong>{activeModelSummary}</strong>
+              </span>
+              <span>Powered by live synced UNO Data</span>
+            </div>
+          </form>
+        </section>
+
+        {/* Saved Reports Grid (shown only when reports exist) */}
+        {loadingList ? (
+          <div style={{ padding: 28, textAlign: 'center', color: 'var(--ink-muted)', fontSize: 13 }}>
+            Loading saved reports...
+          </div>
+        ) : dashboards.length > 0 ? (
+          <section className="ai-saved-section">
+            <div className="ai-saved-header">
+              <h3>Saved AI Reports</h3>
+              <span>{dashboards.length}</span>
+            </div>
+            <div className="dash-card-grid">
+              {dashboards.map((d) => {
+                const scopeText = formatScopeLabel(d.clientScope, d.accountScope);
+                return (
+                  <div key={d.id} className="dash-card">
+                    <div className="dash-card-top" style={{ cursor: 'pointer' }} onClick={() => openDashboard(d)}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span
+                          className="pill"
+                          style={{
+                            fontSize: 11,
+                            background: 'var(--blush)',
+                            color: 'var(--coral-dark)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Sparkles size={11} /> AI Report
+                        </span>
+                        <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                          {d.versions.length > 0
+                            ? `${d.versions.length} version${d.versions.length === 1 ? '' : 's'}`
+                            : 'Draft'}
+                        </span>
+                      </div>
+                      <h3 style={{ margin: '10px 0 4px', fontSize: 16 }}>{d.title}</h3>
+                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                        {scopeText ? scopeText : 'All connected accounts'} ·{' '}
+                        {d.layoutMode === 'portrait_letter' ? 'Portrait PDF' : '16:9 Deck'}
+                      </p>
+                      <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--ink-muted)', display: 'flex', gap: 12 }}>
+                        <span>{d.shareCount} invited</span>
+                        <span>{d.totalViews} views</span>
+                        <span>Updated {formatRelativeTime(d.updatedAt)}</span>
+                      </div>
+                    </div>
+                    <div className="dash-card-actions">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => openDashboard(d)}>
+                        <Wand2 size={13} /> Open Studio
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareModalDash(d)}>
+                        <Share2 size={13} /> Share
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleClone(d)} title="Clone">
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setDeletingDash(d)}
+                        title="Delete"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
 
         <LlmSettingsModal
           open={showLlmModal}
