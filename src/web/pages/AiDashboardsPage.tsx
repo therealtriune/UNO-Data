@@ -547,7 +547,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     return (
       <div className="page-stack">
         <div className="panel">
-          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12, borderBottom: 'none' }}>
             <div>
               <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Sparkles size={20} style={{ color: 'var(--coral)' }} />
@@ -595,31 +595,6 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <Plus size={15} /> New AI Dashboard
               </button>
             </div>
-          </div>
-
-          {/* Security & Privacy Pill Row */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 10,
-              padding: '0 20px 18px',
-              fontSize: 12,
-              color: 'var(--ink-secondary)',
-            }}
-          >
-            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <ShieldCheck size={13} style={{ color: 'var(--teal)' }} />
-              API keys encrypted server-side (AES-256-GCM) — never in browser storage
-            </span>
-            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <Sparkles size={13} style={{ color: 'var(--coral)' }} />
-              Zero raw Google/client metrics sent to LLMs — live queries run locally via sandboxed SDK
-            </span>
-            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <ClipboardCopy size={13} style={{ color: 'var(--ink-secondary)' }} />
-              Works with API keys OR your existing ChatGPT / Claude / Gemini / Perplexity chat tab
-            </span>
           </div>
         </div>
 
