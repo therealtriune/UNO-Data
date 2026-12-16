@@ -864,11 +864,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h2 className="panel-title">UNO Studio: Custom Client Dashboards ({dashboards.length})</h2>
-            <p className="panel-desc">
-              Build custom UNO client dashboards with drag-and-drop widgets, custom themes &amp; client logos, secure
-              email sharing, and 16:9 Slide Deck or Portrait PDF exports.
-            </p>
+            <h2 className="panel-title">UNO Studio: Custom Client Dashboards</h2>
           </div>
           <button type="button" id="btn-new-dashboard" className="btn btn-primary btn-sm" onClick={() => setShowCreateModal(true)}>
             <Plus size={14} /> New Dashboard
