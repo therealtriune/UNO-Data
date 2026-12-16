@@ -1,0 +1,847 @@
+import crypto from 'node:crypto';
+import { Router, type Request, type Response } from 'express';
+import { CONNECTOR_LIST } from '../../shared/connectors.js';
+import {
+  DASHBOARD_DIMENSIONS,
+  DASHBOARD_METRICS,
+  DEFAULT_DASHBOARD_THEME,
+  type DashboardLayoutMode,
+} from '../../shared/dashboards.js';
+import { FIELD_CATALOG, resolveDateRange } from '../../shared/fields.js';
+import type { DatePreset } from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
+import type { Repository } from '../db/repository.js';
+import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
+import { QueryService } from '../services/query-service.js';
+import type { SyncEngine } from '../services/sync-engine.js';
+
+const MCP_SERVER_INFO = {
+  name: 'uno-data',
+  title: 'UNO Data MCP Server',
+  version: '1.0.0',
+};
+
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
+
+interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const MCP_TOOLS: McpToolDefinition[] = [
+  {
+    name: 'list_accounts',
+    description:
+      'List all connected marketing, analytics, commerce, and CRM accounts in UNO Data along with client tags, platform IDs, sync status, row counts, and last sync timestamps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: {
+          type: 'string',
+          description: 'Optional connector ID filter (e.g. meta_ads, google_ads, ga4, mailchimp).',
+        },
+        client: {
+          type: 'string',
+          description: 'Optional client name filter (case-insensitive substring match).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_overview',
+    description:
+      'Get blended cross-channel marketing KPIs, period-over-period comparisons (previousKpis), daily trend series, and breakdowns by platform and account.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_preset: {
+          type: 'string',
+          description: 'Date preset: last_7d, last_14d, last_30d, last_90d, mtd, last_month, ytd (default: last_30d).',
+        },
+        date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
+        date_to: { type: 'string', description: 'Optional ISO end date (YYYY-MM-DD).' },
+        sources: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of connector IDs to include (e.g. ["meta_ads", "google_ads"]).',
+        },
+        accounts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of account names or account IDs to filter by.',
+        },
+        clients: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of client names to filter by.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'query_metrics',
+    description:
+      'Query normalized metrics across all 23 UNO Data connectors with flexible grouping (date, source, account_name, client_name, campaign, adgroup_name, ad_name, channel), sorting, and automatic derived ratios (roas, ctr, cpc, cpa, cpl, cpm, engagement_rate, open_rate, etc.).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_preset: { type: 'string', description: 'Date preset (default: last_30d).' },
+        date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
+        date_to: { type: 'string', description: 'Optional ISO end date (YYYY-MM-DD).' },
+        sources: { type: 'array', items: { type: 'string' }, description: 'Optional connector IDs.' },
+        accounts: { type: 'array', items: { type: 'string' }, description: 'Optional account names or IDs.' },
+        clients: { type: 'array', items: { type: 'string' }, description: 'Optional client names.' },
+        group_by: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Dimensions to group by: date, source, account_name, client_name, campaign, adgroup_name, ad_name, channel.',
+        },
+        fields: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Specific dimensions/metrics to return (if omitted, returns standard metrics + derived ratios).',
+        },
+        sort_by: { type: 'string', description: 'Metric or dimension key to sort by (e.g. spend, revenue, date).' },
+        sort_dir: { type: 'string', enum: ['asc', 'desc'], description: 'Sort direction (default: desc).' },
+        limit: { type: 'number', description: 'Maximum rows to return (1-500, default: 50).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'query_breakdowns',
+    description:
+      'Query dimensional breakdowns (geo, device, placement, age_gender, search_term) across supported connectors.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        breakdown_type: {
+          type: 'string',
+          enum: ['geo', 'device', 'placement', 'age_gender', 'search_term'],
+          description: 'Breakdown segment type to query.',
+        },
+        date_preset: { type: 'string', description: 'Date preset (default: last_30d).' },
+        date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
+        date_to: { type: 'string', description: 'Optional ISO end date (YYYY-MM-DD).' },
+        sources: { type: 'array', items: { type: 'string' } },
+        accounts: { type: 'array', items: { type: 'string' } },
+        clients: { type: 'array', items: { type: 'string' } },
+        group_by: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Grouping columns such as ["dimension_1"] or ["dimension_1", "dimension_2"].',
+        },
+        sort_by: { type: 'string', description: 'Optional sort field (e.g. spend, impressions, clicks).' },
+        sort_dir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'number', description: 'Maximum rows to return (1-200, default: 25).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_dashboards',
+    description:
+      'List all saved UNO Data Studio widget dashboards and AI HTML dashboards with their IDs, slugs, live URLs, client/account scopes, and layout modes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        render_mode: {
+          type: 'string',
+          enum: ['studio_widgets', 'ai_html'],
+          description: 'Optional filter by dashboard type.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_dashboard_summary',
+    description:
+      'Fetch a specific dashboard configuration plus its live scoped KPI summary, previous-period comparison, and source/account breakdown.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dashboard_id: { type: 'string', description: 'Dashboard ID (from list_dashboards) or slug.' },
+        date_preset: { type: 'string', description: 'Optional date preset override.' },
+        date_from: { type: 'string', description: 'Optional ISO start date.' },
+        date_to: { type: 'string', description: 'Optional ISO end date.' },
+      },
+      required: ['dashboard_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'upsert_ai_dashboard',
+    description:
+      'Create a new AI HTML Dashboard or update an existing AI Dashboard with live HTML/CSS/Chart.js code wired to the window.UNO live data SDK. Returns the saved dashboard ID and live preview URL.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dashboard_id: {
+          type: 'string',
+          description: 'Optional existing dashboard ID to update. Omit to create a new AI Dashboard.',
+        },
+        title: { type: 'string', description: 'Dashboard title (required when creating a new dashboard).' },
+        description: { type: 'string', description: 'Optional short summary.' },
+        html_code: {
+          type: 'string',
+          description: 'Complete standalone HTML document (<!DOCTYPE html>...</html>) using window.UNO for live data.',
+        },
+        client_scope: { type: 'string', description: 'Optional client name scope.' },
+        account_scope: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of account names or IDs to lock this dashboard to.',
+        },
+        layout_mode: {
+          type: 'string',
+          enum: ['landscape_16_9', 'portrait_letter'],
+          description: 'Preferred PDF/presentation layout (default: landscape_16_9).',
+        },
+        default_date_preset: { type: 'string', description: 'Default date preset (default: last_30d).' },
+      },
+      required: ['html_code'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'trigger_sync',
+    description:
+      'Trigger an immediate data sync for a specific connection ID, or for all active connections matching a source or client.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        connection_id: { type: 'string', description: 'Specific connection ID to sync.' },
+        source: { type: 'string', description: 'Optional connector ID to sync all matching connections.' },
+        client: { type: 'string', description: 'Optional client name to sync all matching connections.' },
+        lookback_days: { type: 'number', description: 'Optional lookback days override (1-365).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_supported_connectors',
+    description: 'List all 23 data source connectors supported by UNO Data with categories and auth capabilities.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+];
+
+const MCP_RESOURCES = [
+  {
+    uri: 'uno://accounts',
+    name: 'Connected Accounts & Clients',
+    description: 'Live inventory of all connected platforms, client names, account IDs, and sync status in UNO Data.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'uno://schema',
+    name: 'UNO Data Metrics & Dimensions Schema',
+    description: 'Complete catalog of queryable metrics, derived ratios, dimensions, and breakdown types.',
+    mimeType: 'application/json',
+  },
+];
+
+function extractApiKey(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')) {
+    const token = auth.slice(7).trim();
+    if (token) return token;
+  }
+  const headerKey = req.headers['x-api-key'];
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    return headerKey.trim();
+  }
+  if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
+    return req.query.api_key.trim();
+  }
+  return null;
+}
+
+function asStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned = value.map((v) => String(v).trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sortRows(
+  rows: Array<Record<string, unknown>>,
+  sortBy?: string,
+  sortDir: 'asc' | 'desc' = 'desc',
+  groupBy?: string[]
+): Array<Record<string, unknown>> {
+  const key = sortBy?.trim();
+  if (!key) {
+    if (groupBy && groupBy.length === 1 && groupBy[0] === 'date') {
+      return [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }
+    return rows;
+  }
+  const dir = sortDir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const av = a[key];
+    const bv = b[key];
+    if (key === 'date' || (typeof av === 'string' && typeof bv === 'string')) {
+      return String(av || '').localeCompare(String(bv || '')) * dir;
+    }
+    return (Number(av || 0) - Number(bv || 0)) * dir;
+  });
+}
+
+function rpcOk(id: string | number | null, result: unknown) {
+  return { jsonrpc: '2.0', id, result };
+}
+
+function rpcError(id: string | number | null, code: number, message: string, data?: unknown) {
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: data !== undefined ? { code, message, data } : { code, message },
+  };
+}
+
+export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config: AppConfig): Router {
+  const router = Router();
+  const queryService = new QueryService(repo);
+
+  // Explicit CORS headers for MCP clients (Mcp-Session-Id & MCP-Protocol-Version)
+  router.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-API-Key, Mcp-Session-Id, MCP-Protocol-Version, Accept'
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    return next();
+  });
+
+  async function authenticate(req: Request, res: Response): Promise<boolean> {
+    const rawKey = extractApiKey(req);
+    if (!rawKey) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message:
+            'Missing UNO Data API key. Send Authorization: Bearer YOUR_API_KEY (generate one in UNO Data -> API Keys & Settings).',
+        },
+      });
+      return false;
+    }
+    const verified = await repo.verifyApiKey(rawKey);
+    if (!verified) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message: 'Invalid or revoked UNO Data API key.',
+        },
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    switch (name) {
+      case 'list_accounts': {
+        const sourceFilter = typeof args.source === 'string' ? args.source.trim().toLowerCase() : '';
+        const clientFilter = typeof args.client === 'string' ? args.client.trim().toLowerCase() : '';
+        const [connections, syncedAccounts] = await Promise.all([
+          repo.listConnections(),
+          repo.listSyncedAccounts(),
+        ]);
+
+        const filteredConns = connections.filter((c) => {
+          if (sourceFilter && c.connectorId.toLowerCase() !== sourceFilter) return false;
+          if (clientFilter && !(c.clientName || '').toLowerCase().includes(clientFilter)) return false;
+          return true;
+        });
+
+        const filteredSynced = syncedAccounts.filter((a) => {
+          if (sourceFilter && a.source.toLowerCase() !== sourceFilter) return false;
+          if (clientFilter && !(a.clientName || '').toLowerCase().includes(clientFilter)) return false;
+          return true;
+        });
+
+        return {
+          connectionCount: filteredConns.length,
+          connections: filteredConns.map((c) => ({
+            id: c.id,
+            source: c.connectorId,
+            name: c.name,
+            accountId: c.accountId,
+            accountName: c.accountName,
+            clientName: c.clientName,
+            currency: c.currency,
+            status: c.status,
+            rowCount: c.rowCount,
+            lastSyncedAt: c.lastSyncedAt,
+            lastError: c.lastError,
+          })),
+          syncedAccounts: filteredSynced,
+        };
+      }
+
+      case 'get_overview': {
+        const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
+        const ov = await queryService.getOverview(datePreset, {
+          sources: asStringArray(args.sources),
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+          dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+          dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+        });
+        return {
+          dateRange: ov.dateRange,
+          kpis: ov.kpis,
+          previousKpis: ov.previousKpis,
+          bySource: ov.bySource,
+          byAccount: ov.byAccount || [],
+          byDate: ov.byDate,
+        };
+      }
+
+      case 'query_metrics': {
+        const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
+        const groupBy = asStringArray(args.group_by);
+        const fields = asStringArray(args.fields);
+        const limit = Math.min(500, Math.max(1, Number(args.limit || 50)));
+        const sortBy = typeof args.sort_by === 'string' ? args.sort_by : undefined;
+        const sortDir = args.sort_dir === 'asc' ? 'asc' : 'desc';
+
+        const res = await queryService.queryMetrics({
+          sources: asStringArray(args.sources),
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+          datePreset,
+          dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+          dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+          fields,
+          groupBy,
+          limit: Math.min(1000, limit * 3),
+        });
+
+        const sorted = sortRows(res.rows, sortBy, sortDir, groupBy).slice(0, limit);
+        return {
+          dateRange: { from: res.dateFrom, to: res.dateTo },
+          rowCount: sorted.length,
+          fields: res.fields,
+          rows: sorted,
+        };
+      }
+
+      case 'query_breakdowns': {
+        const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
+        const dateFromInput = typeof args.date_from === 'string' ? args.date_from : undefined;
+        const dateToInput = typeof args.date_to === 'string' ? args.date_to : undefined;
+        const { dateFrom, dateTo } = resolveDateRange(datePreset, dateFromInput, dateToInput);
+        const breakdownTypes =
+          typeof args.breakdown_type === 'string' && args.breakdown_type.trim()
+            ? [args.breakdown_type.trim()]
+            : undefined;
+        const groupBy = asStringArray(args.group_by) || ['dimension_1'];
+        const limit = Math.min(200, Math.max(1, Number(args.limit || 25)));
+        const sortBy = typeof args.sort_by === 'string' ? args.sort_by : undefined;
+        const sortDir = args.sort_dir === 'asc' ? 'asc' : 'desc';
+
+        const res = await queryService.queryBreakdowns({
+          breakdownTypes,
+          sources: asStringArray(args.sources),
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+          dateFrom,
+          dateTo,
+          groupBy,
+          limit: Math.min(500, limit * 3),
+        });
+
+        const sorted = sortRows(res.rows, sortBy, sortDir, groupBy).slice(0, limit);
+        return {
+          dateRange: { from: dateFrom, to: dateTo },
+          rowCount: sorted.length,
+          rows: sorted,
+        };
+      }
+
+      case 'list_dashboards': {
+        const mode =
+          args.render_mode === 'ai_html' || args.render_mode === 'studio_widgets'
+            ? args.render_mode
+            : undefined;
+        const dashboards = await repo.listDashboards(mode);
+        return {
+          count: dashboards.length,
+          dashboards: dashboards.map((d) => ({
+            id: d.id,
+            slug: d.slug,
+            title: d.title,
+            description: d.description,
+            renderMode: d.renderMode,
+            layoutMode: d.layoutMode,
+            clientScope: d.clientScope,
+            accountScope: d.accountScope,
+            defaultDatePreset: d.defaultDatePreset,
+            isPublicLink: d.isPublicLink,
+            viewerUrl: `${config.appUrl}/d/${d.slug}`,
+            updatedAt: d.updatedAt,
+          })),
+        };
+      }
+
+      case 'get_dashboard_summary': {
+        const idOrSlug = typeof args.dashboard_id === 'string' ? args.dashboard_id.trim() : '';
+        if (!idOrSlug) throw new Error('dashboard_id is required.');
+        const byId = await repo.getDashboardById(idOrSlug);
+        const bySlug = byId ? null : await repo.getDashboardBySlug(idOrSlug);
+        const dash = byId || bySlug?.dashboard || null;
+        if (!dash) throw new Error(`Dashboard not found: ${idOrSlug}`);
+
+        const datePreset = typeof args.date_preset === 'string' ? args.date_preset : dash.defaultDatePreset;
+        const summary = await executeAiSdkQuery(
+          repo,
+          {
+            action: 'summary',
+            datePreset,
+            dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+            dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+          },
+          {
+            dashboard: dash,
+            datePreset,
+            dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+            dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+            enforcedClientScope: dash.clientScope,
+            enforcedAccountScope: dash.accountScope,
+          }
+        );
+
+        return {
+          dashboard: {
+            id: dash.id,
+            slug: dash.slug,
+            title: dash.title,
+            renderMode: dash.renderMode,
+            layoutMode: dash.layoutMode,
+            clientScope: dash.clientScope,
+            accountScope: dash.accountScope,
+            viewerUrl: `${config.appUrl}/d/${dash.slug}`,
+          },
+          summary,
+        };
+      }
+
+      case 'upsert_ai_dashboard': {
+        const htmlCode = typeof args.html_code === 'string' ? args.html_code.trim() : '';
+        if (!htmlCode || htmlCode.length < 20) {
+          throw new Error('html_code must contain a valid HTML document.');
+        }
+        const existingId = typeof args.dashboard_id === 'string' ? args.dashboard_id.trim() : '';
+        const layoutMode: DashboardLayoutMode =
+          args.layout_mode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9';
+        const accountScope = asStringArray(args.account_scope);
+        const clientScope =
+          typeof args.client_scope === 'string' ? args.client_scope.trim() || null : undefined;
+
+        if (existingId) {
+          const updated = await repo.updateDashboard(existingId, {
+            title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined,
+            description: typeof args.description === 'string' ? args.description : undefined,
+            renderMode: 'ai_html',
+            htmlCode,
+            layoutMode: args.layout_mode ? layoutMode : undefined,
+            clientScope,
+            accountScope,
+            defaultDatePreset:
+              typeof args.default_date_preset === 'string'
+                ? (args.default_date_preset as DatePreset)
+                : undefined,
+          });
+          if (!updated) throw new Error(`Dashboard not found: ${existingId}`);
+          return {
+            action: 'updated',
+            id: updated.id,
+            slug: updated.slug,
+            title: updated.title,
+            studioUrl: `${config.appUrl}/ai-dashboards`,
+            viewerUrl: `${config.appUrl}/d/${updated.slug}`,
+          };
+        }
+
+        const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'MCP AI Dashboard';
+        const created = await repo.createDashboard({
+          title,
+          description:
+            typeof args.description === 'string' && args.description.trim()
+              ? args.description.trim()
+              : 'Live AI Dashboard created via UNO Data MCP',
+          clientScope: clientScope ?? null,
+          accountScope: accountScope || [],
+          defaultDatePreset: (typeof args.default_date_preset === 'string'
+            ? args.default_date_preset
+            : 'last_30d') as DatePreset,
+          layoutMode,
+          renderMode: 'ai_html',
+          htmlCode,
+          theme: { ...DEFAULT_DASHBOARD_THEME },
+          pages: [],
+        });
+
+        return {
+          action: 'created',
+          id: created.id,
+          slug: created.slug,
+          title: created.title,
+          studioUrl: `${config.appUrl}/ai-dashboards`,
+          viewerUrl: `${config.appUrl}/d/${created.slug}`,
+        };
+      }
+
+      case 'trigger_sync': {
+        const connectionId = typeof args.connection_id === 'string' ? args.connection_id.trim() : '';
+        const lookbackDays =
+          args.lookback_days !== undefined
+            ? Math.min(365, Math.max(1, Math.round(Number(args.lookback_days))))
+            : undefined;
+
+        if (connectionId) {
+          const result = await syncEngine.syncConnection(connectionId, {
+            trigger: 'manual',
+            lookbackDays,
+          });
+          return { synced: 1, results: [{ connectionId, ok: true, ...result }] };
+        }
+
+        const sourceFilter = typeof args.source === 'string' ? args.source.trim().toLowerCase() : '';
+        const clientFilter = typeof args.client === 'string' ? args.client.trim().toLowerCase() : '';
+        const allConns = await repo.listConnections();
+        const targets = allConns.filter((c) => {
+          if (sourceFilter && c.connectorId.toLowerCase() !== sourceFilter) return false;
+          if (clientFilter && !(c.clientName || '').toLowerCase().includes(clientFilter)) return false;
+          return true;
+        });
+
+        if (targets.length === 0) {
+          throw new Error('No matching connections found to sync.');
+        }
+
+        const results: Array<Record<string, unknown>> = [];
+        for (const conn of targets.slice(0, 15)) {
+          try {
+            const res = await syncEngine.syncConnection(conn.id, {
+              trigger: 'manual',
+              lookbackDays,
+            });
+            results.push({ connectionId: conn.id, name: conn.name, source: conn.connectorId, ok: true, ...res });
+          } catch (err) {
+            results.push({
+              connectionId: conn.id,
+              name: conn.name,
+              source: conn.connectorId,
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+        return { synced: results.length, results };
+      }
+
+      case 'list_supported_connectors': {
+        return {
+          count: CONNECTOR_LIST.length,
+          connectors: CONNECTOR_LIST.map((c) => ({
+            id: c.id,
+            name: c.name,
+            category: c.category,
+            description: c.description,
+            supportsOAuth: c.supportsOAuth,
+            supportsToken: c.supportsToken,
+          })),
+        };
+      }
+
+      default:
+        throw new Error(`Unknown tool: ${name}`);
+    }
+  }
+
+  async function handleRpcMessage(msg: JsonRpcRequest): Promise<Record<string, unknown> | null> {
+    if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {
+      return rpcError(msg?.id ?? null, -32600, 'Invalid JSON-RPC request');
+    }
+
+    const id = msg.id !== undefined ? msg.id : null;
+    const isNotification = msg.id === undefined;
+    const method = msg.method;
+    const params = (msg.params && typeof msg.params === 'object' ? msg.params : {}) as Record<string, unknown>;
+
+    if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+      return null;
+    }
+
+    if (method === 'ping') {
+      return isNotification ? null : rpcOk(id, {});
+    }
+
+    if (method === 'initialize') {
+      const requested = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+        ? requested
+        : SUPPORTED_PROTOCOL_VERSIONS[0];
+      return rpcOk(id, {
+        protocolVersion,
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { subscribe: false, listChanged: false },
+        },
+        serverInfo: MCP_SERVER_INFO,
+        instructions:
+          'UNO Data MCP Server provides live cross-channel marketing analytics across 23 connected platforms, client/account filtering, breakdown queries, saved dashboards, and on-demand syncs. Start with list_accounts to discover exact client names and account names before querying.',
+      });
+    }
+
+    if (method === 'tools/list') {
+      return rpcOk(id, { tools: MCP_TOOLS });
+    }
+
+    if (method === 'tools/call') {
+      const toolName = typeof params.name === 'string' ? params.name : '';
+      const toolArgs = (
+        params.arguments && typeof params.arguments === 'object' ? params.arguments : {}
+      ) as Record<string, unknown>;
+      if (!toolName) {
+        return rpcError(id, -32602, 'Missing required parameter: name');
+      }
+      try {
+        const result = await callTool(toolName, toolArgs);
+        return rpcOk(id, {
+          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          structuredContent: result,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return rpcOk(id, {
+          isError: true,
+          content: [{ type: 'text', text: message }],
+        });
+      }
+    }
+
+    if (method === 'resources/list') {
+      return rpcOk(id, { resources: MCP_RESOURCES });
+    }
+
+    if (method === 'resources/read') {
+      const uri = typeof params.uri === 'string' ? params.uri : '';
+      if (uri === 'uno://accounts') {
+        const data = await callTool('list_accounts', {});
+        return rpcOk(id, {
+          contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }],
+        });
+      }
+      if (uri === 'uno://schema') {
+        const schema = {
+          metrics: DASHBOARD_METRICS.map((m) => ({ id: m.id, label: m.label, category: m.category, format: m.format })),
+          dimensions: DASHBOARD_DIMENSIONS,
+          fields: FIELD_CATALOG,
+          breakdownTypes: ['geo', 'device', 'placement', 'age_gender', 'search_term'],
+          datePresets: ['last_7d', 'last_14d', 'last_30d', 'last_90d', 'mtd', 'last_month', 'ytd'],
+        };
+        return rpcOk(id, {
+          contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(schema, null, 2) }],
+        });
+      }
+      return rpcError(id, -32002, `Resource not found: ${uri}`);
+    }
+
+    if (method === 'prompts/list') {
+      return rpcOk(id, { prompts: [] });
+    }
+
+    if (isNotification) {
+      return null;
+    }
+
+    return rpcError(id, -32601, `Method not found: ${method}`);
+  }
+
+  // Streamable HTTP POST /mcp (and /api/mcp)
+  router.post('/', async (req, res) => {
+    if (!(await authenticate(req, res))) return;
+
+    const body = req.body;
+    if (Array.isArray(body)) {
+      if (body.length === 0) {
+        return res.status(400).json(rpcError(null, -32600, 'Empty JSON-RPC batch'));
+      }
+      const responses: Array<Record<string, unknown>> = [];
+      for (const item of body) {
+        const out = await handleRpcMessage(item as JsonRpcRequest);
+        if (out) responses.push(out);
+      }
+      if (responses.length === 0) {
+        return res.status(202).end();
+      }
+      return res.status(200).json(responses);
+    }
+
+    const msg = body as JsonRpcRequest;
+    const response = await handleRpcMessage(msg);
+    if (!response) {
+      return res.status(202).end();
+    }
+
+    if (msg?.method === 'initialize') {
+      res.setHeader('Mcp-Session-Id', `uno_mcp_${crypto.randomBytes(12).toString('hex')}`);
+    }
+    return res.status(200).json(response);
+  });
+
+  // Streamable HTTP GET: 405 for SSE stream requests (stateless mode), JSON server info otherwise
+  router.get('/', async (req, res) => {
+    if (!(await authenticate(req, res))) return;
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('text/event-stream')) {
+      res.setHeader('Allow', 'POST, DELETE');
+      return res.status(405).json({
+        error: 'This UNO Data MCP server uses stateless Streamable HTTP via POST.',
+      });
+    }
+    return res.json({
+      ok: true,
+      server: MCP_SERVER_INFO,
+      protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+      transport: 'streamable-http',
+      endpoint: `${config.appUrl}/mcp`,
+      toolCount: MCP_TOOLS.length,
+      tools: MCP_TOOLS.map((t) => t.name),
+    });
+  });
+
+  // Streamable HTTP DELETE: acknowledge session close cleanly
+  router.delete('/', async (req, res) => {
+    if (!(await authenticate(req, res))) return;
+    return res.status(204).end();
+  });
+
+  return router;
+}

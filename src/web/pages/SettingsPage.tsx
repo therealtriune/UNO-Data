@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, Copy, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, KeyRound, Plus, ShieldAlert, ShieldCheck, Terminal, Trash2 } from 'lucide-react';
 import type { ApiKeySummary } from '../../shared/types';
 import { api, formatRelativeTime, type SystemStatus } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -26,6 +26,32 @@ export const SettingsPage: React.FC<Props> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [revokingKey, setRevokingKey] = useState<ApiKeySummary | null>(null);
   const [revokingBusy, setRevokingBusy] = useState(false);
+  const [mcpTab, setMcpTab] = useState<'json' | 'claude_code' | 'curl'>('json');
+
+  const appOrigin = (systemStatus?.appUrl || window.location.origin).replace(/\/+$/, '');
+  const mcpEndpoint = `${appOrigin}/mcp`;
+  const tokenPlaceholder = latestRawKey || 'YOUR_UNO_DATA_API_KEY';
+
+  const mcpJsonConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'uno-data': {
+          url: mcpEndpoint,
+          headers: {
+            Authorization: `Bearer ${tokenPlaceholder}`,
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const mcpClaudeCodeCmd = `claude mcp add --transport http uno-data ${mcpEndpoint} --header "Authorization: Bearer ${tokenPlaceholder}"`;
+
+  const mcpCurlCmd = `curl -X POST ${mcpEndpoint} \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ${tokenPlaceholder}" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`;
+
+  const activeMcpSnippet = mcpTab === 'json' ? mcpJsonConfig : mcpTab === 'claude_code' ? mcpClaudeCodeCmd : mcpCurlCmd;
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +61,7 @@ export const SettingsPage: React.FC<Props> = ({
       const res = await api.createApiKey(newKeyName.trim());
       onNewRawKey(res.rawKey);
       setNewKeyName('');
-      onToast('API key created — copy it now, it will not be shown again.', 'success');
+      onToast('API key created. Copy it now, it will not be shown again.', 'success');
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to create key', 'error');
@@ -74,8 +100,8 @@ export const SettingsPage: React.FC<Props> = ({
           <div>
             <h2 className="panel-title">UNO Data API Keys</h2>
             <p className="panel-desc">
-              Authenticate <span className="mono">/api/v1/all</span>, Google Sheets <span className="mono">=IMPORTDATA()</span>,
-              and Looker Studio requests. Stored as SHA-256 hashes.
+              Authenticate <span className="mono">/api/v1/all</span>, MCP clients (<span className="mono">/mcp</span>),
+              Google Sheets <span className="mono">=IMPORTDATA()</span>, and BI tools. Stored as SHA-256 hashes.
             </p>
           </div>
           <form onSubmit={handleCreateKey} className="flex-row">
@@ -83,7 +109,7 @@ export const SettingsPage: React.FC<Props> = ({
               id="input-new-api-key-name"
               className="input"
               style={{ width: 220 }}
-              placeholder="e.g. Looker Studio Prod"
+              placeholder="e.g. Claude MCP Key"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               required
@@ -99,7 +125,7 @@ export const SettingsPage: React.FC<Props> = ({
             <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent-primary)' }}>
-                  New API Key Generated (copy now — shown once)
+                  New API Key Generated (copy now, shown once)
                 </div>
                 <div className="mono" style={{ fontSize: 12.5, marginTop: 4 }}>
                   {latestRawKey}
@@ -155,6 +181,118 @@ export const SettingsPage: React.FC<Props> = ({
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* MCP Server Configuration */}
+      <section className="panel">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Terminal size={16} style={{ color: 'var(--accent-primary)' }} />
+              MCP Server (Claude, ChatGPT, Cursor &amp; AI Agents)
+            </h2>
+            <p className="panel-desc">
+              Connect any MCP-compatible assistant directly to your live UNO Data accounts, metrics, breakdowns,
+              dashboards, and syncs via Streamable HTTP.
+            </p>
+          </div>
+          <span className="badge badge-ok">9 Tools · Streamable HTTP</span>
+        </div>
+
+        <div className="panel-body">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-canvas)',
+              border: '1px solid var(--border-subtle)',
+              marginBottom: 14,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)' }}>
+                MCP Endpoint URL
+              </div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 2, wordBreak: 'break-all' }}>
+                {mcpEndpoint}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void copyText('mcp-url', mcpEndpoint)}
+            >
+              {copiedId === 'mcp-url' ? <Check size={13} /> : <Copy size={13} />}
+              Copy URL
+            </button>
+          </div>
+
+          <div className="flex-between" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div className="flex-row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${mcpTab === 'json' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setMcpTab('json')}
+              >
+                Claude Desktop / Cursor JSON
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mcpTab === 'claude_code' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setMcpTab('claude_code')}
+              >
+                Claude Code CLI
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mcpTab === 'curl' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setMcpTab('curl')}
+              >
+                cURL Test
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void copyText('mcp-snippet', activeMcpSnippet)}
+            >
+              {copiedId === 'mcp-snippet' ? <Check size={13} /> : <Copy size={13} />}
+              Copy Snippet
+            </button>
+          </div>
+
+          <pre
+            className="mono"
+            style={{
+              margin: 0,
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: '#1E1A18',
+              color: '#F7EFE6',
+              fontSize: 12,
+              lineHeight: 1.55,
+              overflowX: 'auto',
+            }}
+          >
+            {activeMcpSnippet}
+          </pre>
+
+          <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
+            {latestRawKey
+              ? 'Your newly generated API key above is pre-filled into this config snippet.'
+              : 'Generate an API key above (e.g. "Claude MCP") and replace YOUR_UNO_DATA_API_KEY in the snippet.'}{' '}
+            Available tools: <span className="mono">list_accounts</span>, <span className="mono">get_overview</span>,{' '}
+            <span className="mono">query_metrics</span>, <span className="mono">query_breakdowns</span>,{' '}
+            <span className="mono">list_dashboards</span>, <span className="mono">get_dashboard_summary</span>,{' '}
+            <span className="mono">upsert_ai_dashboard</span>, <span className="mono">trigger_sync</span>, and{' '}
+            <span className="mono">list_supported_connectors</span>.
+          </p>
         </div>
       </section>
 

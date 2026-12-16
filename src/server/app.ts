@@ -15,6 +15,7 @@ import { createApiKeysRouter } from './routes/api-keys.js';
 import { createOverviewRouter } from './routes/overview.js';
 import { createDashboardsAdminRouter, createDashboardsPublicRouter } from './routes/dashboards.js';
 import { createAiRouter } from './routes/ai.js';
+import { createMcpRouter } from './routes/mcp.js';
 
 export interface AppContext {
   app: Express;
@@ -112,8 +113,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   // Public / Client Viewer shared dashboards API (self-guarded via admin cookie, viewer cookie, or public link)
   app.use('/api/public/dashboards', createDashboardsPublicRouter(repo, config));
 
-  // Windsor-compatible unified data API (authenticated via API key or admin preview)
+  // Unified REST API (authenticated via API key or admin preview)
   app.use('/api/v1', createWindsorApiRouter(repo, config));
+
+  // Streamable HTTP MCP Server (authenticated via UNO Data API key)
+  const mcpRouter = createMcpRouter(repo, syncEngine, config);
+  app.use('/mcp', mcpRouter);
+  app.use('/api/mcp', mcpRouter);
 
   // Management API (protected if ADMIN_PASSWORD is set)
   const adminGuard = requireAdmin(config);
@@ -137,7 +143,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   if (fs.existsSync(webDist)) {
     app.use(express.static(webDist));
     app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/') || req.path === '/health') return next();
+      if (req.path.startsWith('/api/') || req.path === '/health' || req.path === '/mcp') return next();
       res.sendFile(path.join(webDist, 'index.html'));
     });
   }
