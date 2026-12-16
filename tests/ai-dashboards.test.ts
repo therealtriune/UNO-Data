@@ -114,6 +114,11 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(() => extractHtmlFromLlmResponse('Sure! Let me know what metrics you want.')).toThrow(
       /text instead of HTML/i
     );
+
+    // Reject truncated HTML where output hit max_tokens before closing </html> / ```
+    const truncated = `Here is your deck.\n\n\`\`\`html\n<!DOCTYPE html><html><head><style>.k{}</style></head><body><div>01 Headline</div>`;
+    expect(() => extractHtmlFromLlmResponse(truncated, { truncated: true })).toThrow(/output tokens/i);
+    expect(() => extractHtmlFromLlmResponse(truncated)).toThrow(/output tokens/i);
   });
 
   it('separates legacy studio_widgets and ai_html dashboards and serves scoped live SDK queries', async () => {

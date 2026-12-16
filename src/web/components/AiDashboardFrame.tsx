@@ -32,8 +32,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     ? '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>'
     : '';
 
-  return `${chartTag}
-<script>
+  return `<script>
 (function () {
   var CHANNEL_TOKEN = ${JSON.stringify(token)};
   var pending = Object.create(null);
@@ -205,7 +204,8 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     }
   };
 })();
-</script>`;
+</script>
+${chartTag}`;
 }
 
 function compileSandboxedHtml(rawHtml: string, token: string): string {
@@ -236,6 +236,9 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
     onLoadingChangeRef.current = onLoadingChange;
 
     const channelToken = useMemo(() => createChannelToken(), [htmlCode, renderNonce]);
+    const channelTokenRef = useRef(channelToken);
+    channelTokenRef.current = channelToken;
+
     const compiledDoc = useMemo(() => {
       if (!htmlCode.trim()) return '';
       return compileSandboxedHtml(htmlCode, channelToken);
@@ -246,23 +249,36 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       () => ({
         triggerPrint: (mode: DashboardLayoutMode) => {
           iframeRef.current?.contentWindow?.postMessage(
-            { type: 'uno:print', token: channelToken, layoutMode: mode },
+            { type: 'uno:print', token: channelTokenRef.current, layoutMode: mode },
             '*'
           );
         },
         notifyFiltersChanged: () => {
           iframeRef.current?.contentWindow?.postMessage(
-            { type: 'uno:filters-changed', token: channelToken },
+            { type: 'uno:filters-changed', token: channelTokenRef.current },
             '*'
           );
         },
       }),
-      [channelToken]
+      []
     );
 
-    // Clear stale error when HTML changes
+    // Clear stale error or flag incomplete/truncated HTML that lacks a live UNO data script
     useEffect(() => {
-      onRuntimeErrorRef.current?.(null);
+      const trimmed = htmlCode.trim();
+      if (!trimmed) {
+        onRuntimeErrorRef.current?.(null);
+        return;
+      }
+      const hasScript = /<script\b/i.test(trimmed) && /<\/script>/i.test(trimmed);
+      const callsUno = /\bUNO\s*\./.test(trimmed);
+      if (!hasScript || !callsUno || /```html/i.test(trimmed)) {
+        onRuntimeErrorRef.current?.(
+          'This generated HTML was cut off before its live data script finished. Click "1-Click Auto-Fix with AI" to regenerate the complete report with live UNO Data.'
+        );
+      } else {
+        onRuntimeErrorRef.current?.(null);
+      }
     }, [htmlCode]);
 
     // Push filter change event into live iframe without reloading the entire document
@@ -272,18 +288,19 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         prevFilterVersionRef.current = filterVersion;
         if (iframeRef.current?.contentWindow && htmlCode.trim()) {
           iframeRef.current.contentWindow.postMessage(
-            { type: 'uno:filters-changed', token: channelToken },
+            { type: 'uno:filters-changed', token: channelTokenRef.current },
             '*'
           );
         }
       }
-    }, [filterVersion, channelToken, htmlCode]);
+    }, [filterVersion, htmlCode]);
 
     useEffect(() => {
       const handleMessage = async (event: MessageEvent) => {
         if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
         const msg = event.data;
-        if (!msg || typeof msg !== 'object' || msg.token !== channelToken) return;
+        const activeToken = channelTokenRef.current;
+        if (!msg || typeof msg !== 'object' || msg.token !== activeToken) return;
 
         if (msg.type === 'uno:runtime-error') {
           onRuntimeErrorRef.current?.(String(msg.message || 'Dashboard script error'));
@@ -298,7 +315,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',
-                token: channelToken,
+                token: activeToken,
                 requestId: msg.requestId,
                 ok: true,
                 data,
@@ -310,7 +327,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',
-                token: channelToken,
+                token: activeToken,
                 requestId: msg.requestId,
                 ok: false,
                 error: errMsg,
@@ -332,7 +349,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         inFlightRef.current = 0;
         onLoadingChangeRef.current?.(false);
       };
-    }, [channelToken]);
+    }, []);
 
     if (!compiledDoc) {
       return null;

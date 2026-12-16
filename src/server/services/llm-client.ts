@@ -10,6 +10,7 @@ export interface LlmChatInputMessage {
 export interface LlmCompletionResult {
   text: string;
   model: string;
+  truncated?: boolean;
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
@@ -109,15 +110,16 @@ export async function generateLlmCompletion(
   }
 
   const baseUrl = resolveBaseUrl(provider);
-  const maxTokens = options.maxTokens ?? 12000;
+  const maxTokens = options.maxTokens ?? 32768;
   const temperature = options.temperature ?? 0.35;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 120_000);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 180_000);
 
   try {
     if (provider.provider === 'anthropic') {
       // Newer Claude models (5.x, Fable 5.x, Mythos) have adaptive thinking enabled by default
-      // and return 400 if temperature/top_p/top_k is supplied. Omit temperature for compatibility.
+      // and return 400 if temperature/top_p/top_k is supplied. Adaptive thinking tokens count
+      // toward max_tokens, so allow up to 32768 tokens to ensure full HTML+JS completion.
       const res = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
@@ -127,7 +129,7 @@ export async function generateLlmCompletion(
         },
         body: JSON.stringify({
           model: provider.model,
-          max_tokens: Math.min(maxTokens, 16384),
+          max_tokens: Math.min(maxTokens, 32768),
           system: options.systemPrompt,
           messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
         }),
@@ -137,6 +139,7 @@ export async function generateLlmCompletion(
       if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
       const data = JSON.parse(bodyText) as {
         model?: string;
+        stop_reason?: string;
         content?: Array<{ type: string; text?: string }>;
         usage?: { input_tokens?: number; output_tokens?: number };
       };
@@ -147,6 +150,7 @@ export async function generateLlmCompletion(
       return {
         text,
         model: data.model || provider.model,
+        truncated: data.stop_reason === 'max_tokens',
         usage: {
           inputTokens: data.usage?.input_tokens,
           outputTokens: data.usage?.output_tokens,
@@ -171,7 +175,7 @@ export async function generateLlmCompletion(
             parts: [{ text: m.content }],
           })),
           generationConfig: {
-            maxOutputTokens: Math.min(maxTokens, 16384),
+            maxOutputTokens: Math.min(maxTokens, 32768),
           },
         }),
         signal: controller.signal,
@@ -179,7 +183,7 @@ export async function generateLlmCompletion(
       const bodyText = await res.text();
       if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
       const data = JSON.parse(bodyText) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
       };
       const text = (data.candidates?.[0]?.content?.parts || [])
@@ -188,6 +192,7 @@ export async function generateLlmCompletion(
       return {
         text,
         model: provider.model,
+        truncated: data.candidates?.[0]?.finishReason === 'MAX_TOKENS',
         usage: {
           inputTokens: data.usageMetadata?.promptTokenCount,
           outputTokens: data.usageMetadata?.candidatesTokenCount,
@@ -218,9 +223,9 @@ export async function generateLlmCompletion(
     const isReasoningModel =
       provider.provider === 'openai' && /^(o[1-9]|gpt-[5-9])/i.test(provider.model.trim());
     if (isReasoningModel) {
-      payload.max_completion_tokens = maxTokens;
+      payload.max_completion_tokens = Math.min(maxTokens, 32768);
     } else {
-      payload.max_tokens = maxTokens;
+      payload.max_tokens = Math.min(maxTokens, 16384);
       payload.temperature = temperature;
     }
 
@@ -234,7 +239,10 @@ export async function generateLlmCompletion(
     if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
     const data = JSON.parse(bodyText) as {
       model?: string;
-      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+      choices?: Array<{
+        finish_reason?: string;
+        message?: { content?: string | Array<{ type?: string; text?: string }> };
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const rawContent = data.choices?.[0]?.message?.content;
@@ -248,6 +256,7 @@ export async function generateLlmCompletion(
     return {
       text,
       model: data.model || provider.model,
+      truncated: data.choices?.[0]?.finish_reason === 'length',
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens,
@@ -416,7 +425,10 @@ export async function discoverProviderModels(input: {
  * Extracts a standalone HTML document and a clean plain-text assistant summary
  * from an LLM response (handles ```html fences, bare <!DOCTYPE html>, or partial HTML).
  */
-export function extractHtmlFromLlmResponse(rawText: string): ExtractedDashboardOutput {
+export function extractHtmlFromLlmResponse(
+  rawText: string,
+  options?: { truncated?: boolean }
+): ExtractedDashboardOutput {
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error('The model returned an empty response. Please try again.');
@@ -442,20 +454,39 @@ export function extractHtmlFromLlmResponse(rawText: string): ExtractedDashboardO
     htmlCode = bestMatch.code;
     summary = trimmed.replace(bestMatch.full, '').trim();
   } else {
-    // 2. Look for <!DOCTYPE html> ... </html> or <html ...> ... </html>
+    // 2. Look for complete <!DOCTYPE html> ... </html> or <html ...> ... </html>
     const docMatch = trimmed.match(/(<!doctype\s+html[\s\S]*?<\/html>|<html[\s\S]*?<\/html>)/i);
     if (docMatch) {
       htmlCode = docMatch[1].trim();
       summary = trimmed.replace(docMatch[0], '').trim();
-    } else if (/<(?:div|main|section|header|style|script|article)\b/i.test(trimmed)) {
-      // 3. Fragment HTML fallback — wrap cleanly in a document shell
-      htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${trimmed}\n</body>\n</html>`;
-      summary = 'Generated live HTML dashboard.';
     } else {
-      throw new Error(
-        'The model responded with text instead of HTML code. Try asking it to output the complete HTML dashboard inside a ```html code block.'
-      );
+      // Check for truncated output (model ran out of output tokens mid-HTML before closing </html> / ```)
+      const hasUnclosedDoc = /```(?:html|htm)?\s*\n[\s\S]*<(?:!doctype|html)/i.test(trimmed) || /<!doctype\s+html/i.test(trimmed);
+      if (options?.truncated || hasUnclosedDoc) {
+        throw new Error(
+          'The model ran out of output tokens before finishing the dashboard script. Try asking for a more concise single-page or 2-section layout, or click Generate again.'
+        );
+      }
+
+      if (/<(?:div|main|section|header|style|script|article)\b/i.test(trimmed)) {
+        // 3. Fragment HTML fallback — wrap cleanly in a document shell
+        htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${trimmed}\n</body>\n</html>`;
+        summary = 'Generated live HTML dashboard.';
+      } else {
+        throw new Error(
+          'The model responded with text instead of HTML code. Try asking it to output the complete HTML dashboard inside a ```html code block.'
+        );
+      }
     }
+  }
+
+  // Catch truncated scripts inside an otherwise matched block
+  const openScripts = (htmlCode.match(/<script\b[^>]*>/gi) || []).length;
+  const closeScripts = (htmlCode.match(/<\/script>/gi) || []).length;
+  if (openScripts > closeScripts) {
+    throw new Error(
+      'The generated HTML was cut off inside its <script> block. Try again or ask for a slightly more concise layout.'
+    );
   }
 
   // Ensure document shell if model returned a partial snippet inside ```html

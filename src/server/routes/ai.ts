@@ -23,6 +23,15 @@ import {
   validateLlmBaseUrl,
   type LlmChatInputMessage,
 } from '../services/llm-client.js';
+import { extractThemeFromWebsite } from '../services/theme-scraper.js';
+
+function detectWebsiteUrlInPrompt(text: string): string | null {
+  const explicit = text.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s),.;"']*)?/i);
+  if (explicit) return explicit[0];
+  const bare = text.match(/\b(?:www\.)?[a-z0-9-]+\.(?:com|org|net|io|co|ai|edu|gov|health|agency|studio|design|app|dev)\b(?:\/[^\s),.;"']*)?/i);
+  if (bare && !bare[0].includes('@')) return bare[0];
+  return null;
+}
 
 const providerIdEnum = z.enum(['openai', 'anthropic', 'gemini', 'perplexity', 'openrouter', 'custom']);
 
@@ -264,16 +273,44 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       }
 
       const availableAccounts = await repo.listSyncedAccounts();
+
+      // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
+      let resolvedBrandTheme = d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined;
+      if (!resolvedBrandTheme) {
+        const detectedUrl = detectWebsiteUrlInPrompt(d.prompt);
+        if (detectedUrl) {
+          try {
+            const scraped = await extractThemeFromWebsite(detectedUrl);
+            resolvedBrandTheme = {
+              ...scraped.theme,
+              brandName: scraped.meta.brandName || scraped.theme.brandName,
+              logoUrl: scraped.meta.logoUrl || scraped.theme.logoUrl,
+              sourceUrl: scraped.meta.url,
+            };
+          } catch {
+            // Non-fatal: continue generating even if target site blocks scraping
+          }
+        }
+      }
+
       const systemPrompt = buildAiDashboardSystemPrompt({
         dashboardTitle: dashboard.title,
         layoutMode: dashboard.layoutMode,
         clientScope: dashboard.clientScope,
         accountScope: dashboard.accountScope,
         availableAccounts,
-        brandTheme: d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined,
+        brandTheme: resolvedBrandTheme,
       });
 
-      const baseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
+      const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
+      // Only reuse baseHtml if it is a complete, live-wired HTML document (prevents carrying forward a truncated skeleton!)
+      const hasValidLiveScript =
+        rawBaseHtml.length > 0 &&
+        /<script\b/i.test(rawBaseHtml) &&
+        /<\/script>/i.test(rawBaseHtml) &&
+        /\bUNO\s*\./.test(rawBaseHtml) &&
+        !/```html/i.test(rawBaseHtml);
+      const baseHtml = hasValidLiveScript ? rawBaseHtml : '';
 
       // Build compact conversational context (recent turns + current HTML source)
       const messages: LlmChatInputMessage[] = [];
@@ -297,15 +334,21 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const completion = await generateLlmCompletion(provider, {
         systemPrompt,
         messages,
-        maxTokens: 14000,
+        maxTokens: 32768,
         temperature: 0.35,
         appUrl: config.appUrl,
       });
 
-      const extracted = extractHtmlFromLlmResponse(completion.text);
+      const extracted = extractHtmlFromLlmResponse(completion.text, {
+        truncated: completion.truncated,
+      });
       const nowIso = new Date().toISOString();
       const versionId = createId('ver');
-      const providerDisplay = `${provider.label} (${LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider})`;
+      const presetName = LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider;
+      const providerDisplay =
+        provider.label.toLowerCase() === presetName.toLowerCase()
+          ? `${provider.label} · ${completion.model}`
+          : `${provider.label} (${completion.model})`;
 
       const newVersion: AiDashboardVersion = {
         id: versionId,

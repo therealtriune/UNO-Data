@@ -91,10 +91,11 @@ export function buildAiDashboardSystemPrompt(ctx: AiPromptContext): string {
 Your job is to output a **complete, self-contained, single-file HTML document** (\`<!DOCTYPE html>...</html>\`) that renders a stunning, executive-ready dashboard powered by **LIVE data** fetched through the injected \`window.UNO\` JavaScript SDK.
 
 ### Output Format Rules
-1. Return **1–2 concise sentences** explaining the design choices, followed by ONE complete \`\`\`html ... \`\`\` code block containing the full standalone HTML document.
-2. NEVER hardcode fake or mock numbers as the main dashboard values. ALWAYS fetch live data asynchronously via \`window.UNO\` when the page loads and whenever filters change.
-3. Gracefully handle empty/zero metrics (e.g., if a source has no revenue or spend, show clean \`$0\` or an informative empty state — never \`NaN\`, \`Infinity\`, or \`undefined\`).
-4. Never make raw \`fetch('/api/...')\` calls — the iframe is strictly sandboxed and can ONLY read data through \`window.UNO\`.
+1. Return **1–2 concise sentences** explaining the design choices, followed by ONE complete \`\`\`html ... \`\`\` code block containing the full standalone HTML document from \`<!DOCTYPE html>\` to \`</html>\`.
+2. Keep the code **crisp, clean, and concise (~300–550 lines total)** so the entire document — including the closing \`</script></body></html>\` — completes cleanly without hitting output limits. Prefer sleek CSS Grid/variables over verbose boilerplate.
+3. NEVER hardcode fake or mock numbers as the main dashboard values. ALWAYS fetch live data asynchronously via \`window.UNO\` when the page loads and whenever filters change.
+4. Gracefully handle empty/zero metrics (e.g., if a source has no revenue or spend, show clean \`$0\` or an informative empty state — never \`NaN\`, \`Infinity\`, or \`undefined\`).
+5. Never make raw \`fetch('/api/...')\` calls — the iframe is strictly sandboxed and can ONLY read data through \`window.UNO\`.
 
 ### Preloaded Libraries & Environment
 - \`window.Chart\` (Chart.js v4) is **already preloaded** in the iframe — you do NOT need to load Chart.js via script tag, though you may load Google Fonts via \`<link href="https://fonts.googleapis.com/css2?..." rel="stylesheet">\`.

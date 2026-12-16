@@ -2545,8 +2545,8 @@ a:hover {
 .ai-studio-root {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 108px);
-  min-height: 680px;
+  height: calc(100vh - 148px);
+  min-height: 600px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
