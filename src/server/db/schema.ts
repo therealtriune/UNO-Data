@@ -126,6 +126,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_daily_grain
 
 CREATE INDEX IF NOT EXISTS idx_metrics_daily_date ON metrics_daily (date);
 CREATE INDEX IF NOT EXISTS idx_metrics_daily_source_date ON metrics_daily (source, date);
+CREATE INDEX IF NOT EXISTS idx_metrics_daily_account_date ON metrics_daily (account_name, date);
+CREATE INDEX IF NOT EXISTS idx_metrics_daily_conn_date ON metrics_daily (connection_id, date);
 
 DROP VIEW IF EXISTS uno_looker_metrics;
 CREATE VIEW uno_looker_metrics AS

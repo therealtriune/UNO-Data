@@ -80,14 +80,19 @@ function resolveBaseUrl(provider: StoredLlmProvider): string {
 function parseProviderError(status: number, bodyText: string): string {
   try {
     const parsed = JSON.parse(bodyText) as {
-      error?: { message?: string } | string;
+      error?: { type?: string; message?: string } | string;
       message?: string;
     };
+    const errType = typeof parsed.error === 'object' && parsed.error ? parsed.error.type : undefined;
     const msg =
       typeof parsed.error === 'string'
         ? parsed.error
         : parsed.error?.message || parsed.message;
-    if (msg) return `Provider error (${status}): ${msg.slice(0, 280)}`;
+
+    if (status === 429 || errType === 'rate_limit_error') {
+      return `Provider rate limit (429): Your account hit its per-minute token/request limit (this is a temporary speed limit, not out of credits). Wait 30-60 seconds and try again. Details: ${(msg || '').slice(0, 180)}`;
+    }
+    if (msg) return `Provider error (${status}): ${msg.slice(0, 320)}`;
   } catch {
     // ignore JSON parse failure
   }
@@ -103,6 +108,7 @@ export async function generateLlmCompletion(
     temperature?: number;
     appUrl?: string;
     timeoutMs?: number;
+    isConnectionTest?: boolean;
   }
 ): Promise<LlmCompletionResult> {
   if (!provider.apiKey) {
@@ -110,16 +116,43 @@ export async function generateLlmCompletion(
   }
 
   const baseUrl = resolveBaseUrl(provider);
-  const maxTokens = options.maxTokens ?? 32768;
+  const maxTokens = options.maxTokens ?? 16384;
   const temperature = options.temperature ?? 0.35;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 180_000);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 150_000);
 
   try {
     if (provider.provider === 'anthropic') {
-      // Newer Claude models (5.x, Fable 5.x, Mythos) have adaptive thinking enabled by default
-      // and return 400 if temperature/top_p/top_k is supplied. Adaptive thinking tokens count
-      // toward max_tokens, so allow up to 32768 tokens to ensure full HTML+JS completion.
+      const modelId = provider.model.trim().toLowerCase();
+      const isClaude55Family = /^claude-(sonnet|opus|haiku)-5-5/.test(modelId);
+      const isClaude5OrFable = /^claude-(sonnet|opus|haiku|fable|mythos)-5/.test(modelId);
+
+      // Build Anthropic payload tuned for fast, reliable HTML dashboard generation:
+      // - On Claude 5.5 models: disable up-front thinking with `between_tools` + `low` effort so
+      //   responses start immediately (~5-15s instead of 60-120s), spend 100% of max_tokens on
+      //   actual HTML/CSS/JS, and stay safely inside Tier 1 OTPM limits.
+      // - On Claude 5 / Fable 5.x models: use `low` effort for fast latency.
+      // - Cache the system prompt ephemerally for faster, cheaper follow-up edits.
+      const anthropicBody: Record<string, unknown> = {
+        model: provider.model,
+        max_tokens: Math.min(maxTokens, 16384),
+        system: [
+          {
+            type: 'text',
+            text: options.systemPrompt,
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+        messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
+      };
+
+      if (isClaude55Family) {
+        anthropicBody.thinking = { type: 'between_tools' };
+        anthropicBody.output_config = { effort: 'low' };
+      } else if (isClaude5OrFable) {
+        anthropicBody.output_config = { effort: 'low' };
+      }
+
       const res = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
@@ -127,12 +160,7 @@ export async function generateLlmCompletion(
           'x-api-key': provider.apiKey,
           'anthropic-version': '2023-06-01',
         },
-        body: JSON.stringify({
-          model: provider.model,
-          max_tokens: Math.min(maxTokens, 32768),
-          system: options.systemPrompt,
-          messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
-        }),
+        body: JSON.stringify(anthropicBody),
         signal: controller.signal,
       });
       const bodyText = await res.text();
@@ -175,7 +203,7 @@ export async function generateLlmCompletion(
             parts: [{ text: m.content }],
           })),
           generationConfig: {
-            maxOutputTokens: Math.min(maxTokens, 32768),
+            maxOutputTokens: Math.min(maxTokens, 16384),
           },
         }),
         signal: controller.signal,
@@ -219,11 +247,14 @@ export async function generateLlmCompletion(
       ],
     };
 
-    // OpenAI reasoning & GPT-5/GPT-6 models use max_completion_tokens and default temperature
+    // OpenAI reasoning & GPT-5/GPT-6 models use max_completion_tokens and low reasoning_effort for speed
     const isReasoningModel =
       provider.provider === 'openai' && /^(o[1-9]|gpt-[5-9])/i.test(provider.model.trim());
     if (isReasoningModel) {
-      payload.max_completion_tokens = Math.min(maxTokens, 32768);
+      payload.max_completion_tokens = Math.min(maxTokens, 16384);
+      if (!options.isConnectionTest) {
+        payload.reasoning_effort = 'low';
+      }
     } else {
       payload.max_tokens = Math.min(maxTokens, 16384);
       payload.temperature = temperature;
@@ -283,6 +314,7 @@ export async function testLlmProviderConnection(
     temperature: 0,
     appUrl,
     timeoutMs: 30_000,
+    isConnectionTest: true,
   });
   return {
     ok: true,
@@ -460,11 +492,11 @@ export function extractHtmlFromLlmResponse(
       htmlCode = docMatch[1].trim();
       summary = trimmed.replace(docMatch[0], '').trim();
     } else {
-      // Check for truncated output (model ran out of output tokens mid-HTML before closing </html> / ```)
+      // Check for truncated output (single reply hit its per-message length limit before closing </html> / ```)
       const hasUnclosedDoc = /```(?:html|htm)?\s*\n[\s\S]*<(?:!doctype|html)/i.test(trimmed) || /<!doctype\s+html/i.test(trimmed);
       if (options?.truncated || hasUnclosedDoc) {
         throw new Error(
-          'The model ran out of output tokens before finishing the dashboard script. Try asking for a more concise single-page or 2-section layout, or click Generate again.'
+          'This single reply hit the per-message response length limit before finishing the dashboard script (your API credits are fine). Try asking for a more concise single-page or 2-section layout.'
         );
       }
 

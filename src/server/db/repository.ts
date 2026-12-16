@@ -964,22 +964,64 @@ export class Repository {
   }
 
   async listDashboards(renderMode?: DashboardRenderMode): Promise<DashboardSummary[]> {
-    const res = renderMode
-      ? await this.db.query<Record<string, unknown>>(
-          `SELECT d.*,
-                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
-           FROM dashboards d
-           WHERE d.render_mode = $1
-           ORDER BY d.updated_at DESC`,
-          [renderMode]
-        )
-      : await this.db.query<Record<string, unknown>>(
-          `SELECT d.*,
-                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
-           FROM dashboards d
-           ORDER BY d.updated_at DESC`
-        );
+    const res =
+      renderMode === 'ai_html'
+        ? await this.db.query<Record<string, unknown>>(
+            `SELECT d.id, d.slug, d.title, d.description, d.client_scope, d.account_scope,
+                    d.default_date_preset, d.layout_mode, d.is_public_link, d.link_passcode_hash,
+                    d.theme_json, d.render_mode, d.total_views, d.last_viewed_at, d.created_at, d.updated_at,
+                    COALESCE(jsonb_array_length(d.versions_json), 0)::int AS version_count,
+                    (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+             FROM dashboards d
+             WHERE d.render_mode = 'ai_html'
+             ORDER BY d.updated_at DESC`
+          )
+        : renderMode
+        ? await this.db.query<Record<string, unknown>>(
+            `SELECT d.*,
+                    (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+             FROM dashboards d
+             WHERE d.render_mode = $1
+             ORDER BY d.updated_at DESC`,
+            [renderMode]
+          )
+        : await this.db.query<Record<string, unknown>>(
+            `SELECT d.*,
+                    (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+             FROM dashboards d
+             ORDER BY d.updated_at DESC`
+          );
     return res.rows.map((r) => this.mapDashboardSummary(r));
+  }
+
+  async getDashboardScopeById(id: string): Promise<{
+    id: string;
+    slug: string;
+    title: string;
+    description: string;
+    clientScope: string | null;
+    accountScope: string[];
+    defaultDatePreset: DatePreset;
+    layoutMode: DashboardLayoutMode;
+  } | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, slug, title, description, client_scope, account_scope, default_date_preset, layout_mode
+       FROM dashboards
+       WHERE id = $1`,
+      [id]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      description: String(r.description || ''),
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      accountScope: Array.isArray(r.account_scope) ? r.account_scope.map((a) => String(a)).filter(Boolean) : [],
+      defaultDatePreset: (r.default_date_preset ? String(r.default_date_preset) : 'last_30d') as DatePreset,
+      layoutMode: (r.layout_mode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9') as DashboardLayoutMode,
+    };
   }
 
   async getDashboardById(id: string): Promise<DashboardSummary | null> {
@@ -1245,6 +1287,7 @@ export class Repository {
       htmlCode: r.html_code ? String(r.html_code) : '',
       chatHistory: rawChat,
       versions: rawVersions,
+      versionCount: r.version_count !== undefined ? Number(r.version_count || 0) : rawVersions.length,
       shareCount: Number(r.share_count || 0),
       totalViews: Number(r.total_views || 0),
       lastViewedAt: toIso(r.last_viewed_at),

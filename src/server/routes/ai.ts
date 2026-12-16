@@ -314,7 +314,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
 
       // Build compact conversational context (recent turns + current HTML source)
       const messages: LlmChatInputMessage[] = [];
-      const recentChat = (dashboard.chatHistory || []).slice(-6);
+      const recentChat = (dashboard.chatHistory || []).slice(-4);
       for (const msg of recentChat) {
         if (msg.role === 'user' || msg.role === 'assistant') {
           messages.push({ role: msg.role, content: msg.content });
@@ -334,7 +334,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const completion = await generateLlmCompletion(provider, {
         systemPrompt,
         messages,
-        maxTokens: 32768,
+        maxTokens: 16384,
         temperature: 0.35,
         appUrl: config.appUrl,
       });

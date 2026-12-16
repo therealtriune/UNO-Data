@@ -85,6 +85,7 @@ export interface DashboardSummary {
   htmlCode: string;
   chatHistory: AiChatMessage[];
   versions: AiDashboardVersion[];
+  versionCount?: number;
   shareCount: number;
   totalViews: number;
   lastViewedAt: string | null;

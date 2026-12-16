@@ -144,6 +144,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [promptInput, setPromptInput] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [generatingSeconds, setGeneratingSeconds] = useState(0);
+  const [loadingDashboard, setLoadingDashboard] = useState(false);
 
   // Brand URL extraction
   const [brandUrlInput, setBrandUrlInput] = useState('');
@@ -284,7 +286,17 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     return Array.from(map.values()).sort((a, b) => a.accountName.localeCompare(b.accountName));
   }, [availableAccounts, connections]);
 
-  const openDashboard = (d: DashboardSummary) => {
+  useEffect(() => {
+    if (!generating) {
+      setGeneratingSeconds(0);
+      return;
+    }
+    setGeneratingSeconds(0);
+    const id = window.setInterval(() => setGeneratingSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [generating]);
+
+  const openDashboard = (d: DashboardSummary, alreadyHydrated = false) => {
     setActiveId(d.id);
     setDraft(d);
     setCodeDraft(d.htmlCode || '');
@@ -297,6 +309,24 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setBrandUrlInput('');
     setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
+
+    const needsHydration = !alreadyHydrated && !d.htmlCode && (d.versionCount ?? 0) > 0;
+    if (!alreadyHydrated) {
+      if (needsHydration) setLoadingDashboard(true);
+      void api
+        .getDashboard(d.id)
+        .then((res) => {
+          setDraft((curr) => (curr && curr.id === res.dashboard.id ? res.dashboard : curr));
+          setCodeDraft(res.dashboard.htmlCode || '');
+          setFilterVersion((v) => v + 1);
+        })
+        .catch((err) => {
+          onToast(err instanceof Error ? err.message : 'Failed to load full dashboard', 'error');
+        })
+        .finally(() => {
+          setLoadingDashboard(false);
+        });
+    }
   };
 
   const handleCreate = async (e?: React.FormEvent, presetTitle?: string, presetPrompt?: string) => {
@@ -323,7 +353,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setNewTitle('');
       setNewAccountScope([]);
       setLaunchPrompt('');
-      openDashboard(created);
+      openDashboard(created, true);
 
       if (selectedProviderId === BYO_CHAT_SENTINEL) {
         if (effectivePrompt) setByoGoal(effectivePrompt);
@@ -791,8 +821,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                           <Sparkles size={11} /> AI Report
                         </span>
                         <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                          {d.versions.length > 0
-                            ? `${d.versions.length} version${d.versions.length === 1 ? '' : 's'}`
+                          {(d.versionCount ?? d.versions.length) > 0
+                            ? `${d.versionCount ?? d.versions.length} version${(d.versionCount ?? d.versions.length) === 1 ? '' : 's'}`
                             : 'Draft'}
                         </span>
                       </div>
@@ -1326,12 +1356,12 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   {generating && (
                     <div className="ai-chat-bubble assistant">
                       <div className="ai-chat-bubble-meta">
-                        <span>{selectedProvider ? LLM_PROVIDER_MAP[selectedProvider.provider]?.name : 'AI'}</span>
-                        <span>Designing…</span>
+                        <span>{selectedProvider ? selectedProvider.label : 'AI'}</span>
+                        <span className="tabular">Designing… {generatingSeconds}s</span>
                       </div>
                       <div className="ai-chat-bubble-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <RefreshCw size={13} className="spin" />
-                        Crafting live HTML/CSS/Chart.js wired to your UNO Data SDK…
+                        Building live HTML &amp; Chart.js wired to your UNO Data SDK…
                       </div>
                     </div>
                   )}
@@ -1572,7 +1602,12 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           </div>
 
           <div className="ai-canvas-stage">
-            {draft.htmlCode.trim() ? (
+            {loadingDashboard ? (
+              <div className="ai-canvas-empty">
+                <RefreshCw size={24} className="spin" style={{ color: 'var(--teal)', marginBottom: 12 }} />
+                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>Loading saved report…</div>
+              </div>
+            ) : draft.htmlCode.trim() ? (
               <AiDashboardFrame
                 ref={frameRef}
                 htmlCode={draft.htmlCode}

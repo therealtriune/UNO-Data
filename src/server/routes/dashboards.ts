@@ -311,7 +311,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   // POST /api/dashboards/:id/sdk-query — scoped live data endpoint for sandboxed AI HTML dashboards
   router.post('/:id/sdk-query', async (req, res) => {
     try {
-      const dashboard = await repo.getDashboardById(req.params.id);
+      const dashboard = await repo.getDashboardScopeById(req.params.id);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
       const parsed = sdkQuerySchema.safeParse(req.body);
