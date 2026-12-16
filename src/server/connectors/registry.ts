@@ -12,22 +12,40 @@ import { shopifyConnector } from './shopify.js';
 import { woocommerceConnector } from './woocommerce.js';
 import { stripeConnector } from './stripe.js';
 import { klaviyoConnector } from './klaviyo.js';
+import { mailchimpConnector } from './mailchimp.js';
+import { metaOrganicConnector } from './meta-organic.js';
+import { callrailConnector } from './callrail.js';
+import { googleBusinessProfileConnector } from './google-business-profile.js';
+import { youtubeAnalyticsConnector } from './youtube-analytics.js';
+import { pinterestAdsConnector } from './pinterest-ads.js';
+import { snapchatAdsConnector } from './snapchat-ads.js';
+import { redditAdsConnector } from './reddit-ads.js';
+import { amazonAdsConnector } from './amazon-ads.js';
 import { hubspotConnector } from './hubspot.js';
 import { salesforceConnector } from './salesforce.js';
 
 export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   meta_ads: metaAdsConnector,
+  meta_organic: metaOrganicConnector,
   google_ads: googleAdsConnector,
   microsoft_ads: microsoftAdsConnector,
   ga4: ga4Connector,
   google_search_console: googleSearchConsoleConnector,
+  google_business_profile: googleBusinessProfileConnector,
+  youtube_analytics: youtubeAnalyticsConnector,
   tiktok_ads: tiktokAdsConnector,
   linkedin_ads: linkedinAdsConnector,
   linkedin_organic: linkedinOrganicConnector,
+  pinterest_ads: pinterestAdsConnector,
+  snapchat_ads: snapchatAdsConnector,
+  reddit_ads: redditAdsConnector,
+  amazon_ads: amazonAdsConnector,
   shopify: shopifyConnector,
   woocommerce: woocommerceConnector,
   stripe: stripeConnector,
   klaviyo: klaviyoConnector,
+  mailchimp: mailchimpConnector,
+  callrail: callrailConnector,
   hubspot: hubspotConnector,
   salesforce: salesforceConnector,
 };

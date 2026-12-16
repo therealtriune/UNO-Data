@@ -48,7 +48,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   sources: {
     title: 'Data Sources',
-    subtitle: 'Connect Meta Ads, Google Ads, Microsoft Ads, GA4, Search Console, TikTok, LinkedIn, Shopify, WooCommerce, Stripe, Klaviyo, HubSpot & Salesforce',
+    subtitle: 'Connect 23 paid media, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
   },
   api: {
     title: 'API & Query Explorer',

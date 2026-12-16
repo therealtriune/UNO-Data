@@ -35,6 +35,10 @@ describe('UNO Data full API integration', () => {
       shopify: {},
       hubspot: {},
       salesforce: { loginUrl: 'https://login.salesforce.com' },
+      pinterest: {},
+      snapchat: {},
+      reddit: {},
+      amazonAds: {},
     },
   };
 
@@ -337,5 +341,64 @@ describe('UNO Data full API integration', () => {
     expect(cloneRes.body.dashboard.clientScope).toBe('Spoken Med Spa');
     expect(cloneRes.body.dashboard.accountScope).toEqual([googleAccount]);
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
+  });
+
+  it('syncs and queries all 9 expanded agency connectors in sandbox mode', async () => {
+    const expandedConnectors = [
+      'mailchimp',
+      'meta_organic',
+      'callrail',
+      'google_business_profile',
+      'youtube_analytics',
+      'pinterest_ads',
+      'snapchat_ads',
+      'reddit_ads',
+      'amazon_ads',
+    ] as const;
+
+    for (const connectorId of expandedConnectors) {
+      const createRes = await request(app).post('/api/connections').send({
+        connectorId,
+        name: `${connectorId} Sandbox`,
+        authMode: 'demo',
+        lookbackDays: 14,
+        credentials: { demo: true },
+        syncNow: true,
+      });
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.syncResult?.rowsProcessed).toBeGreaterThan(0);
+
+      const queryRes = await request(app)
+        .get(`/api/v1/${connectorId}`)
+        .query({ api_key: apiKey, date_preset: 'last_14d', group_by: 'source' });
+      expect(queryRes.status).toBe(200);
+      expect(queryRes.body.data.length).toBe(1);
+      expect(queryRes.body.data[0].source).toBe(connectorId);
+    }
+
+    // Spot-check channel-specific telemetry
+    const mcRes = await request(app)
+      .get('/api/v1/mailchimp')
+      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,sends,opens,clicks,revenue', group_by: 'source' });
+    expect(mcRes.body.data[0].sends).toBeGreaterThan(0);
+    expect(mcRes.body.data[0].opens).toBeGreaterThan(0);
+
+    const crRes = await request(app)
+      .get('/api/v1/callrail')
+      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,leads,clicks,conversions,revenue', group_by: 'source' });
+    expect(crRes.body.data[0].leads).toBeGreaterThan(0);
+    expect(crRes.body.data[0].conversions).toBeGreaterThan(0);
+
+    const ytRes = await request(app)
+      .get('/api/v1/youtube_analytics')
+      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,video_views,reactions,follows', group_by: 'source' });
+    expect(ytRes.body.data[0].video_views).toBeGreaterThan(0);
+    expect(ytRes.body.data[0].follows).toBeGreaterThan(0);
+
+    const amzRes = await request(app)
+      .get('/api/v1/amazon_ads')
+      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,spend,revenue,roas', group_by: 'source' });
+    expect(amzRes.body.data[0].spend).toBeGreaterThan(0);
+    expect(amzRes.body.data[0].revenue).toBeGreaterThan(0);
   });
 });

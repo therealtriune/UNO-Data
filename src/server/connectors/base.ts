@@ -249,6 +249,76 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'sf_partner', name: 'Agency Partner Referrals', adgroup: 'Channel Sales', ad: 'Closed Won', channel: 'CRM', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0.35, aov: 2150, sessionsBase: 5, leadsRatio: 1 },
     ],
   },
+  mailchimp: {
+    accountId: 'mc_us21_9921',
+    accountName: 'UNO Newsletter & Lists (Mailchimp)',
+    campaigns: [
+      { id: 'mc_cmp_weekly', name: 'Weekly Client Digest', adgroup: 'Main Audience', ad: 'Regular Email', channel: 'Email Marketing', dailySpend: 0, ctr: 0.042, cpc: 0, cvr: 0.028, aov: 142, sessionsBase: 2800 },
+      { id: 'mc_cmp_promo', name: 'Seasonal Offer Announcement', adgroup: 'VIP Customers', ad: 'Regular Email', channel: 'Email Marketing', dailySpend: 0, ctr: 0.061, cpc: 0, cvr: 0.046, aov: 165, sessionsBase: 1450 },
+    ],
+  },
+  meta_organic: {
+    accountId: '104829104821',
+    accountName: 'UNO Creative Studio (IG & FB Organic)',
+    campaigns: [
+      { id: 'fb_page_organic', name: 'UNO Creative Studio (Facebook Page)', adgroup: 'Facebook Page', ad: '', channel: 'Organic Social', dailySpend: 0, ctr: 0.036, cpc: 0, cvr: 0, aov: 0, sessionsBase: 3400 },
+      { id: 'ig_profile_organic', name: '@unomarketing (Instagram Business)', adgroup: 'Instagram Business', ad: '', channel: 'Organic Social', dailySpend: 0, ctr: 0.048, cpc: 0, cvr: 0, aov: 0, sessionsBase: 5200 },
+    ],
+  },
+  callrail: {
+    accountId: 'ACC881209341',
+    accountName: 'UNO Inbound Calls (CallRail)',
+    campaigns: [
+      { id: 'cr_google_ads', name: 'Google Ads Calls', adgroup: 'google / cpc', ad: 'Call Tracking', channel: 'Call Tracking', dailySpend: 0, ctr: 0.84, cpc: 0, cvr: 0.48, aov: 380, sessionsBase: 24 },
+      { id: 'cr_gbp_organic', name: 'Google Business Profile Calls', adgroup: 'google / organic', ad: 'Call Tracking', channel: 'Call Tracking', dailySpend: 0, ctr: 0.79, cpc: 0, cvr: 0.41, aov: 310, sessionsBase: 16 },
+    ],
+  },
+  google_business_profile: {
+    accountId: 'locations/9910421882',
+    accountName: 'UNO Flagship Clinic (Google Business Profile)',
+    campaigns: [
+      { id: 'gbp_loc_main', name: 'UNO Flagship Clinic (GBP)', adgroup: 'Google Search & Maps', ad: '', channel: 'Local SEO', dailySpend: 0, ctr: 0.062, cpc: 0, cvr: 0.038, aov: 0, sessionsBase: 2100 },
+    ],
+  },
+  youtube_analytics: {
+    accountId: 'UC88210UNOStudio',
+    accountName: 'UNO Media Channel (YouTube)',
+    campaigns: [
+      { id: 'yt_ch_main', name: 'UNO Media Channel (YouTube)', adgroup: 'YouTube Channel', ad: '', channel: 'Organic Video', dailySpend: 0, ctr: 0.055, cpc: 0, cvr: 0, aov: 0, sessionsBase: 4100 },
+    ],
+  },
+  pinterest_ads: {
+    accountId: '549761002381',
+    accountName: 'UNO Visual Discovery (Pinterest Ads)',
+    campaigns: [
+      { id: 'pin_cmp_1', name: 'Catalog Sales: Spring Lookbook', adgroup: 'Lifestyle & Decor', ad: 'Idea_Pin_01', channel: 'Paid Social', dailySpend: 145, ctr: 0.012, cpc: 0.68, cvr: 0.038, aov: 134 },
+      { id: 'pin_cmp_2', name: 'Retargeting: Pin Engagers 30d', adgroup: 'Site Visitors', ad: 'Shopping_Carousel', channel: 'Paid Social', dailySpend: 75, ctr: 0.019, cpc: 0.54, cvr: 0.064, aov: 148 },
+    ],
+  },
+  snapchat_ads: {
+    accountId: 'snap_adacct_40192',
+    accountName: 'UNO Snap Growth (Snapchat Ads)',
+    campaigns: [
+      { id: 'snap_cmp_1', name: 'Snap Story Prospecting 18-34', adgroup: 'Broad US Mobile', ad: 'Vertical_UGC_04', channel: 'Paid Social', dailySpend: 160, ctr: 0.014, cpc: 0.72, cvr: 0.029, aov: 112 },
+      { id: 'snap_cmp_2', name: 'Snap Dynamic Retargeting', adgroup: 'Cart Abandoners', ad: 'Collection_Ad_02', channel: 'Paid Social', dailySpend: 65, ctr: 0.023, cpc: 0.58, cvr: 0.058, aov: 124 },
+    ],
+  },
+  reddit_ads: {
+    accountId: 't2_uno_ads_902',
+    accountName: 'UNO Community Ads (Reddit Ads)',
+    campaigns: [
+      { id: 'red_cmp_1', name: 'Subreddit Targeting: High Intent', adgroup: 'r/marketing & r/entrepreneur', ad: 'Promoted_Post_AMA', channel: 'Paid Social', dailySpend: 110, ctr: 0.009, cpc: 1.35, cvr: 0.044, aov: 295, leadsRatio: 1.1 },
+      { id: 'red_cmp_2', name: 'Reddit Retargeting: Blog Readers', adgroup: 'Pixel Audience 30d', ad: 'Case_Study_Card', channel: 'Paid Social', dailySpend: 55, ctr: 0.015, cpc: 0.92, cvr: 0.068, aov: 320, leadsRatio: 1.2 },
+    ],
+  },
+  amazon_ads: {
+    accountId: '2810945520192',
+    accountName: 'UNO Marketplace US (Amazon Ads)',
+    campaigns: [
+      { id: 'amz_sp_brand', name: 'Sponsored Products: Brand Defense', adgroup: 'Exact Keywords', ad: 'B0UNO001', channel: 'Retail Media', dailySpend: 180, ctr: 0.0075, cpc: 0.88, cvr: 0.145, aov: 68 },
+      { id: 'amz_sp_cat', name: 'Sponsored Products: Category Conquest', adgroup: 'Phrase & ASIN Targets', ad: 'B0UNO002', channel: 'Retail Media', dailySpend: 240, ctr: 0.0052, cpc: 1.18, cvr: 0.098, aov: 74 },
+    ],
+  },
 };
 
 export function generateDemoMetrics(
@@ -363,14 +433,14 @@ export function generateDemoMetrics(
           leads: 0,
           raw: { demo: true },
         });
-      } else if (connection.connectorId === 'klaviyo') {
+      } else if (connection.connectorId === 'klaviyo' || connection.connectorId === 'mailchimp') {
         const sends = Math.max(50, Math.round((cmp.sessionsBase || 1000) * weekdayFactor * variance));
         const opens = Math.round(sends * (0.36 + r1 * 0.14));
         const clicks = Math.max(1, Math.round(sends * (cmp.ctr || 0.04) * qualityVar));
         const conversions = Number((clicks * (cmp.cvr || 0.04) * qualityVar).toFixed(2));
         const revenue = Number((conversions * (cmp.aov || 140)).toFixed(2));
         rows.push({
-          source: 'klaviyo',
+          source: connection.connectorId,
           connectionId: connection.id,
           accountId: connection.accountId || blueprint.accountId,
           accountName: connection.accountName || blueprint.accountName,
@@ -381,7 +451,7 @@ export function generateDemoMetrics(
           adgroupName: cmp.adgroup,
           adId: '',
           adName: cmp.ad,
-          channel: 'Email & SMS',
+          channel: cmp.channel,
           currency: connection.currency || 'USD',
           impressions: sends,
           clicks,
@@ -395,6 +465,155 @@ export function generateDemoMetrics(
           pageviews: 0,
           leads: 0,
           raw: { demo: true },
+        });
+      } else if (connection.connectorId === 'meta_organic') {
+        const impressions = Math.max(120, Math.round((cmp.sessionsBase || 3500) * weekdayFactor * variance));
+        const reach = Math.round(impressions * (0.68 + r2 * 0.15));
+        const reactions = Math.max(2, Math.round(impressions * (0.024 + r1 * 0.015)));
+        const comments = Math.round(reactions * (0.1 + r2 * 0.07));
+        const shares = Math.round(reactions * (0.08 + r1 * 0.06));
+        const saves = Math.round(reactions * (0.14 + r2 * 0.08));
+        const clicks = Math.max(1, Math.round(impressions * (cmp.ctr || 0.03) * qualityVar));
+        const follows = Math.max(0, Math.round(impressions * (0.003 + r2 * 0.003)));
+        const videoViews = Math.round(impressions * (0.32 + r1 * 0.14));
+        rows.push({
+          source: 'meta_organic',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignGroup: 'Organic Social',
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          objective: 'ORGANIC_SOCIAL',
+          buyingType: 'ORGANIC',
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: cmp.channel,
+          currency: connection.currency || 'USD',
+          impressions,
+          reach,
+          frequency: reach > 0 ? Number((impressions / reach).toFixed(4)) : 0,
+          clicks,
+          linkClicks: clicks,
+          spend: 0,
+          engagements: clicks + reactions + comments + shares + saves,
+          reactions,
+          comments,
+          shares,
+          saves,
+          follows,
+          videoViews,
+          conversions: 0,
+          revenue: 0,
+          sessions: 0,
+          users: reach,
+          pageviews: 0,
+          leads: 0,
+          raw: { demo: true },
+        });
+      } else if (connection.connectorId === 'callrail') {
+        const totalCalls = Math.max(2, Math.round((cmp.sessionsBase || 18) * weekdayFactor * variance));
+        const answeredCalls = Math.max(1, Math.round(totalCalls * (cmp.ctr || 0.8)));
+        const qualifiedCalls = Math.max(1, Math.round(answeredCalls * (cmp.cvr || 0.45) * qualityVar));
+        const revenue = Number((qualifiedCalls * (cmp.aov || 340) * (0.9 + r1 * 0.2)).toFixed(2));
+        rows.push({
+          source: 'callrail',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: cmp.ad,
+          channel: 'Call Tracking',
+          currency: connection.currency || 'USD',
+          impressions: 0,
+          clicks: answeredCalls,
+          spend: 0,
+          conversions: qualifiedCalls,
+          revenue,
+          sessions: 0,
+          users: totalCalls,
+          pageviews: 0,
+          leads: totalCalls,
+          raw: { demo: true, totalCalls, answeredCalls, qualifiedCalls },
+        });
+      } else if (connection.connectorId === 'google_business_profile') {
+        const impressions = Math.max(100, Math.round((cmp.sessionsBase || 2000) * weekdayFactor * variance));
+        const websiteClicks = Math.max(4, Math.round(impressions * (cmp.ctr || 0.05) * qualityVar));
+        const callClicks = Math.max(2, Math.round(impressions * (0.014 + r1 * 0.008)));
+        const directionRequests = Math.max(3, Math.round(impressions * (cmp.cvr || 0.032) * qualityVar));
+        rows.push({
+          source: 'google_business_profile',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: 'Local SEO',
+          currency: connection.currency || 'USD',
+          impressions,
+          clicks: websiteClicks,
+          linkClicks: websiteClicks,
+          spend: 0,
+          engagements: websiteClicks + callClicks + directionRequests,
+          conversions: directionRequests,
+          revenue: 0,
+          sessions: 0,
+          users: 0,
+          pageviews: 0,
+          leads: callClicks,
+          raw: { demo: true, websiteClicks, callClicks, directionRequests },
+        });
+      } else if (connection.connectorId === 'youtube_analytics') {
+        const views = Math.max(150, Math.round((cmp.sessionsBase || 3800) * weekdayFactor * variance));
+        const likes = Math.max(4, Math.round(views * (0.038 + r1 * 0.016)));
+        const comments = Math.max(1, Math.round(likes * (0.09 + r2 * 0.06)));
+        const shares = Math.max(1, Math.round(likes * (0.11 + r1 * 0.05)));
+        const subsGained = Math.max(1, Math.round(views * (0.004 + r2 * 0.003)));
+        const watchMinutes = Math.round(views * (3.1 + r1 * 1.4));
+        rows.push({
+          source: 'youtube_analytics',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: 'Organic Video',
+          currency: connection.currency || 'USD',
+          impressions: views,
+          clicks: 0,
+          spend: 0,
+          engagements: likes + comments + shares,
+          reactions: likes,
+          comments,
+          shares,
+          follows: subsGained,
+          videoViews: views,
+          videoThruplays: Math.round(views * (0.42 + r2 * 0.14)),
+          conversions: 0,
+          revenue: 0,
+          sessions: 0,
+          users: 0,
+          pageviews: 0,
+          leads: 0,
+          raw: { demo: true, views, estimatedMinutesWatched: watchMinutes, subscribersGained: subsGained },
         });
       } else if (connection.connectorId === 'linkedin_organic') {
         const impressions = Math.max(100, Math.round((cmp.sessionsBase || 2000) * weekdayFactor * variance));

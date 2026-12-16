@@ -146,16 +146,102 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             />
           </svg>
         );
+      case 'mailchimp':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" stroke="currentColor" strokeWidth="2.1" />
+            <path d="M4.5 7.5L12 13L19.5 7.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      case 'meta_organic':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="4.5" stroke="currentColor" strokeWidth="2.1" />
+            <circle cx="12" cy="12" r="3.6" stroke="currentColor" strokeWidth="2.1" />
+            <circle cx="16.8" cy="7.2" r="1.1" fill="currentColor" />
+          </svg>
+        );
+      case 'callrail':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M6.8 4.8L9.6 4.5C10.2 4.4 10.7 4.8 10.9 5.4L11.7 8.1C11.9 8.7 11.6 9.3 11.1 9.6L9.5 10.5C10.4 12.3 11.7 13.6 13.5 14.5L14.4 12.9C14.7 12.4 15.3 12.1 15.9 12.3L18.6 13.1C19.2 13.3 19.6 13.8 19.5 14.4L19.2 17.2C19.1 18.2 18.2 19 17.2 19C10.5 19 5 13.5 5 6.8C5 5.8 5.8 4.9 6.8 4.8Z"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+          </svg>
+        );
+      case 'google_business_profile':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4.5 9.5L6.2 5H17.8L19.5 9.5C19.5 11 18.3 12 16.9 12C15.5 12 14.5 11 14.5 9.8C14.5 11 13.4 12 12 12C10.6 12 9.5 11 9.5 9.8C9.5 11 8.5 12 7.1 12C5.7 12 4.5 11 4.5 9.5Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+            <path d="M6 12V19H18V12" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M10.2 19V15.5H13.8V19" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+        );
+      case 'youtube_analytics':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="5.8" width="18" height="12.4" rx="3.4" stroke="currentColor" strokeWidth="2.1" />
+            <path d="M10.2 9.4L15.4 12L10.2 14.6V9.4Z" fill="currentColor" />
+          </svg>
+        );
+      case 'pinterest_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M9.5 19.5L11.2 13.2M10.5 14.5C11.2 15.1 12.1 15.4 13.1 15.4C15.8 15.4 17.8 13.3 17.8 10.5C17.8 7.5 15.4 5.2 12.2 5.2C8.8 5.2 6.5 7.4 6.5 10.3C6.5 11.7 7.1 12.8 8 13.3"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        );
+      case 'snapchat_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 4.8C9.2 4.8 7.5 6.8 7.5 9.6V11.2C6.8 11.4 6.1 11.6 6.1 12.2C6.1 12.8 6.9 13 7.4 13.3C7 14.7 5.7 15.8 4.5 16.3C5.3 16.9 6.6 17.1 7.6 17.3C8 18.2 9.8 18.8 12 18.8C14.2 18.8 16 18.2 16.4 17.3C17.4 17.1 18.7 16.9 19.5 16.3C18.3 15.8 17 14.7 16.6 13.3C17.1 13 17.9 12.8 17.9 12.2C17.9 11.6 17.2 11.4 16.5 11.2V9.6C16.5 6.8 14.8 4.8 12 4.8Z"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+          </svg>
+        );
+      case 'reddit_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <ellipse cx="12" cy="13.8" rx="6.8" ry="4.8" stroke="currentColor" strokeWidth="2" />
+            <circle cx="9.6" cy="13.4" r="1" fill="currentColor" />
+            <circle cx="14.4" cy="13.4" r="1" fill="currentColor" />
+            <path d="M10 15.9C10.8 16.5 13.2 16.5 14 15.9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            <path d="M12 9L13.5 5.4L17 6.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="18" cy="6.4" r="1.2" fill="currentColor" />
+          </svg>
+        );
+      case 'amazon_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6.5 15.8C9.8 18.2 14.4 18.2 17.8 15.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M16.2 15L18.4 15.2L17.9 17.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M8.5 12.5V8.8C8.5 7.4 9.7 6.4 11.4 6.4C13.1 6.4 14.3 7.3 14.3 8.8V12.5M14.3 10.1C13.6 9.6 12.6 9.4 11.5 9.4C9.8 9.4 8.5 10.2 8.5 11.3C8.5 12.3 9.6 12.9 11.1 12.9C12.5 12.9 13.7 12.3 14.3 11.3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
       default:
         return <span style={{ fontWeight: 700, fontSize: Math.max(10, Math.round(size * 0.34)) }}>{(def?.shortName || connectorId).slice(0, 2).toUpperCase()}</span>;
     }
   };
+
+  const darkForeground = connectorId === 'mailchimp' || connectorId === 'snapchat_ads';
 
   return (
     <div
       className="connector-icon"
       style={{
         background: bg,
+        color: darkForeground ? '#18181B' : undefined,
         width: size,
         height: size,
         borderRadius: size <= 28 ? 8 : 10,

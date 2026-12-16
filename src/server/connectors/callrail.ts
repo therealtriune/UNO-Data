@@ -1,0 +1,188 @@
+import type { NormalizedMetricRow } from '../../shared/types.js';
+import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+
+const CALLRAIL_API = 'https://api.callrail.com/v3';
+
+function callrailHeaders(apiKey: string): Record<string, string> {
+  return {
+    Authorization: `Token token=${apiKey}`,
+    Accept: 'application/json',
+  };
+}
+
+interface CallRailAccount {
+  id: string;
+  name?: string;
+  numeric_id?: number;
+}
+
+interface CallRailCall {
+  id: string;
+  start_time?: string;
+  answered?: boolean;
+  first_call?: boolean;
+  duration?: number;
+  source?: string;
+  source_name?: string;
+  campaign?: string;
+  medium?: string;
+  tracking_phone_number?: string;
+  value?: string | number | null;
+  lead_status?: string | null;
+}
+
+export const callrailConnector: ConnectorAdapter = {
+  id: 'callrail',
+
+  async discoverAccounts({ connection }) {
+    if (connection.authMode === 'demo') return [];
+    const apiKey = String(connection.credentials.apiKey || '').trim();
+    if (!apiKey) return [];
+
+    const res = await fetchJsonWithRetry<{ accounts?: CallRailAccount[] }>(`${CALLRAIL_API}/a.json`, {
+      headers: callrailHeaders(apiKey),
+    });
+    return (res.accounts || []).map((a) => ({
+      id: String(a.id),
+      name: a.name || `CallRail ${a.id}`,
+      currency: 'USD',
+    }));
+  },
+
+  async fetchMetrics({ connection, dateFrom, dateTo }) {
+    if (connection.authMode === 'demo') {
+      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+    }
+
+    const apiKey = String(connection.credentials.apiKey || '').trim();
+    if (!apiKey) {
+      throw new Error('CallRail requires an API v3 Key (Settings → Integrations → API Keys).');
+    }
+
+    const headers = callrailHeaders(apiKey);
+    let accountId = String(connection.credentials.accountId || connection.accountId || '').trim();
+    let accountName = connection.accountName || '';
+
+    if (!accountId) {
+      const accountsRes = await fetchJsonWithRetry<{ accounts?: CallRailAccount[] }>(`${CALLRAIL_API}/a.json`, {
+        headers,
+      });
+      const first = accountsRes.accounts?.[0];
+      if (!first) throw new Error('No CallRail accounts found for this API key.');
+      accountId = String(first.id);
+      accountName = accountName || first.name || `CallRail ${accountId}`;
+    } else if (!accountName) {
+      accountName = `CallRail ${accountId}`;
+    }
+
+    const currency = connection.currency || 'USD';
+    const companyId = String(connection.credentials.companyId || '').trim();
+
+    // Aggregate daily calls by (date, campaign/source, tracking_source)
+    const buckets = new Map<
+      string,
+      {
+        date: string;
+        campaign: string;
+        sourceName: string;
+        medium: string;
+        totalCalls: number;
+        qualifiedCalls: number;
+        answeredCalls: number;
+        firstCalls: number;
+        revenue: number;
+        totalDurationSec: number;
+      }
+    >();
+
+    for (let page = 1; page <= 20; page++) {
+      const params = new URLSearchParams({
+        start_date: dateFrom,
+        end_date: dateTo,
+        per_page: '250',
+        page: String(page),
+        fields: 'source,source_name,campaign,medium,first_call,answered,duration,value,lead_status,tracking_phone_number',
+      });
+      if (companyId) params.set('company_id', companyId);
+
+      const res = await fetchJsonWithRetry<{
+        calls?: CallRailCall[];
+        total_pages?: number;
+      }>(`${CALLRAIL_API}/a/${encodeURIComponent(accountId)}/calls.json?${params.toString()}`, { headers });
+
+      const calls = res.calls || [];
+      if (calls.length === 0) break;
+
+      for (const c of calls) {
+        const date = c.start_time ? String(c.start_time).slice(0, 10) : dateTo;
+        if (date < dateFrom || date > dateTo) continue;
+
+        const sourceName = c.source_name || c.source || 'Direct / Organic';
+        const campaign = c.campaign || sourceName;
+        const medium = c.medium || 'Phone Call';
+        const key = `${date}||${campaign}||${sourceName}`;
+
+        const entry = buckets.get(key) || {
+          date,
+          campaign,
+          sourceName,
+          medium,
+          totalCalls: 0,
+          qualifiedCalls: 0,
+          answeredCalls: 0,
+          firstCalls: 0,
+          revenue: 0,
+          totalDurationSec: 0,
+        };
+
+        entry.totalCalls += 1;
+        if (c.answered) entry.answeredCalls += 1;
+        if (c.first_call) entry.firstCalls += 1;
+        if (c.lead_status === 'good_lead' || (c.answered && c.first_call)) {
+          entry.qualifiedCalls += 1;
+        }
+        const val = Number(c.value || 0);
+        if (Number.isFinite(val) && val > 0) entry.revenue += val;
+        entry.totalDurationSec += Number(c.duration || 0);
+        buckets.set(key, entry);
+      }
+
+      if (page >= (res.total_pages || 1)) break;
+    }
+
+    const rows: NormalizedMetricRow[] = Array.from(buckets.values()).map((b, idx) => ({
+      source: 'callrail',
+      connectionId: connection.id,
+      accountId,
+      accountName,
+      date: b.date,
+      campaignId: `cr_${idx}_${b.campaign.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32)}`,
+      campaign: b.campaign,
+      adgroupId: b.sourceName.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32),
+      adgroupName: b.sourceName,
+      adId: '',
+      adName: b.medium,
+      channel: 'Call Tracking',
+      currency,
+      impressions: b.totalCalls,
+      clicks: b.answeredCalls,
+      spend: 0,
+      leads: b.totalCalls,
+      conversions: b.qualifiedCalls,
+      revenue: Number(b.revenue.toFixed(2)),
+      sessions: b.firstCalls,
+      users: b.firstCalls,
+      pageviews: 0,
+      engagements: b.answeredCalls,
+      raw: {
+        totalCalls: b.totalCalls,
+        answeredCalls: b.answeredCalls,
+        firstCalls: b.firstCalls,
+        qualifiedCalls: b.qualifiedCalls,
+        avgDurationSec: b.totalCalls > 0 ? Math.round(b.totalDurationSec / b.totalCalls) : 0,
+      },
+    }));
+
+    return { rows };
+  },
+};

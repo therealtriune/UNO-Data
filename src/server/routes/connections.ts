@@ -269,6 +269,10 @@ export function createConnectionsRouter(
       if (accountId !== undefined) {
         if (conn.connectorId === 'ga4') credPatch.propertyId = accountId.replace(/^properties\//, '');
         else if (conn.connectorId === 'google_search_console') credPatch.siteUrl = accountId;
+        else if (conn.connectorId === 'google_business_profile') credPatch.locationId = accountId.replace(/^locations\//, '');
+        else if (conn.connectorId === 'youtube_analytics') credPatch.channelId = accountId;
+        else if (conn.connectorId === 'meta_organic') credPatch.pageId = accountId;
+        else if (conn.connectorId === 'amazon_ads') credPatch.profileId = accountId;
         else if (conn.connectorId === 'google_ads') credPatch.customerId = accountId;
         else if (conn.connectorId === 'tiktok_ads') credPatch.advertiserId = accountId;
         else if (conn.connectorId === 'shopify') credPatch.shopDomain = accountId;
@@ -322,7 +326,7 @@ export function createConnectionsRouter(
       }
       const accountName = String(body.accountName || rawAccountId).trim();
       const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
-      const name = String(body.name || `${def.shortName} — ${accountName}`).trim();
+      const name = String(body.name || `${def.shortName}: ${accountName}`).trim();
 
       // Prevent accidental duplicates for the same connector + accountId
       const existing = await repo.listConnections();
@@ -336,6 +340,10 @@ export function createConnectionsRouter(
       const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
       else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
+      else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');
+      else if (sourceConn.connectorId === 'youtube_analytics') nextCreds.channelId = rawAccountId;
+      else if (sourceConn.connectorId === 'meta_organic') nextCreds.pageId = rawAccountId;
+      else if (sourceConn.connectorId === 'amazon_ads') nextCreds.profileId = rawAccountId;
       else if (sourceConn.connectorId === 'google_ads') {
         nextCreds.customerId = rawAccountId;
         if (typeof body.loginCustomerId === 'string' && body.loginCustomerId.trim()) {
@@ -405,10 +413,14 @@ export function createConnectionsRouter(
         existingAccountIds.add(rawAccountId);
 
         const accountName = String(item.accountName || rawAccountId).trim();
-        const name = String(item.name || `${def.shortName} — ${accountName}`).trim();
+        const name = String(item.name || `${def.shortName}: ${accountName}`).trim();
         const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
         if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
         else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
+        else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');
+        else if (sourceConn.connectorId === 'youtube_analytics') nextCreds.channelId = rawAccountId;
+        else if (sourceConn.connectorId === 'meta_organic') nextCreds.pageId = rawAccountId;
+        else if (sourceConn.connectorId === 'amazon_ads') nextCreds.profileId = rawAccountId;
         else if (sourceConn.connectorId === 'google_ads') {
           nextCreds.customerId = rawAccountId;
           if (typeof item.loginCustomerId === 'string' && item.loginCustomerId.trim()) {

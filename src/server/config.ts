@@ -25,6 +25,10 @@ export interface AppConfig {
     shopify: { clientId?: string; clientSecret?: string };
     hubspot: { clientId?: string; clientSecret?: string };
     salesforce: { clientId?: string; clientSecret?: string; loginUrl: string };
+    pinterest: { clientId?: string; clientSecret?: string };
+    snapchat: { clientId?: string; clientSecret?: string };
+    reddit: { clientId?: string; clientSecret?: string };
+    amazonAds: { clientId?: string; clientSecret?: string };
   };
 }
 
@@ -87,6 +91,22 @@ export function loadConfig(): AppConfig {
         clientSecret: process.env.SALESFORCE_CLIENT_SECRET?.trim(),
         loginUrl: (process.env.SALESFORCE_LOGIN_URL?.trim() || 'https://login.salesforce.com').replace(/\/+$/, ''),
       },
+      pinterest: {
+        clientId: process.env.PINTEREST_CLIENT_ID?.trim(),
+        clientSecret: process.env.PINTEREST_CLIENT_SECRET?.trim(),
+      },
+      snapchat: {
+        clientId: process.env.SNAPCHAT_CLIENT_ID?.trim(),
+        clientSecret: process.env.SNAPCHAT_CLIENT_SECRET?.trim(),
+      },
+      reddit: {
+        clientId: process.env.REDDIT_CLIENT_ID?.trim(),
+        clientSecret: process.env.REDDIT_CLIENT_SECRET?.trim(),
+      },
+      amazonAds: {
+        clientId: process.env.AMAZON_ADS_CLIENT_ID?.trim(),
+        clientSecret: process.env.AMAZON_ADS_CLIENT_SECRET?.trim(),
+      },
     },
   };
 }
@@ -94,10 +114,13 @@ export function loadConfig(): AppConfig {
 export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): boolean {
   switch (connectorId) {
     case 'meta_ads':
+    case 'meta_organic':
       return Boolean(config.oauth.meta.clientId && config.oauth.meta.clientSecret);
     case 'google_ads':
     case 'ga4':
     case 'google_search_console':
+    case 'google_business_profile':
+    case 'youtube_analytics':
       return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
     case 'microsoft_ads':
       return Boolean(
@@ -114,6 +137,14 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
         (config.oauth.linkedinOrganic.clientId || config.oauth.linkedin.clientId) &&
           (config.oauth.linkedinOrganic.clientSecret || config.oauth.linkedin.clientSecret)
       );
+    case 'pinterest_ads':
+      return Boolean(config.oauth.pinterest.clientId && config.oauth.pinterest.clientSecret);
+    case 'snapchat_ads':
+      return Boolean(config.oauth.snapchat.clientId && config.oauth.snapchat.clientSecret);
+    case 'reddit_ads':
+      return Boolean(config.oauth.reddit.clientId && config.oauth.reddit.clientSecret);
+    case 'amazon_ads':
+      return Boolean(config.oauth.amazonAds.clientId && config.oauth.amazonAds.clientSecret);
     case 'shopify':
       return Boolean(config.oauth.shopify.clientId && config.oauth.shopify.clientSecret);
     case 'hubspot':
@@ -123,6 +154,8 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'woocommerce':
     case 'stripe':
     case 'klaviyo':
+    case 'mailchimp':
+    case 'callrail':
       return false;
   }
 }
