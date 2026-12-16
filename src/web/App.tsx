@@ -43,7 +43,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
     subtitle: 'Blended cross-channel marketing, analytics, commerce, and CRM telemetry',
   },
   dashboards: {
-    title: 'UNO Studio Dashboards',
+    title: 'UNO Data Studio',
     subtitle: 'Build custom white-label reports, share securely to any email, and export 16:9 or Portrait PDFs',
   },
   sources: {
