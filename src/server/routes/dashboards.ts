@@ -11,9 +11,16 @@ import {
   type DashboardTheme,
 } from '../../shared/dashboards.js';
 import type { DatePreset } from '../../shared/types.js';
+import type {
+  AiChatMessage,
+  AiDashboardVersion,
+  AiSdkQueryRequest,
+  DashboardRenderMode,
+} from '../../shared/ai-dashboards.js';
 import type { AppConfig } from '../config.js';
 import { hashApiKey, signViewerToken, verifyViewerToken } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
+import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
 import { extractThemeFromWebsite } from '../services/theme-scraper.js';
@@ -78,6 +85,8 @@ const createDashboardSchema = z.object({
   accountScope: z.array(z.string().max(200)).max(100).optional(),
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
+  renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
+  htmlCode: z.string().max(400_000).optional(),
   theme: z.record(z.unknown()).optional(),
   pages: z.array(z.record(z.unknown())).optional(),
 });
@@ -89,10 +98,32 @@ const updateDashboardSchema = z.object({
   accountScope: z.array(z.string().max(200)).max(100).optional(),
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
+  renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
+  htmlCode: z.string().max(400_000).optional(),
+  chatHistory: z.array(z.record(z.unknown())).max(60).optional(),
+  versions: z.array(z.record(z.unknown())).max(30).optional(),
   isPublicLink: z.boolean().optional(),
   passcode: z.string().max(80).nullable().optional(),
   theme: z.record(z.unknown()).optional(),
   pages: z.array(z.record(z.unknown())).optional(),
+});
+
+const sdkQuerySchema = z.object({
+  action: z.enum(['meta', 'summary', 'query', 'breakdowns']),
+  datePreset: z.string().optional(),
+  dateFrom: z.string().optional(),
+  dateTo: z.string().optional(),
+  sources: z.array(z.string()).max(30).optional(),
+  accounts: z.array(z.string()).max(100).optional(),
+  metrics: z.array(z.string()).max(40).optional(),
+  fields: z.array(z.string()).max(40).optional(),
+  groupBy: z.array(z.string()).max(10).optional(),
+  breakdownType: z.string().optional(),
+  sortBy: z.string().optional(),
+  sortDir: z.enum(['asc', 'desc']).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+  accountFilter: z.array(z.string()).max(100).optional(),
+  clientFilter: z.string().nullable().optional(),
 });
 
 const shareSchema = z.object({
@@ -106,10 +137,13 @@ const shareSchema = z.object({
 export function createDashboardsAdminRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
     try {
+      const rawMode = typeof req.query.renderMode === 'string' ? req.query.renderMode : undefined;
+      const renderMode: DashboardRenderMode | undefined =
+        rawMode === 'ai_html' || rawMode === 'studio_widgets' ? rawMode : undefined;
       const [dashboards, availableAccounts] = await Promise.all([
-        repo.listDashboards(),
+        repo.listDashboards(renderMode),
         repo.listSyncedAccounts(),
       ]);
       return res.json({
@@ -144,13 +178,16 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         return res.status(400).json({ error: 'Invalid dashboard payload', details: parsed.error.flatten() });
       }
       const d = parsed.data;
+      const isAi = d.renderMode === 'ai_html';
       const template =
         DASHBOARD_TEMPLATES.find((t) => t.id === d.templateId) || DASHBOARD_TEMPLATES[0];
       const themePreset =
         DASHBOARD_THEME_PRESETS.find((p) => p.id === template.defaultThemeId)?.theme ||
         DEFAULT_DASHBOARD_THEME;
 
-      const pages: DashboardPage[] = d.pages
+      const pages: DashboardPage[] = isAi
+        ? []
+        : d.pages
         ? (d.pages as unknown as DashboardPage[])
         : JSON.parse(JSON.stringify(template.pages));
 
@@ -160,11 +197,14 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
 
       const created = await repo.createDashboard({
         title: d.title.trim(),
-        description: d.description?.trim() || template.description,
+        description:
+          d.description?.trim() || (isAi ? 'Custom AI-designed live analytics dashboard' : template.description),
         clientScope: d.clientScope?.trim() || null,
         accountScope: (d.accountScope || []).map((a) => a.trim()).filter(Boolean),
         defaultDatePreset: (d.defaultDatePreset || 'last_30d') as DatePreset,
         layoutMode: (d.layoutMode || template.layoutMode) as DashboardLayoutMode,
+        renderMode: d.renderMode || 'studio_widgets',
+        htmlCode: d.htmlCode || '',
         theme,
         pages,
       });
@@ -206,6 +246,10 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
           d.accountScope !== undefined ? d.accountScope.map((a) => a.trim()).filter(Boolean) : undefined,
         defaultDatePreset: d.defaultDatePreset as DatePreset | undefined,
         layoutMode: d.layoutMode,
+        renderMode: d.renderMode,
+        htmlCode: d.htmlCode,
+        chatHistory: d.chatHistory as unknown as AiChatMessage[] | undefined,
+        versions: d.versions as unknown as AiDashboardVersion[] | undefined,
         isPublicLink: d.isPublicLink,
         passcodeHash:
           d.passcode !== undefined
@@ -247,6 +291,8 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         accountScope: nextAccounts,
         defaultDatePreset: source.defaultDatePreset,
         layoutMode: source.layoutMode,
+        renderMode: source.renderMode,
+        htmlCode: source.htmlCode,
         theme: JSON.parse(JSON.stringify(source.theme)),
         pages: JSON.parse(JSON.stringify(source.pages)),
       });
@@ -260,6 +306,35 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     const ok = await repo.deleteDashboard(req.params.id);
     if (!ok) return res.status(404).json({ error: 'Dashboard not found' });
     return res.json({ ok: true });
+  });
+
+  // POST /api/dashboards/:id/sdk-query — scoped live data endpoint for sandboxed AI HTML dashboards
+  router.post('/:id/sdk-query', async (req, res) => {
+    try {
+      const dashboard = await repo.getDashboardById(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+
+      const parsed = sdkQuerySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid SDK query', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      const effectiveAccounts = d.accountFilter !== undefined ? d.accountFilter : dashboard.accountScope;
+      const effectiveClient =
+        d.clientFilter !== undefined ? (d.clientFilter?.trim() || null) : dashboard.clientScope;
+
+      const data = await executeAiSdkQuery(repo, d as AiSdkQueryRequest, {
+        dashboard,
+        datePreset: d.datePreset || dashboard.defaultDatePreset,
+        dateFrom: d.dateFrom,
+        dateTo: d.dateTo,
+        enforcedClientScope: effectiveClient,
+        enforcedAccountScope: effectiveAccounts,
+      });
+      return res.json({ data });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   // Query all widgets on a dashboard (or a specific page) for admin Studio preview
@@ -478,13 +553,19 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         await repo.recordDashboardView(access.dashboard.id, access.viewerEmail || undefined);
       }
 
+      const publicDashboard: DashboardSummary = {
+        ...access.dashboard,
+        chatHistory: [],
+        versions: [],
+      };
+
       return res.json({
         authorized: true,
         accessMode: access.accessMode,
         viewerEmail: access.viewerEmail,
         role: access.role,
         enforcedClientScope: access.enforcedClientScope,
-        dashboard: access.dashboard,
+        dashboard: publicDashboard,
       });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -663,6 +744,35 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       });
 
       return res.json({ results });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/public/dashboards/:slug/sdk-query — executes sandboxed AI SDK queries under strict enforced client/account scope
+  router.post('/:slug/sdk-query', async (req, res) => {
+    try {
+      const access = await resolvePublicAccess(req, req.params.slug);
+      if (!access) return res.status(404).json({ error: 'Dashboard not found' });
+      if (!access.authorized) {
+        return res.status(401).json({ error: 'Sign in required to view this dashboard.' });
+      }
+
+      const parsed = sdkQuerySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid SDK query', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      const data = await executeAiSdkQuery(repo, d as AiSdkQueryRequest, {
+        dashboard: access.dashboard,
+        datePreset: d.datePreset || access.dashboard.defaultDatePreset,
+        dateFrom: d.dateFrom,
+        dateTo: d.dateTo,
+        enforcedClientScope: access.enforcedClientScope,
+        enforcedAccountScope: access.dashboard.accountScope,
+      });
+
+      return res.json({ data });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }

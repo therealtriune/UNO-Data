@@ -1,4 +1,5 @@
 import type { BreakdownType, ConnectorId, DatePreset } from './types.js';
+import type { AiChatMessage, AiDashboardVersion, DashboardRenderMode } from './ai-dashboards.js';
 
 export type DashboardLayoutMode = 'landscape_16_9' | 'portrait_letter';
 
@@ -80,6 +81,10 @@ export interface DashboardSummary {
   hasPasscode: boolean;
   theme: DashboardTheme;
   pages: DashboardPage[];
+  renderMode: DashboardRenderMode;
+  htmlCode: string;
+  chatHistory: AiChatMessage[];
+  versions: AiDashboardVersion[];
   shareCount: number;
   totalViews: number;
   lastViewedAt: string | null;

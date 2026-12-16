@@ -187,7 +187,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const loadDashboards = async () => {
     setLoadingList(true);
     try {
-      const res = await api.listDashboards();
+      const res = await api.listDashboards('studio_widgets');
       setDashboards(res.dashboards);
       setSyncedAccounts(res.availableAccounts || []);
     } catch (err) {

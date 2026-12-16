@@ -181,8 +181,9 @@ export const api = {
   revokeApiKey: (id: string) => request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
 
   // UNO Studio Dashboards (Admin)
-  listDashboards: () =>
-    request<{
+  listDashboards: (renderMode?: import('../shared/ai-dashboards').DashboardRenderMode) => {
+    const qs = renderMode ? `?renderMode=${encodeURIComponent(renderMode)}` : '';
+    return request<{
       dashboards: import('../shared/dashboards').DashboardSummary[];
       availableAccounts: Array<{
         source: import('../shared/types').ConnectorId;
@@ -192,7 +193,8 @@ export const api = {
       }>;
       emailConfigured: boolean;
       fromEmail: string;
-    }>('/api/dashboards'),
+    }>(`/api/dashboards${qs}`);
+  },
   createDashboard: (body: Record<string, unknown>) =>
     request<{ dashboard: import('../shared/dashboards').DashboardSummary }>('/api/dashboards', {
       method: 'POST',
@@ -330,6 +332,100 @@ export const api = {
       `/api/public/dashboards/${encodeURIComponent(slug)}/query`,
       { method: 'POST', body: JSON.stringify(body) }
     ),
+
+  sdkQueryDashboard: (
+    id: string,
+    body: import('../shared/ai-dashboards').AiSdkQueryRequest & {
+      accountFilter?: string[];
+      clientFilter?: string | null;
+    }
+  ) =>
+    request<{ data: Record<string, unknown> }>(`/api/dashboards/${encodeURIComponent(id)}/sdk-query`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  sdkQueryPublicDashboard: (
+    slug: string,
+    body: import('../shared/ai-dashboards').AiSdkQueryRequest
+  ) =>
+    request<{ data: Record<string, unknown> }>(
+      `/api/public/dashboards/${encodeURIComponent(slug)}/sdk-query`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
+
+  // AI Dashboards & Server-Encrypted LLM Providers
+  listLlmProviders: () =>
+    request<{
+      providers: import('../shared/ai-dashboards').LlmProviderConfigSummary[];
+      presets: import('../shared/ai-dashboards').LlmProviderPreset[];
+      storageSecurity: string;
+    }>('/api/ai/providers'),
+  createLlmProvider: (body: {
+    provider: import('../shared/ai-dashboards').LlmProviderId;
+    label: string;
+    model: string;
+    baseUrl?: string | null;
+    apiKey: string;
+    isDefault?: boolean;
+  }) =>
+    request<{ provider: import('../shared/ai-dashboards').LlmProviderConfigSummary }>('/api/ai/providers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateLlmProvider: (
+    id: string,
+    body: {
+      provider?: import('../shared/ai-dashboards').LlmProviderId;
+      label?: string;
+      model?: string;
+      baseUrl?: string | null;
+      apiKey?: string;
+      isDefault?: boolean;
+    }
+  ) =>
+    request<{ provider: import('../shared/ai-dashboards').LlmProviderConfigSummary }>(
+      `/api/ai/providers/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    ),
+  deleteLlmProvider: (id: string) =>
+    request<{ ok: boolean }>(`/api/ai/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testLlmProvider: (id: string) =>
+    request<{
+      ok: boolean;
+      model?: string;
+      reply?: string;
+      error?: string;
+      provider?: import('../shared/ai-dashboards').LlmProviderConfigSummary;
+    }>(`/api/ai/providers/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  getAiPromptPack: (body: {
+    dashboardId: string;
+    prompt?: string;
+    includeCurrentHtml?: boolean;
+    brandTheme?: Record<string, unknown>;
+  }) =>
+    request<{ prompt: string }>('/api/ai/prompt-pack', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  generateAiDashboard: (
+    dashboardId: string,
+    body: {
+      prompt: string;
+      providerId?: string;
+      currentHtml?: string;
+      brandTheme?: Record<string, unknown>;
+      runtimeError?: string;
+    }
+  ) =>
+    request<{
+      dashboard: import('../shared/dashboards').DashboardSummary;
+      version: import('../shared/ai-dashboards').AiDashboardVersion;
+      usage?: { inputTokens?: number; outputTokens?: number };
+    }>(`/api/ai/dashboards/${encodeURIComponent(dashboardId)}/generate`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   previewWindsorQuery: async (queryPath: string) => {
     const res = await fetch(queryPath);

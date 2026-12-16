@@ -1,0 +1,1652 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  Code2,
+  Copy,
+  ExternalLink,
+  FileDown,
+  FileText,
+  Filter,
+  Globe,
+  History,
+  KeyRound,
+  MessageSquare,
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {
+  LLM_PROVIDER_MAP,
+  type AiDashboardVersion,
+  type AiSdkQueryRequest,
+  type LlmProviderConfigSummary,
+} from '../../shared/ai-dashboards';
+import type { DashboardLayoutMode, DashboardSummary, DashboardTheme } from '../../shared/dashboards';
+import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
+import { DATE_PRESETS } from '../../shared/fields';
+import type { ConnectionSummary, ConnectorId, DatePreset } from '../../shared/types';
+import { api, formatRelativeTime } from '../api';
+import { AiDashboardFrame, type AiDashboardFrameHandle } from '../components/AiDashboardFrame';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { LlmSettingsModal } from '../components/LlmSettingsModal';
+import { ShareDashboardModal } from '../components/ShareDashboardModal';
+
+interface Props {
+  connections: ConnectionSummary[];
+  onToast: (message: string, kind?: 'success' | 'error') => void;
+}
+
+type StudioTab = 'chat' | 'byo' | 'code';
+
+interface AvailableAccount {
+  source: ConnectorId;
+  accountId: string;
+  accountName: string;
+  clientName: string | null;
+}
+
+const STARTER_PROMPTS = [
+  {
+    title: 'Executive Agency Deck',
+    prompt:
+      'Design a warm luxury editorial marketing performance report with a crisp header, 4 hero KPI cards (Ad Spend, Attributed Revenue, Blended ROAS, Conversions) with period-over-period % deltas, a smooth dual-axis Daily Revenue vs. Ad Spend Chart.js line chart, a Platform Spend Allocation donut chart, and a sortable Top Campaigns performance table.',
+  },
+  {
+    title: 'Dark Obsidian Command Center',
+    prompt:
+      'Create an ultra-sleek obsidian dark-mode executive dashboard with glowing emerald and indigo accents, high-contrast tabular KPI scorecards, a multi-channel comparison bar chart, daily pacing area chart, and an interactive campaign breakdown table with search filter and ROAS badges.',
+  },
+  {
+    title: 'Paid Media Efficiency Deep Dive',
+    prompt:
+      'Build a paid media performance dashboard comparing Meta Ads, Google Ads, Microsoft Ads, TikTok, and LinkedIn. Show Spend, Impressions, Clicks, CTR, CPC, Conversions, and CPA cards with inverted cost-delta indicators, daily Spend vs Clicks chart, Account spend horizontal bar chart, and a Top Paid Campaigns table.',
+  },
+  {
+    title: 'GA4 & Organic Growth Brief',
+    prompt:
+      'Design a clean minimalist editorial analytics report focusing on website traffic and organic search: Sessions, Active Users, Pageviews, and Conversions scorecards, Daily Sessions & Pageviews trend, Sessions by Channel bar chart, and Top Search Terms breakdown table using UNO.breakdowns({ breakdownType: "search_term" }).',
+  },
+];
+
+function toggleInList(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+}
+
+function formatScopeLabel(clientScope: string | null, accountScope: string[] | undefined): string | null {
+  const accounts = accountScope || [];
+  if (clientScope && accounts.length > 0) {
+    return `${clientScope} · ${accounts.length === 1 ? accounts[0] : `${accounts.length} accounts`}`;
+  }
+  if (accounts.length > 0) {
+    return accounts.length <= 2 ? accounts.join(', ') : `${accounts.slice(0, 2).join(', ')} +${accounts.length - 2} more`;
+  }
+  return clientScope;
+}
+
+function extractPastedHtml(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const fenceMatch = trimmed.match(/```(?:html|htm)?\s*\n([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    return fenceMatch[1].trim();
+  }
+  const docMatch = trimmed.match(/(<!doctype\s+html[\s\S]*?<\/html>|<html[\s\S]*?<\/html>)/i);
+  if (docMatch && docMatch[1]) {
+    return docMatch[1].trim();
+  }
+  return trimmed;
+}
+
+export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
+  const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
+  const [availableAccounts, setAvailableAccounts] = useState<AvailableAccount[]>([]);
+  const [providers, setProviders] = useState<LlmProviderConfigSummary[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  // Modals
+  const [showLlmModal, setShowLlmModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newClientScope, setNewClientScope] = useState('');
+  const [newAccountScope, setNewAccountScope] = useState<string[]>([]);
+  const [newLayoutMode, setNewLayoutMode] = useState<DashboardLayoutMode>('landscape_16_9');
+  const [creating, setCreating] = useState(false);
+
+  const [deletingDash, setDeletingDash] = useState<DashboardSummary | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [shareModalDash, setShareModalDash] = useState<DashboardSummary | null>(null);
+
+  // Studio Editor state
+  const [draft, setDraft] = useState<DashboardSummary | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [studioTab, setStudioTab] = useState<StudioTab>('chat');
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+
+  const [selectedProviderId, setSelectedProviderId] = useState<string>('');
+  const [promptInput, setPromptInput] = useState('');
+  const [generating, setGenerating] = useState(false);
+
+  // Brand URL extraction
+  const [brandUrlInput, setBrandUrlInput] = useState('');
+  const [extractingBrand, setExtractingBrand] = useState(false);
+  const [brandContext, setBrandContext] = useState<(Partial<DashboardTheme> & { sourceUrl?: string }) | null>(null);
+
+  // BYO Chat (Copy Prompt / Paste HTML)
+  const [byoGoal, setByoGoal] = useState('');
+  const [byoIncludeCurrent, setByoIncludeCurrent] = useState(true);
+  const [byoCopying, setByoCopying] = useState(false);
+  const [byoCopied, setByoCopied] = useState(false);
+  const [byoPastedHtml, setByoPastedHtml] = useState('');
+
+  // Code Editor state
+  const [codeDraft, setCodeDraft] = useState('');
+
+  // Live Preview Controls
+  const [datePreset, setDatePreset] = useState<string>('last_30d');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [filterVersion, setFilterVersion] = useState(0);
+  const [frameLoading, setFrameLoading] = useState(false);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+
+  const [showAccountPicker, setShowAccountPicker] = useState(false);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [showPdfMenu, setShowPdfMenu] = useState(false);
+
+  const frameRef = useRef<AiDashboardFrameHandle | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const accountPickerRef = useRef<HTMLDivElement | null>(null);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoadingList(true);
+    try {
+      const [dashRes, llmRes] = await Promise.all([
+        api.listDashboards('ai_html'),
+        api.listLlmProviders(),
+      ]);
+      setDashboards(dashRes.dashboards);
+      setAvailableAccounts(dashRes.availableAccounts || []);
+      setProviders(llmRes.providers);
+      setSelectedProviderId((prev) => {
+        if (prev && llmRes.providers.some((p) => p.id === prev)) return prev;
+        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || '';
+      });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to load AI dashboards', 'error');
+    } finally {
+      setLoadingList(false);
+    }
+  }, [onToast]);
+
+  const reloadProviders = useCallback(async () => {
+    try {
+      const llmRes = await api.listLlmProviders();
+      setProviders(llmRes.providers);
+      setSelectedProviderId((prev) => {
+        if (prev && llmRes.providers.some((p) => p.id === prev)) return prev;
+        return llmRes.providers.find((p) => p.isDefault)?.id || llmRes.providers[0]?.id || '';
+      });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to load LLM providers', 'error');
+    }
+  }, [onToast]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!showAccountPicker && !showPdfMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (showAccountPicker && accountPickerRef.current && target && !accountPickerRef.current.contains(target)) {
+        setShowAccountPicker(false);
+      }
+      if (showPdfMenu && pdfMenuRef.current && target && !pdfMenuRef.current.contains(target)) {
+        setShowPdfMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAccountPicker(false);
+        setShowPdfMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showAccountPicker, showPdfMenu]);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [draft?.chatHistory.length, generating]);
+
+  const availableClients = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of connections) {
+      if (c.clientName && c.clientName.trim()) set.add(c.clientName.trim());
+    }
+    for (const a of availableAccounts) {
+      if (a.clientName && a.clientName.trim()) set.add(a.clientName.trim());
+    }
+    return Array.from(set).sort();
+  }, [connections, availableAccounts]);
+
+  const mergedAccounts = useMemo(() => {
+    const map = new Map<string, AvailableAccount>();
+    for (const a of availableAccounts) {
+      const key = `${a.source}:${a.accountName || a.accountId}`.toLowerCase();
+      if (!map.has(key)) map.set(key, a);
+    }
+    for (const c of connections) {
+      const name = c.accountName || c.name;
+      if (!name) continue;
+      const key = `${c.connectorId}:${name}`.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          source: c.connectorId,
+          accountId: c.accountId || c.id,
+          accountName: name,
+          clientName: c.clientName || null,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.accountName.localeCompare(b.accountName));
+  }, [availableAccounts, connections]);
+
+  const openDashboard = (d: DashboardSummary) => {
+    setActiveId(d.id);
+    setDraft(d);
+    setCodeDraft(d.htmlCode || '');
+    setDatePreset(d.defaultDatePreset || 'last_30d');
+    setCustomFrom('');
+    setCustomTo('');
+    setDirty(false);
+    setRuntimeError(null);
+    setBrandContext(null);
+    setBrandUrlInput('');
+    setStudioTab('chat');
+    setFilterVersion((v) => v + 1);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim()) {
+      onToast('Enter a title for your AI dashboard.', 'error');
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await api.createDashboard({
+        title: newTitle.trim(),
+        renderMode: 'ai_html',
+        clientScope: newClientScope.trim() || null,
+        accountScope: newAccountScope,
+        layoutMode: newLayoutMode,
+        defaultDatePreset: 'last_30d',
+      });
+      setDashboards((prev) => [res.dashboard, ...prev]);
+      setShowCreateModal(false);
+      setNewTitle('');
+      setNewClientScope('');
+      setNewAccountScope([]);
+      openDashboard(res.dashboard);
+      onToast('AI Dashboard created — describe your dream design to begin!', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to create AI dashboard', 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleClone = async (d: DashboardSummary) => {
+    try {
+      const res = await api.cloneDashboard(d.id, {});
+      setDashboards((prev) => [res.dashboard, ...prev]);
+      onToast(`Cloned "${d.title}".`, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to clone dashboard', 'error');
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingDash) return;
+    setDeletingBusy(true);
+    try {
+      await api.deleteDashboard(deletingDash.id);
+      setDashboards((prev) => prev.filter((item) => item.id !== deletingDash.id));
+      if (activeId === deletingDash.id) {
+        setActiveId(null);
+        setDraft(null);
+      }
+      onToast('AI dashboard deleted.', 'success');
+      setDeletingDash(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to delete dashboard', 'error');
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  const handleSaveMeta = async () => {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const res = await api.updateDashboard(draft.id, {
+        title: draft.title.trim() || 'Untitled AI Dashboard',
+        clientScope: draft.clientScope,
+        accountScope: draft.accountScope,
+        defaultDatePreset: draft.defaultDatePreset,
+        layoutMode: draft.layoutMode,
+        htmlCode: draft.htmlCode,
+      });
+      setDraft(res.dashboard);
+      setCodeDraft(res.dashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      setDirty(false);
+      onToast('Dashboard saved.', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save dashboard', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExtractBrand = async () => {
+    if (!brandUrlInput.trim()) return;
+    setExtractingBrand(true);
+    try {
+      const res = await api.extractDashboardTheme(brandUrlInput.trim());
+      setBrandContext({
+        ...res.theme,
+        brandName: res.meta.brandName || res.theme.brandName,
+        logoUrl: res.meta.logoUrl || res.theme.logoUrl,
+        sourceUrl: res.meta.url,
+      });
+      onToast(`Brand theme extracted from ${res.meta.brandName || res.meta.url}!`, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to extract website theme', 'error');
+    } finally {
+      setExtractingBrand(false);
+    }
+  };
+
+  const handleGenerate = async (overridePrompt?: string, errorToFix?: string) => {
+    if (!draft) return;
+    const text = (overridePrompt !== undefined ? overridePrompt : promptInput).trim();
+    if (!text) return;
+
+    if (providers.length === 0) {
+      setShowLlmModal(true);
+      onToast('Add an encrypted LLM API key first, or use the "BYO Chat" tab.', 'error');
+      return;
+    }
+
+    setGenerating(true);
+    try {
+      // Save any pending scope/title changes first so prompt context matches
+      if (dirty) {
+        await api.updateDashboard(draft.id, {
+          title: draft.title.trim() || 'Untitled AI Dashboard',
+          clientScope: draft.clientScope,
+          accountScope: draft.accountScope,
+          defaultDatePreset: draft.defaultDatePreset,
+          layoutMode: draft.layoutMode,
+        });
+      }
+
+      const res = await api.generateAiDashboard(draft.id, {
+        prompt: text,
+        providerId: selectedProviderId || undefined,
+        currentHtml: draft.htmlCode || undefined,
+        brandTheme: brandContext ? (brandContext as Record<string, unknown>) : undefined,
+        runtimeError: errorToFix,
+      });
+
+      setDraft(res.dashboard);
+      setCodeDraft(res.dashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      setDirty(false);
+      setRuntimeError(null);
+      if (overridePrompt === undefined) setPromptInput('');
+      onToast('Live dashboard generated!', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Generation failed', 'error');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopyPromptPack = async () => {
+    if (!draft) return;
+    setByoCopying(true);
+    try {
+      const res = await api.getAiPromptPack({
+        dashboardId: draft.id,
+        prompt: byoGoal.trim() || undefined,
+        includeCurrentHtml: byoIncludeCurrent && Boolean(draft.htmlCode.trim()),
+        brandTheme: brandContext ? (brandContext as Record<string, unknown>) : undefined,
+      });
+      await navigator.clipboard.writeText(res.prompt);
+      setByoCopied(true);
+      onToast('Copied! Paste into ChatGPT, Claude, Gemini, or Perplexity.', 'success');
+      setTimeout(() => setByoCopied(false), 3000);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to build prompt', 'error');
+    } finally {
+      setByoCopying(false);
+    }
+  };
+
+  const handleApplyPastedHtml = async (rawHtml: string, sourceLabel: string) => {
+    if (!draft) return;
+    const cleaned = extractPastedHtml(rawHtml);
+    if (!cleaned || cleaned.length < 20) {
+      onToast('Paste the full HTML output from your LLM first.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const newVersion: AiDashboardVersion = {
+        id: `ver_${Date.now().toString(36)}`,
+        prompt: sourceLabel,
+        summary: `Applied ${sourceLabel}`,
+        htmlCode: cleaned,
+        model: sourceLabel,
+        createdAt: new Date().toISOString(),
+      };
+      const nextVersions = [newVersion, ...(draft.versions || [])].slice(0, 20);
+      const res = await api.updateDashboard(draft.id, {
+        renderMode: 'ai_html',
+        htmlCode: cleaned,
+        versions: nextVersions,
+      });
+      setDraft(res.dashboard);
+      setCodeDraft(res.dashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      setByoPastedHtml('');
+      setDirty(false);
+      setRuntimeError(null);
+      onToast('Live dashboard updated & saved!', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save HTML', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestoreVersion = async (ver: AiDashboardVersion) => {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const res = await api.updateDashboard(draft.id, {
+        htmlCode: ver.htmlCode,
+      });
+      setDraft(res.dashboard);
+      setCodeDraft(res.dashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      setDirty(false);
+      setRuntimeError(null);
+      onToast(`Restored version from ${formatRelativeTime(ver.createdAt)}.`, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to restore version', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSdkQuery = useCallback(
+    async (req: AiSdkQueryRequest) => {
+      if (!draft) throw new Error('No active dashboard');
+      const res = await api.sdkQueryDashboard(draft.id, {
+        ...req,
+        datePreset: datePreset === 'custom' ? 'last_30d' : datePreset,
+        dateFrom: datePreset === 'custom' && customFrom ? customFrom : req.dateFrom,
+        dateTo: datePreset === 'custom' && customTo ? customTo : req.dateTo,
+        accountFilter: draft.accountScope,
+        clientFilter: draft.clientScope,
+      });
+      return res.data;
+    },
+    [draft, datePreset, customFrom, customTo]
+  );
+
+  // Trigger live iframe refresh when filters change
+  const bumpFilters = () => setFilterVersion((v) => v + 1);
+
+  const selectedProvider = providers.find((p) => p.id === selectedProviderId) || providers[0] || null;
+
+  // ---------------------------------------------------------------------------
+  // LIST / GALLERY VIEW
+  // ---------------------------------------------------------------------------
+  if (!activeId || !draft) {
+    return (
+      <div className="page-stack">
+        <div className="panel">
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Sparkles size={20} style={{ color: 'var(--coral)' }} />
+                AI Dashboard Studio
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.07em',
+                    padding: '2px 8px',
+                    borderRadius: 99,
+                    background: 'var(--blush)',
+                    color: 'var(--coral-dark)',
+                  }}
+                >
+                  Beta
+                </span>
+              </h2>
+              <p className="panel-sub">
+                Bring your own LLM (ChatGPT, Claude, Gemini, Perplexity, OpenRouter) to design unlimited bespoke
+                live dashboards powered by your synced UNO Data.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowLlmModal(true)}>
+                <KeyRound size={14} />
+                LLM Models
+                <span
+                  style={{
+                    marginLeft: 4,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: '1px 7px',
+                    borderRadius: 99,
+                    background: providers.length > 0 ? 'rgba(31,107,92,0.14)' : 'rgba(138,123,114,0.15)',
+                    color: providers.length > 0 ? 'var(--teal)' : 'var(--ink-muted)',
+                  }}
+                >
+                  {providers.length > 0 ? `${providers.length} active` : 'Setup'}
+                </span>
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
+                <Plus size={15} /> New AI Dashboard
+              </button>
+            </div>
+          </div>
+
+          {/* Security & Privacy Pill Row */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: '0 20px 18px',
+              fontSize: 12,
+              color: 'var(--ink-secondary)',
+            }}
+          >
+            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <ShieldCheck size={13} style={{ color: 'var(--teal)' }} />
+              API keys encrypted server-side (AES-256-GCM) — never in browser storage
+            </span>
+            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Sparkles size={13} style={{ color: 'var(--coral)' }} />
+              Zero raw Google/client metrics sent to LLMs — live queries run locally via sandboxed SDK
+            </span>
+            <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <ClipboardCopy size={13} style={{ color: 'var(--ink-secondary)' }} />
+              Works with API keys OR your existing ChatGPT / Claude / Gemini / Perplexity chat tab
+            </span>
+          </div>
+        </div>
+
+        {loadingList ? (
+          <div className="panel" style={{ padding: 40, textAlign: 'center', color: 'var(--ink-muted)' }}>
+            Loading AI dashboards…
+          </div>
+        ) : dashboards.length === 0 ? (
+          <div className="panel" style={{ padding: '48px 24px', textAlign: 'center' }}>
+            <div
+              style={{
+                width: 54,
+                height: 54,
+                borderRadius: 16,
+                background: 'var(--blush)',
+                color: 'var(--coral-dark)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 14,
+              }}
+            >
+              <Wand2 size={26} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: 19 }}>Build your first AI-designed dashboard</h3>
+            <p style={{ maxWidth: 540, margin: '0 auto 20px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
+              Describe the exact aesthetic, layout, charts, and storytelling you want — your chosen LLM writes bespoke
+              HTML/CSS/Chart.js wired directly into your live UNO Data warehouse, with client scoping, share links, and
+              PDF export built in.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
+                <Plus size={15} /> Create AI Dashboard
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowLlmModal(true)}>
+                <KeyRound size={14} /> Connect OpenAI / Claude / Gemini Key
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="dash-card-grid">
+            {dashboards.map((d) => {
+              const scopeText = formatScopeLabel(d.clientScope, d.accountScope);
+              return (
+                <div key={d.id} className="dash-card">
+                  <div className="dash-card-top" style={{ cursor: 'pointer' }} onClick={() => openDashboard(d)}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span
+                        className="pill"
+                        style={{
+                          fontSize: 11,
+                          background: 'var(--blush)',
+                          color: 'var(--coral-dark)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <Sparkles size={11} /> AI HTML
+                      </span>
+                      <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                        {d.versions.length > 0 ? `${d.versions.length} version${d.versions.length === 1 ? '' : 's'}` : 'Blank'}
+                      </span>
+                    </div>
+                    <h3 style={{ margin: '10px 0 4px', fontSize: 16 }}>{d.title}</h3>
+                    <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                      {scopeText ? `Scoped: ${scopeText}` : 'All connected accounts'} ·{' '}
+                      {d.layoutMode === 'portrait_letter' ? 'Portrait PDF' : '16:9 Deck'}
+                    </p>
+                    <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--ink-muted)', display: 'flex', gap: 12 }}>
+                      <span>{d.shareCount} invited</span>
+                      <span>{d.totalViews} views</span>
+                      <span>Updated {formatRelativeTime(d.updatedAt)}</span>
+                    </div>
+                  </div>
+                  <div className="dash-card-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => openDashboard(d)}>
+                      <Wand2 size={13} /> Open Studio
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareModalDash(d)}>
+                      <Share2 size={13} /> Share
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleClone(d)} title="Clone">
+                      <Copy size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setDeletingDash(d)}
+                      title="Delete"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Create Modal */}
+        {showCreateModal && (
+          <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
+            <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540 }}>
+              <div className="modal-header">
+                <h3>New AI Dashboard</h3>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowCreateModal(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+              <form onSubmit={handleCreate}>
+                <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <label className="field">
+                    <span>Dashboard Title</span>
+                    <input
+                      className="input"
+                      autoFocus
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="e.g. Q4 Client Executive Performance Deck"
+                    />
+                  </label>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <label className="field">
+                      <span>Client Tag Scope (optional)</span>
+                      <input
+                        className="input"
+                        list="ai-dash-clients-list"
+                        value={newClientScope}
+                        onChange={(e) => setNewClientScope(e.target.value)}
+                        placeholder="All clients"
+                      />
+                      <datalist id="ai-dash-clients-list">
+                        {availableClients.map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                    </label>
+
+                    <label className="field">
+                      <span>PDF / Deck Format</span>
+                      <select
+                        className="input"
+                        value={newLayoutMode}
+                        onChange={(e) => setNewLayoutMode(e.target.value as DashboardLayoutMode)}
+                      >
+                        <option value="landscape_16_9">16:9 Landscape Deck</option>
+                        <option value="portrait_letter">Portrait Letter Report</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {mergedAccounts.length > 0 && (
+                    <div className="field">
+                      <span>Restrict to Specific Accounts (optional)</span>
+                      <div
+                        style={{
+                          maxHeight: 150,
+                          overflowY: 'auto',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 10,
+                          padding: 8,
+                          background: 'var(--bg-surface)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        {mergedAccounts.map((acc) => {
+                          const checked = newAccountScope.includes(acc.accountName);
+                          return (
+                            <label
+                              key={`${acc.source}-${acc.accountName}`}
+                              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => setNewAccountScope((prev) => toggleInList(prev, acc.accountName))}
+                              />
+                              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {acc.accountName}
+                              </span>
+                              <span className="pill" style={{ fontSize: 10.5 }}>
+                                {CONNECTOR_DEFINITIONS[acc.source]?.name || acc.source}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-ghost" onClick={() => setShowCreateModal(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={creating}>
+                    {creating ? 'Creating…' : 'Open AI Studio'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        <LlmSettingsModal
+          open={showLlmModal}
+          providers={providers}
+          onClose={() => setShowLlmModal(false)}
+          onChanged={reloadProviders}
+          onToast={onToast}
+        />
+
+        {shareModalDash && (
+          <ShareDashboardModal
+            dashboard={shareModalDash}
+            availableClients={availableClients}
+            onDashboardUpdated={(updated) => {
+              setDashboards((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+              setShareModalDash(updated);
+            }}
+            onClose={() => setShareModalDash(null)}
+            onToast={onToast}
+          />
+        )}
+
+        {deletingDash && (
+          <ConfirmModal
+            title="Delete AI Dashboard"
+            description={`Delete "${deletingDash.title}" and revoke all its share links? This cannot be undone.`}
+            confirmLabel="Delete Dashboard"
+            busy={deletingBusy}
+            onConfirm={handleDeleteConfirm}
+            onCancel={() => setDeletingDash(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // SPLIT-PANE AI STUDIO EDITOR VIEW
+  // ---------------------------------------------------------------------------
+  const filteredAccounts = mergedAccounts.filter(
+    (a) =>
+      !accountSearch.trim() ||
+      a.accountName.toLowerCase().includes(accountSearch.toLowerCase()) ||
+      a.source.toLowerCase().includes(accountSearch.toLowerCase())
+  );
+
+  return (
+    <div className="ai-studio-root">
+      {/* Top Toolbar */}
+      <div className="ai-studio-toolbar">
+        <div className="ai-studio-toolbar-left">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setActiveId(null);
+              setDraft(null);
+              void loadAll();
+            }}
+          >
+            <ArrowLeft size={14} /> Back
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setPanelCollapsed((c) => !c)}
+            title={panelCollapsed ? 'Show AI Studio sidebar' : 'Expand canvas full-width'}
+          >
+            {panelCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
+
+          <input
+            className="ai-studio-title-input"
+            value={draft.title}
+            onChange={(e) => {
+              setDraft({ ...draft, title: e.target.value });
+              setDirty(true);
+            }}
+            aria-label="Dashboard title"
+          />
+        </div>
+
+        <div className="ai-studio-toolbar-right">
+          {/* Account Scope Picker */}
+          <div style={{ position: 'relative' }} ref={accountPickerRef}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowAccountPicker((v) => !v)}
+            >
+              <Filter size={13} />
+              {draft.accountScope.length === 0
+                ? 'All Accounts'
+                : draft.accountScope.length === 1
+                ? draft.accountScope[0]
+                : `${draft.accountScope.length} Accounts`}
+              <ChevronDown size={12} />
+            </button>
+            {showAccountPicker && (
+              <div className="ai-popover-menu" style={{ width: 290, right: 0 }}>
+                <div style={{ padding: '6px 8px' }}>
+                  <input
+                    className="input"
+                    style={{ padding: '6px 9px', fontSize: 12 }}
+                    placeholder="Filter accounts…"
+                    value={accountSearch}
+                    onChange={(e) => setAccountSearch(e.target.value)}
+                  />
+                </div>
+                <div style={{ maxHeight: 220, overflowY: 'auto', padding: '0 6px 6px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}
+                    onClick={() => {
+                      setDraft({ ...draft, accountScope: [] });
+                      setDirty(true);
+                      bumpFilters();
+                    }}
+                  >
+                    <span>All Accounts</span>
+                    {draft.accountScope.length === 0 && <Check size={13} />}
+                  </button>
+                  {filteredAccounts.map((acc) => {
+                    const active = draft.accountScope.includes(acc.accountName);
+                    return (
+                      <label
+                        key={`${acc.source}-${acc.accountName}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '5px 8px',
+                          borderRadius: 8,
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          background: active ? 'var(--bg-subtle)' : 'transparent',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={active}
+                          onChange={() => {
+                            const next = toggleInList(draft.accountScope, acc.accountName);
+                            setDraft({ ...draft, accountScope: next });
+                            setDirty(true);
+                            bumpFilters();
+                          }}
+                        />
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {acc.accountName}
+                        </span>
+                        <span style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>{acc.source}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Date Range Picker */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Calendar size={13} style={{ color: 'var(--ink-muted)' }} />
+            <select
+              className="input"
+              style={{ padding: '5px 8px', fontSize: 12.5, width: 'auto' }}
+              value={datePreset}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDatePreset(v);
+                if (v !== 'custom') {
+                  setDraft({ ...draft, defaultDatePreset: v as DatePreset });
+                  setDirty(true);
+                  bumpFilters();
+                }
+              }}
+            >
+              {DATE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+              <option value="custom">Custom Range…</option>
+            </select>
+            {datePreset === 'custom' && (
+              <>
+                <input
+                  type="date"
+                  className="input"
+                  style={{ padding: '4px 6px', fontSize: 12, width: 128 }}
+                  value={customFrom}
+                  onChange={(e) => {
+                    setCustomFrom(e.target.value);
+                    bumpFilters();
+                  }}
+                />
+                <input
+                  type="date"
+                  className="input"
+                  style={{ padding: '4px 6px', fontSize: 12, width: 128 }}
+                  value={customTo}
+                  onChange={(e) => {
+                    setCustomTo(e.target.value);
+                    bumpFilters();
+                  }}
+                />
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              bumpFilters();
+              frameRef.current?.notifyFiltersChanged();
+            }}
+            title="Refresh live data"
+          >
+            <RefreshCw size={13} className={frameLoading ? 'spin' : ''} />
+          </button>
+
+          {/* Export PDF */}
+          <div style={{ position: 'relative' }} ref={pdfMenuRef}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!draft.htmlCode.trim()}
+              onClick={() => setShowPdfMenu((v) => !v)}
+            >
+              <FileDown size={13} /> PDF <ChevronDown size={11} />
+            </button>
+            {showPdfMenu && (
+              <div className="ai-popover-menu" style={{ width: 220, right: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowPdfMenu(false);
+                    frameRef.current?.triggerPrint('landscape_16_9');
+                  }}
+                >
+                  <Monitor size={13} /> 16:9 Landscape Deck
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowPdfMenu(false);
+                    frameRef.current?.triggerPrint('portrait_letter');
+                  }}
+                >
+                  <FileText size={13} /> Portrait Letter Report
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShareModalDash(draft)}>
+            <Share2 size={13} /> Share
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => window.open(`/d/${draft.slug}`, '_blank', 'noopener')}
+            title="Open live viewer URL"
+          >
+            <ExternalLink size={13} />
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${dirty ? 'btn-primary' : 'btn-secondary'}`}
+            disabled={saving || !dirty}
+            onClick={handleSaveMeta}
+          >
+            <Save size={13} /> {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split Pane */}
+      <div className={`ai-studio-body ${panelCollapsed ? 'collapsed' : ''}`}>
+        {!panelCollapsed && (
+          <aside className="ai-studio-sidebar">
+            {/* Mode Tabs */}
+            <div className="ai-studio-tabs">
+              <button
+                type="button"
+                className={`ai-studio-tab ${studioTab === 'chat' ? 'active' : ''}`}
+                onClick={() => setStudioTab('chat')}
+              >
+                <MessageSquare size={13} /> AI Chat
+              </button>
+              <button
+                type="button"
+                className={`ai-studio-tab ${studioTab === 'byo' ? 'active' : ''}`}
+                onClick={() => setStudioTab('byo')}
+              >
+                <ClipboardCopy size={13} /> BYO Chat
+              </button>
+              <button
+                type="button"
+                className={`ai-studio-tab ${studioTab === 'code' ? 'active' : ''}`}
+                onClick={() => {
+                  setCodeDraft(draft.htmlCode || '');
+                  setStudioTab('code');
+                }}
+              >
+                <Code2 size={13} /> Code ({draft.versions.length})
+              </button>
+            </div>
+
+            {/* Brand Website Extractor Strip (shared across Chat & BYO) */}
+            {studioTab !== 'code' && (
+              <div className="ai-brand-strip">
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    style={{ fontSize: 12, padding: '6px 9px', flex: 1 }}
+                    placeholder="Optional: match client brand URL (e.g. nike.com)"
+                    value={brandUrlInput}
+                    onChange={(e) => setBrandUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleExtractBrand();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={extractingBrand || !brandUrlInput.trim()}
+                    onClick={handleExtractBrand}
+                  >
+                    <Globe size={12} /> {extractingBrand ? '…' : 'Pull'}
+                  </button>
+                </div>
+                {brandContext && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      fontSize: 11.5,
+                      background: 'var(--bg-surface)',
+                      padding: '5px 8px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 99,
+                          background: brandContext.accentPrimary || '#FA6F61',
+                          border: '1px solid rgba(0,0,0,0.15)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 99,
+                          background: brandContext.accentSecondary || '#1F6B5C',
+                          border: '1px solid rgba(0,0,0,0.15)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {brandContext.brandName || brandContext.sourceUrl}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 5px' }}
+                      onClick={() => setBrandContext(null)}
+                      title="Clear brand theme"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 1: BUILT-IN ENCRYPTED API KEY CHAT */}
+            {studioTab === 'chat' && (
+              <div className="ai-chat-pane">
+                {/* Model Selector Bar */}
+                <div className="ai-model-bar">
+                  {providers.length > 0 ? (
+                    <select
+                      className="input"
+                      style={{ fontSize: 12, padding: '6px 8px', flex: 1 }}
+                      value={selectedProviderId}
+                      onChange={(e) => setSelectedProviderId(e.target.value)}
+                    >
+                      {providers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label} · {p.model}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1, justifyContent: 'center' }}
+                      onClick={() => setShowLlmModal(true)}
+                    >
+                      <KeyRound size={13} /> Connect LLM API Key (Encrypted)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setShowLlmModal(true)}
+                    title="Manage server-encrypted LLM API keys"
+                  >
+                    <KeyRound size={13} />
+                  </button>
+                </div>
+
+                {/* Chat Thread */}
+                <div className="ai-chat-messages" ref={chatScrollRef}>
+                  {draft.chatHistory.length === 0 ? (
+                    <div className="ai-chat-empty">
+                      <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                        Describe the exact report design you want.{' '}
+                        {selectedProvider
+                          ? `Using ${selectedProvider.label} (${selectedProvider.model}).`
+                          : 'Connect an API key above, or switch to the BYO Chat tab to use your existing ChatGPT / Claude / Gemini / Perplexity subscription.'}
+                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        {STARTER_PROMPTS.map((sp) => (
+                          <button
+                            key={sp.title}
+                            type="button"
+                            className="ai-starter-chip"
+                            disabled={generating}
+                            onClick={() => {
+                              setPromptInput(sp.prompt);
+                            }}
+                          >
+                            <strong>{sp.title}</strong>
+                            <span>{sp.prompt.slice(0, 92)}…</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    draft.chatHistory.map((m) => {
+                      const matchingVer = m.versionId
+                        ? draft.versions.find((v) => v.id === m.versionId)
+                        : undefined;
+                      return (
+                        <div key={m.id} className={`ai-chat-bubble ${m.role}`}>
+                          <div className="ai-chat-bubble-meta">
+                            <span>{m.role === 'user' ? 'You' : m.providerLabel || 'AI Designer'}</span>
+                            <span>{formatRelativeTime(m.createdAt)}</span>
+                          </div>
+                          <div className="ai-chat-bubble-body">{m.content}</div>
+                          {matchingVer && (
+                            <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ fontSize: 11, padding: '2px 7px' }}
+                                onClick={() => handleRestoreVersion(matchingVer)}
+                              >
+                                <RotateCcw size={11} /> Restore version
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                  {generating && (
+                    <div className="ai-chat-bubble assistant">
+                      <div className="ai-chat-bubble-meta">
+                        <span>{selectedProvider ? LLM_PROVIDER_MAP[selectedProvider.provider]?.name : 'AI'}</span>
+                        <span>Designing…</span>
+                      </div>
+                      <div className="ai-chat-bubble-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <RefreshCw size={13} className="spin" />
+                        Crafting live HTML/CSS/Chart.js wired to your UNO Data SDK…
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Runtime Error Auto-Fix Bar */}
+                {runtimeError && (
+                  <div className="ai-error-banner">
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 11.5 }}>
+                      <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <span style={{ wordBreak: 'break-word' }}>{runtimeError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ marginTop: 6, width: '100%', justifyContent: 'center' }}
+                      disabled={generating}
+                      onClick={() =>
+                        handleGenerate(
+                          'Fix this script error cleanly while keeping the exact layout and styling.',
+                          runtimeError
+                        )
+                      }
+                    >
+                      <Wand2 size={12} /> 1-Click Auto-Fix with AI
+                    </button>
+                  </div>
+                )}
+
+                {/* Prompt Composer */}
+                <div className="ai-chat-composer">
+                  <textarea
+                    className="input"
+                    rows={3}
+                    placeholder={
+                      draft.htmlCode
+                        ? 'Ask for design or data edits (e.g. "Switch to dark navy, add a TikTok vs Meta ROAS bar chart, make KPIs larger")…'
+                        : 'Describe your dream dashboard layout, aesthetic, charts, and metrics…'
+                    }
+                    value={promptInput}
+                    disabled={generating}
+                    onChange={(e) => setPromptInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleGenerate();
+                      }
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                    <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Enter to send · Shift+Enter newline</span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={generating || !promptInput.trim()}
+                      onClick={() => handleGenerate()}
+                    >
+                      <Send size={13} /> {generating ? 'Designing…' : draft.htmlCode ? 'Update' : 'Generate'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: BRING YOUR OWN CHAT (ZERO API KEY — ChatGPT / Claude / Gemini / Perplexity Web Tabs) */}
+            {studioTab === 'byo' && (
+              <div className="ai-byo-pane">
+                <div className="ai-byo-step">
+                  <div className="ai-byo-step-num">1</div>
+                  <div style={{ flex: 1 }}>
+                    <strong>Copy UNO Data Builder Prompt</strong>
+                    <p style={{ margin: '3px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+                      Use your existing ChatGPT, Claude, Gemini, or Perplexity web subscription — no API key needed.
+                    </p>
+                    <textarea
+                      className="input"
+                      rows={3}
+                      style={{ fontSize: 12 }}
+                      placeholder="Describe what you want (e.g. 'Editorial magazine style paid media report with warm cream palette and ROAS funnel')…"
+                      value={byoGoal}
+                      onChange={(e) => setByoGoal(e.target.value)}
+                    />
+                    {draft.htmlCode.trim() && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 6, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={byoIncludeCurrent}
+                          onChange={(e) => setByoIncludeCurrent(e.target.checked)}
+                        />
+                        Include current HTML so the LLM edits my existing design
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+                      disabled={byoCopying}
+                      onClick={handleCopyPromptPack}
+                    >
+                      {byoCopied ? <Check size={13} /> : <ClipboardCopy size={13} />}
+                      {byoCopying
+                        ? 'Building Prompt…'
+                        : byoCopied
+                        ? 'Copied! Paste into ChatGPT / Claude / Gemini'
+                        : 'Copy Prompt for Your LLM Chat'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="ai-byo-step">
+                  <div className="ai-byo-step-num">2</div>
+                  <div style={{ flex: 1 }}>
+                    <strong>Paste the LLM's HTML Reply</strong>
+                    <p style={{ margin: '3px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+                      Paste the entire reply (or <code>```html</code> block) below — UNO Data automatically wires it to
+                      live Postgres data.
+                    </p>
+                    <textarea
+                      className="input mono"
+                      rows={8}
+                      style={{ fontSize: 11.5 }}
+                      placeholder="Paste <!DOCTYPE html>... or the full ```html response from ChatGPT / Claude / Gemini / Perplexity here…"
+                      value={byoPastedHtml}
+                      onChange={(e) => setByoPastedHtml(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+                      disabled={saving || !byoPastedHtml.trim()}
+                      onClick={() => handleApplyPastedHtml(byoPastedHtml, 'External LLM Chat Paste')}
+                    >
+                      <Sparkles size={13} /> {saving ? 'Applying…' : 'Apply & Render Live Dashboard'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: CODE & VERSION HISTORY */}
+            {studioTab === 'code' && (
+              <div className="ai-code-pane">
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <History size={12} /> Version History ({draft.versions.length})
+                  </div>
+                  {draft.versions.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>No saved versions yet.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                      {draft.versions.map((v, idx) => (
+                        <div
+                          key={v.id}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 9,
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-subtle)',
+                            fontSize: 11.5,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong>v{draft.versions.length - idx}</strong>
+                            <span style={{ color: 'var(--ink-muted)' }}>{formatRelativeTime(v.createdAt)}</span>
+                          </div>
+                          <div style={{ color: 'var(--ink-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {v.prompt}
+                          </div>
+                          <div style={{ marginTop: 5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>{v.model || 'HTML'}</span>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 11, padding: '2px 7px' }}
+                              onClick={() => handleRestoreVersion(v)}
+                            >
+                              <RotateCcw size={11} /> Restore
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)' }}>
+                      Live HTML / CSS / JS Source
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={saving || codeDraft === draft.htmlCode}
+                      onClick={() => handleApplyPastedHtml(codeDraft, 'Manual Code Edit')}
+                    >
+                      <Save size={12} /> Apply &amp; Save
+                    </button>
+                  </div>
+                  <textarea
+                    className="input mono"
+                    style={{ flex: 1, minHeight: 260, fontSize: 11.5, lineHeight: 1.45, resize: 'none' }}
+                    value={codeDraft}
+                    onChange={(e) => setCodeDraft(e.target.value)}
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+
+        {/* Right Live Sandboxed Canvas */}
+        <section className="ai-studio-canvas">
+          <div className="ai-canvas-statusbar">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={13} style={{ color: 'var(--teal)' }} />
+              Sandboxed Live Preview
+              {draft.accountScope.length > 0 && (
+                <span className="pill" style={{ fontSize: 10.5 }}>
+                  Scoped: {draft.accountScope.join(', ')}
+                </span>
+              )}
+              {draft.clientScope && (
+                <span className="pill" style={{ fontSize: 10.5 }}>
+                  Client: {draft.clientScope}
+                </span>
+              )}
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--ink-muted)' }}>
+              {frameLoading && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--teal)' }}>
+                  <RefreshCw size={12} className="spin" /> Querying live Postgres data…
+                </span>
+              )}
+              <span>Layout: {draft.layoutMode === 'portrait_letter' ? 'Portrait Letter' : '16:9 Landscape'}</span>
+            </span>
+          </div>
+
+          <div className="ai-canvas-stage">
+            {draft.htmlCode.trim() ? (
+              <AiDashboardFrame
+                ref={frameRef}
+                htmlCode={draft.htmlCode}
+                filterVersion={filterVersion}
+                title={draft.title}
+                onSdkQuery={handleSdkQuery}
+                onRuntimeError={setRuntimeError}
+                onLoadingChange={setFrameLoading}
+              />
+            ) : (
+              <div className="ai-canvas-empty">
+                <div
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 16,
+                    background: 'var(--blush)',
+                    color: 'var(--coral-dark)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                  }}
+                >
+                  <Sparkles size={26} />
+                </div>
+                <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Blank AI Canvas Ready</h3>
+                <p style={{ maxWidth: 480, margin: '0 auto 20px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
+                  Pick a starter prompt on the left, describe your own custom design in <strong>AI Chat</strong>, or use{' '}
+                  <strong>BYO Chat</strong> to design in ChatGPT, Claude, Gemini, or Perplexity and paste the result
+                  straight here.
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  {providers.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={generating}
+                      onClick={() => handleGenerate(STARTER_PROMPTS[0].prompt)}
+                    >
+                      <Wand2 size={14} /> Generate Executive Agency Deck Now
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" className="btn btn-primary" onClick={() => setShowLlmModal(true)}>
+                        <KeyRound size={14} /> Add Encrypted LLM Key
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setStudioTab('byo')}>
+                        <ClipboardCopy size={14} /> Use ChatGPT / Claude / Gemini (No Key)
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <LlmSettingsModal
+        open={showLlmModal}
+        providers={providers}
+        onClose={() => setShowLlmModal(false)}
+        onChanged={reloadProviders}
+        onToast={onToast}
+      />
+
+      {shareModalDash && (
+        <ShareDashboardModal
+          dashboard={shareModalDash}
+          availableClients={availableClients}
+          onDashboardUpdated={(updated) => {
+            setDraft(updated);
+            setDashboards((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+            setShareModalDash(updated);
+          }}
+          onClose={() => setShareModalDash(null)}
+          onToast={onToast}
+        />
+      )}
+    </div>
+  );
+};

@@ -23,6 +23,13 @@ import {
   type DashboardSummary,
   type DashboardTheme,
 } from '../../shared/dashboards.js';
+import type {
+  AiChatMessage,
+  AiDashboardVersion,
+  DashboardRenderMode,
+  LlmProviderConfigSummary,
+  LlmProviderId,
+} from '../../shared/ai-dashboards.js';
 import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
 
 export interface StoredConnection extends ConnectionSummary {
@@ -31,6 +38,16 @@ export interface StoredConnection extends ConnectionSummary {
 
 export interface StoredDestination extends DestinationSummary {
   secretConfig: Record<string, unknown>;
+}
+
+export interface StoredLlmProvider extends LlmProviderConfigSummary {
+  apiKey: string;
+}
+
+function maskApiKey(rawKey: string): string {
+  const clean = rawKey.trim();
+  if (clean.length <= 8) return '••••••••';
+  return `${clean.slice(0, 4)}…${clean.slice(-4)}`;
 }
 
 function toIso(val: unknown): string | null {
@@ -946,13 +963,22 @@ export class Repository {
     }));
   }
 
-  async listDashboards(): Promise<DashboardSummary[]> {
-    const res = await this.db.query<Record<string, unknown>>(
-      `SELECT d.*,
-              (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
-       FROM dashboards d
-       ORDER BY d.updated_at DESC`
-    );
+  async listDashboards(renderMode?: DashboardRenderMode): Promise<DashboardSummary[]> {
+    const res = renderMode
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT d.*,
+                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+           FROM dashboards d
+           WHERE d.render_mode = $1
+           ORDER BY d.updated_at DESC`,
+          [renderMode]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT d.*,
+                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+           FROM dashboards d
+           ORDER BY d.updated_at DESC`
+        );
     return res.rows.map((r) => this.mapDashboardSummary(r));
   }
 
@@ -995,14 +1021,19 @@ export class Repository {
     isPublicLink?: boolean;
     theme: DashboardTheme;
     pages: DashboardPage[];
+    renderMode?: DashboardRenderMode;
+    htmlCode?: string;
+    chatHistory?: AiChatMessage[];
+    versions?: AiDashboardVersion[];
   }): Promise<DashboardSummary> {
     const id = createId('dash');
     const slug = crypto.randomBytes(9).toString('base64url');
     await this.db.query(
       `INSERT INTO dashboards (
         id, slug, title, description, client_scope, account_scope, default_date_preset,
-        layout_mode, is_public_link, theme_json, pages_json
-      ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::jsonb,$11::jsonb)`,
+        layout_mode, is_public_link, theme_json, pages_json,
+        render_mode, html_code, chat_history_json, versions_json
+      ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14::jsonb,$15::jsonb)`,
       [
         id,
         slug,
@@ -1015,6 +1046,10 @@ export class Repository {
         Boolean(input.isPublicLink),
         JSON.stringify(input.theme),
         JSON.stringify(input.pages),
+        input.renderMode || 'studio_widgets',
+        input.htmlCode || '',
+        JSON.stringify(input.chatHistory || []),
+        JSON.stringify(input.versions || []),
       ]
     );
     const created = await this.getDashboardById(id);
@@ -1035,6 +1070,10 @@ export class Repository {
       passcodeHash?: string | null;
       theme?: DashboardTheme;
       pages?: DashboardPage[];
+      renderMode?: DashboardRenderMode;
+      htmlCode?: string;
+      chatHistory?: AiChatMessage[];
+      versions?: AiDashboardVersion[];
     }
   ): Promise<DashboardSummary | null> {
     const sets: string[] = ['updated_at = NOW()'];
@@ -1055,6 +1094,10 @@ export class Repository {
     if (patch.passcodeHash !== undefined) addField('link_passcode_hash', patch.passcodeHash);
     if (patch.theme !== undefined) addField('theme_json', JSON.stringify(patch.theme), true);
     if (patch.pages !== undefined) addField('pages_json', JSON.stringify(patch.pages), true);
+    if (patch.renderMode !== undefined) addField('render_mode', patch.renderMode);
+    if (patch.htmlCode !== undefined) addField('html_code', patch.htmlCode);
+    if (patch.chatHistory !== undefined) addField('chat_history_json', JSON.stringify(patch.chatHistory), true);
+    if (patch.versions !== undefined) addField('versions_json', JSON.stringify(patch.versions), true);
 
     const res = await this.db.query(`UPDATE dashboards SET ${sets.join(', ')} WHERE id = $1`, params);
     if (res.rowCount === 0) return null;
@@ -1183,6 +1226,8 @@ export class Repository {
       ? r.theme_json
       : {}) as Partial<DashboardTheme>;
     const rawPages = Array.isArray(r.pages_json) ? (r.pages_json as DashboardPage[]) : [];
+    const rawChat = Array.isArray(r.chat_history_json) ? (r.chat_history_json as AiChatMessage[]) : [];
+    const rawVersions = Array.isArray(r.versions_json) ? (r.versions_json as AiDashboardVersion[]) : [];
     return {
       id: String(r.id),
       slug: String(r.slug),
@@ -1196,6 +1241,10 @@ export class Repository {
       hasPasscode: Boolean(r.link_passcode_hash),
       theme: { ...DEFAULT_DASHBOARD_THEME, ...rawTheme },
       pages: rawPages,
+      renderMode: r.render_mode === 'ai_html' ? 'ai_html' : 'studio_widgets',
+      htmlCode: r.html_code ? String(r.html_code) : '',
+      chatHistory: rawChat,
+      versions: rawVersions,
       shareCount: Number(r.share_count || 0),
       totalViews: Number(r.total_views || 0),
       lastViewedAt: toIso(r.last_viewed_at),
@@ -1214,6 +1263,184 @@ export class Repository {
       invitedAt: toIso(r.invited_at) || new Date().toISOString(),
       lastViewedAt: toIso(r.last_viewed_at),
       viewCount: Number(r.view_count || 0),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // LLM Providers (Server-side AES-256-GCM Encrypted API Keys)
+  // ---------------------------------------------------------------------------
+
+  async listLlmProviders(): Promise<LlmProviderConfigSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, provider, label, model, base_url, key_hint, is_default,
+              last_tested_at, last_test_status, last_test_error, created_at, updated_at
+       FROM llm_providers
+       ORDER BY is_default DESC, updated_at DESC`
+    );
+    return res.rows.map((r) => this.mapLlmProviderSummary(r));
+  }
+
+  async getLlmProviderSummary(id: string): Promise<LlmProviderConfigSummary | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, provider, label, model, base_url, key_hint, is_default,
+              last_tested_at, last_test_status, last_test_error, created_at, updated_at
+       FROM llm_providers
+       WHERE id = $1`,
+      [id]
+    );
+    return res.rows[0] ? this.mapLlmProviderSummary(res.rows[0]) : null;
+  }
+
+  async getLlmProviderWithSecret(id: string): Promise<StoredLlmProvider | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM llm_providers WHERE id = $1',
+      [id]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    const decrypted = decryptJson<{ apiKey?: string }>(String(row.encrypted_api_key), this.encryptionKey);
+    return {
+      ...this.mapLlmProviderSummary(row),
+      apiKey: String(decrypted.apiKey || ''),
+    };
+  }
+
+  async getDefaultLlmProviderWithSecret(): Promise<StoredLlmProvider | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM llm_providers ORDER BY is_default DESC, updated_at DESC LIMIT 1'
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    const decrypted = decryptJson<{ apiKey?: string }>(String(row.encrypted_api_key), this.encryptionKey);
+    return {
+      ...this.mapLlmProviderSummary(row),
+      apiKey: String(decrypted.apiKey || ''),
+    };
+  }
+
+  async createLlmProvider(input: {
+    provider: LlmProviderId;
+    label: string;
+    model: string;
+    baseUrl?: string | null;
+    apiKey: string;
+    isDefault?: boolean;
+  }): Promise<LlmProviderConfigSummary> {
+    const id = createId('llm');
+    const cleanKey = input.apiKey.trim();
+    const encrypted = encryptJson({ apiKey: cleanKey }, this.encryptionKey);
+    const keyHint = maskApiKey(cleanKey);
+
+    const existingCount = await this.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM llm_providers');
+    const shouldBeDefault = Boolean(input.isDefault) || Number(existingCount.rows[0]?.count || 0) === 0;
+    if (shouldBeDefault) {
+      await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE is_default = TRUE');
+    }
+
+    await this.db.query(
+      `INSERT INTO llm_providers (
+        id, provider, label, model, base_url, encrypted_api_key, key_hint, is_default
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        id,
+        input.provider,
+        input.label.trim(),
+        input.model.trim(),
+        input.baseUrl?.trim() || null,
+        encrypted,
+        keyHint,
+        shouldBeDefault,
+      ]
+    );
+    const created = await this.getLlmProviderSummary(id);
+    if (!created) throw new Error('Failed to load created LLM provider');
+    return created;
+  }
+
+  async updateLlmProvider(
+    id: string,
+    patch: {
+      provider?: LlmProviderId;
+      label?: string;
+      model?: string;
+      baseUrl?: string | null;
+      apiKey?: string;
+      isDefault?: boolean;
+    }
+  ): Promise<LlmProviderConfigSummary | null> {
+    if (patch.isDefault) {
+      await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE is_default = TRUE AND id <> $1', [id]);
+    }
+    const sets: string[] = ['updated_at = NOW()'];
+    const params: unknown[] = [id];
+    const addField = (col: string, val: unknown) => {
+      params.push(val);
+      sets.push(`${col} = $${params.length}`);
+    };
+
+    if (patch.provider !== undefined) addField('provider', patch.provider);
+    if (patch.label !== undefined) addField('label', patch.label.trim());
+    if (patch.model !== undefined) addField('model', patch.model.trim());
+    if (patch.baseUrl !== undefined) addField('base_url', patch.baseUrl?.trim() || null);
+    if (patch.apiKey !== undefined && patch.apiKey.trim().length > 0) {
+      const cleanKey = patch.apiKey.trim();
+      addField('encrypted_api_key', encryptJson({ apiKey: cleanKey }, this.encryptionKey));
+      addField('key_hint', maskApiKey(cleanKey));
+    }
+    if (patch.isDefault !== undefined) addField('is_default', Boolean(patch.isDefault));
+
+    const res = await this.db.query(`UPDATE llm_providers SET ${sets.join(', ')} WHERE id = $1`, params);
+    if (res.rowCount === 0) return null;
+    return this.getLlmProviderSummary(id);
+  }
+
+  async recordLlmProviderTest(id: string, status: 'ok' | 'error', errorMessage?: string | null): Promise<void> {
+    await this.db.query(
+      `UPDATE llm_providers
+       SET last_tested_at = NOW(),
+           last_test_status = $2,
+           last_test_error = $3,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, status, errorMessage ?? null]
+    );
+  }
+
+  async deleteLlmProvider(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM llm_providers WHERE id = $1', [id]);
+    if (res.rowCount > 0) {
+      // Ensure at least one remaining provider is marked default if any exist
+      const hasDef = await this.db.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM llm_providers WHERE is_default = TRUE'
+      );
+      if (Number(hasDef.rows[0]?.count || 0) === 0) {
+        await this.db.query(
+          `UPDATE llm_providers SET is_default = TRUE
+           WHERE id = (SELECT id FROM llm_providers ORDER BY updated_at DESC LIMIT 1)`
+        );
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private mapLlmProviderSummary(r: Record<string, unknown>): LlmProviderConfigSummary {
+    return {
+      id: String(r.id),
+      provider: String(r.provider) as LlmProviderId,
+      label: String(r.label),
+      model: String(r.model),
+      baseUrl: r.base_url ? String(r.base_url) : null,
+      keyHint: String(r.key_hint || '••••••••'),
+      isDefault: Boolean(r.is_default),
+      lastTestedAt: toIso(r.last_tested_at),
+      lastTestStatus:
+        r.last_test_status === 'ok' || r.last_test_status === 'error'
+          ? (r.last_test_status as 'ok' | 'error')
+          : null,
+      lastTestError: r.last_test_error ? String(r.last_test_error) : null,
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
     };
   }
 }

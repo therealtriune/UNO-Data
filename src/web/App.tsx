@@ -10,6 +10,7 @@ import {
   LogOut,
   Send,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import type {
   ApiKeySummary,
@@ -22,6 +23,7 @@ import type {
 import { api, type SystemStatus } from './api';
 import { OverviewPage } from './pages/OverviewPage';
 import { DashboardsPage } from './pages/DashboardsPage';
+import { AiDashboardsPage } from './pages/AiDashboardsPage';
 import { SharedDashboardPage } from './pages/SharedDashboardPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { ApiExplorerPage } from './pages/ApiExplorerPage';
@@ -29,7 +31,7 @@ import { DestinationsPage } from './pages/DestinationsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-type TabId = 'overview' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
+type TabId = 'overview' | 'ai_dashboards' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
 
 interface ToastItem {
   id: number;
@@ -42,8 +44,12 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
     title: 'Overview',
     subtitle: 'Blended cross-channel marketing, analytics, commerce, and CRM telemetry',
   },
+  ai_dashboards: {
+    title: 'AI Dashboards',
+    subtitle: 'Design unlimited bespoke live dashboards using your own LLM (ChatGPT, Claude, Gemini, Perplexity, OpenRouter)',
+  },
   dashboards: {
-    title: 'UNO Data Studio',
+    title: 'UNO Data Studio (Legacy)',
     subtitle: 'Build custom white-label reports, share securely to any email, and export 16:9 or Portrait PDFs',
   },
   sources: {
@@ -70,6 +76,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
 
 const TAB_PATHS: Record<TabId, string> = {
   overview: '/',
+  ai_dashboards: '/ai-dashboards',
   dashboards: '/dashboards',
   sources: '/sources',
   api: '/apiandexplore',
@@ -85,6 +92,7 @@ function resolveSharedSlug(): string | null {
 
 function resolveTabFromLocation(): TabId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (path === '/ai-dashboards' || path === '/ai') return 'ai_dashboards';
   if (path === '/dashboards') return 'dashboards';
   if (path === '/sources') return 'sources';
   if (path === '/apiandexplore' || path === '/api-explorer' || path === '/api') return 'api';
@@ -489,6 +497,18 @@ const AdminApp: React.FC = () => {
           </button>
           <button
             type="button"
+            id="nav-ai-dashboards"
+            className={`nav-item ${activeTab === 'ai_dashboards' ? 'active' : ''}`}
+            onClick={() => navigateToTab('ai_dashboards')}
+          >
+            <Sparkles size={16} />
+            AI Dashboards
+            <span className="nav-count" style={{ background: 'rgba(250, 111, 97, 0.24)', color: '#FFB8AF' }}>
+              NEW
+            </span>
+          </button>
+          <button
+            type="button"
             id="nav-dashboards"
             className={`nav-item ${activeTab === 'dashboards' ? 'active' : ''}`}
             onClick={() => navigateToTab('dashboards')}
@@ -595,6 +615,8 @@ const AdminApp: React.FC = () => {
               busy={busy}
             />
           )}
+
+          {activeTab === 'ai_dashboards' && <AiDashboardsPage connections={connections} onToast={pushToast} />}
 
           {activeTab === 'dashboards' && <DashboardsPage connections={connections} onToast={pushToast} />}
 

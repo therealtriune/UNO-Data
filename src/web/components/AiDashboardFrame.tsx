@@ -1,0 +1,362 @@
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
+import type { DashboardLayoutMode } from '../../shared/dashboards';
+
+export interface AiDashboardFrameHandle {
+  triggerPrint: (mode: DashboardLayoutMode) => void;
+  notifyFiltersChanged: () => void;
+}
+
+interface Props {
+  htmlCode: string;
+  filterVersion: number;
+  title?: string;
+  minHeight?: number;
+  onSdkQuery: (req: AiSdkQueryRequest) => Promise<Record<string, unknown>>;
+  onRuntimeError?: (errorMessage: string | null) => void;
+  onLoadingChange?: (loading: boolean) => void;
+}
+
+function createChannelToken(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function buildInjectedBootstrap(token: string, includeChartJs: boolean): string {
+  const chartTag = includeChartJs
+    ? '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>'
+    : '';
+
+  return `${chartTag}
+<script>
+(function () {
+  var CHANNEL_TOKEN = ${JSON.stringify(token)};
+  var pending = Object.create(null);
+  var filterListeners = [];
+  var seq = 0;
+
+  function sendQuery(payload) {
+    return new Promise(function (resolve, reject) {
+      var reqId = 'req_' + (++seq) + '_' + Date.now();
+      var timer = setTimeout(function () {
+        if (pending[reqId]) {
+          delete pending[reqId];
+          reject(new Error('UNO Data query timed out after 30s'));
+        }
+      }, 30000);
+      pending[reqId] = { resolve: resolve, reject: reject, timer: timer };
+      try {
+        window.parent.postMessage({
+          type: 'uno:sdk-query',
+          token: CHANNEL_TOKEN,
+          requestId: reqId,
+          payload: payload || { action: 'summary' }
+        }, '*');
+      } catch (err) {
+        clearTimeout(timer);
+        delete pending[reqId];
+        reject(err);
+      }
+    });
+  }
+
+  function reportError(message) {
+    try {
+      window.parent.postMessage({
+        type: 'uno:runtime-error',
+        token: CHANNEL_TOKEN,
+        message: String(message || 'Unknown dashboard script error').slice(0, 1200)
+      }, '*');
+    } catch (_e) {}
+  }
+
+  window.addEventListener('error', function (e) {
+    var msg = (e && e.message ? e.message : 'Script error') +
+      (e && e.lineno ? ' (line ' + e.lineno + ')' : '');
+    reportError(msg);
+  });
+
+  window.addEventListener('unhandledrejection', function (e) {
+    var reason = e && e.reason;
+    var msg = reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection');
+    reportError(msg);
+  });
+
+  window.addEventListener('message', function (e) {
+    var d = e && e.data;
+    if (!d || d.token !== CHANNEL_TOKEN) return;
+
+    if (d.type === 'uno:sdk-response' && d.requestId && pending[d.requestId]) {
+      var entry = pending[d.requestId];
+      clearTimeout(entry.timer);
+      delete pending[d.requestId];
+      if (d.ok) {
+        entry.resolve(d.data);
+      } else {
+        entry.reject(new Error(d.error || 'UNO Data query failed'));
+      }
+      return;
+    }
+
+    if (d.type === 'uno:filters-changed') {
+      filterListeners.forEach(function (fn) {
+        try { fn(d.filters || {}); } catch (err) { reportError(err && err.message ? err.message : String(err)); }
+      });
+      return;
+    }
+
+    if (d.type === 'uno:print') {
+      var mode = d.layoutMode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9';
+      var styleId = '__uno_ai_print_page_style';
+      var el = document.getElementById(styleId);
+      if (!el) {
+        el = document.createElement('style');
+        el.id = styleId;
+        document.head.appendChild(el);
+      }
+      el.textContent = mode === 'portrait_letter'
+        ? '@media print { @page { size: letter portrait; margin: 0.3in; } body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }'
+        : '@media print { @page { size: 13.333in 7.5in landscape; margin: 0.2in; } body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }';
+      setTimeout(function () { window.print(); }, 80);
+    }
+  });
+
+  function safeNum(v) {
+    var n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  window.UNO = {
+    meta: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'meta' }));
+    },
+    summary: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'summary' }));
+    },
+    query: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'query' }));
+    },
+    breakdowns: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'breakdowns' }));
+    },
+    onFiltersChange: function (cb) {
+      if (typeof cb === 'function') {
+        filterListeners.push(cb);
+      }
+      return function () {
+        filterListeners = filterListeners.filter(function (fn) { return fn !== cb; });
+      };
+    },
+    format: {
+      currency: function (v, currency) {
+        var n = safeNum(v);
+        try {
+          return new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: currency || 'USD',
+            maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2
+          }).format(n);
+        } catch (_e) {
+          return '$' + n.toFixed(2);
+        }
+      },
+      number: function (v) {
+        return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(safeNum(v));
+      },
+      decimal: function (v, digits) {
+        var d = typeof digits === 'number' ? digits : 2;
+        return new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(safeNum(v));
+      },
+      compact: function (v) {
+        var n = safeNum(v);
+        var abs = Math.abs(n);
+        if (abs >= 1e9) return (n / 1e9).toFixed(1) + 'B';
+        if (abs >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+        if (abs >= 1e3) return (n / 1e3).toFixed(abs >= 1e4 ? 0 : 1) + 'K';
+        return Number.isInteger(n) ? String(n) : n.toFixed(1);
+      },
+      percent: function (v, digits) {
+        var d = typeof digits === 'number' ? digits : 2;
+        return safeNum(v).toFixed(d) + '%';
+      },
+      ratio: function (v) {
+        return safeNum(v).toFixed(2) + 'x';
+      },
+      delta: function (current, previous) {
+        var c = safeNum(current);
+        var p = safeNum(previous);
+        if (p === 0) {
+          if (c === 0) return { pct: 0, label: '0.0%', direction: 'flat' };
+          return { pct: null, label: 'New', direction: c > 0 ? 'up' : 'down' };
+        }
+        var pct = ((c - p) / Math.abs(p)) * 100;
+        var sign = pct > 0 ? '+' : '';
+        return {
+          pct: Number(pct.toFixed(1)),
+          label: sign + pct.toFixed(1) + '%',
+          direction: pct > 0.05 ? 'up' : pct < -0.05 ? 'down' : 'flat'
+        };
+      }
+    }
+  };
+})();
+</script>`;
+}
+
+function compileSandboxedHtml(rawHtml: string, token: string): string {
+  const trimmed = rawHtml.trim();
+  const alreadyHasChartJs = /chart\.js|chart\.umd/i.test(trimmed);
+  const bootstrap = buildInjectedBootstrap(token, !alreadyHasChartJs);
+
+  if (/<head[^>]*>/i.test(trimmed)) {
+    return trimmed.replace(/<head[^>]*>/i, (m) => `${m}\n${bootstrap}`);
+  }
+  if (/<html[^>]*>/i.test(trimmed)) {
+    return trimmed.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bootstrap}</head>`);
+  }
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />${bootstrap}</head><body>${trimmed}</body></html>`;
+}
+
+export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
+  ({ htmlCode, filterVersion, title, minHeight = 680, onSdkQuery, onRuntimeError, onLoadingChange }, ref) => {
+    const iframeRef = useRef<HTMLIFrameElement | null>(null);
+    const onSdkQueryRef = useRef(onSdkQuery);
+    const onRuntimeErrorRef = useRef(onRuntimeError);
+    const onLoadingChangeRef = useRef(onLoadingChange);
+    const inFlightRef = useRef(0);
+    const [renderNonce, setRenderNonce] = useState(0);
+
+    onSdkQueryRef.current = onSdkQuery;
+    onRuntimeErrorRef.current = onRuntimeError;
+    onLoadingChangeRef.current = onLoadingChange;
+
+    const channelToken = useMemo(() => createChannelToken(), [htmlCode, renderNonce]);
+    const compiledDoc = useMemo(() => {
+      if (!htmlCode.trim()) return '';
+      return compileSandboxedHtml(htmlCode, channelToken);
+    }, [htmlCode, channelToken]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        triggerPrint: (mode: DashboardLayoutMode) => {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'uno:print', token: channelToken, layoutMode: mode },
+            '*'
+          );
+        },
+        notifyFiltersChanged: () => {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'uno:filters-changed', token: channelToken },
+            '*'
+          );
+        },
+      }),
+      [channelToken]
+    );
+
+    // Clear stale error when HTML changes
+    useEffect(() => {
+      onRuntimeErrorRef.current?.(null);
+    }, [htmlCode]);
+
+    // Push filter change event into live iframe without reloading the entire document
+    const prevFilterVersionRef = useRef(filterVersion);
+    useEffect(() => {
+      if (prevFilterVersionRef.current !== filterVersion) {
+        prevFilterVersionRef.current = filterVersion;
+        if (iframeRef.current?.contentWindow && htmlCode.trim()) {
+          iframeRef.current.contentWindow.postMessage(
+            { type: 'uno:filters-changed', token: channelToken },
+            '*'
+          );
+        }
+      }
+    }, [filterVersion, channelToken, htmlCode]);
+
+    useEffect(() => {
+      const handleMessage = async (event: MessageEvent) => {
+        if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object' || msg.token !== channelToken) return;
+
+        if (msg.type === 'uno:runtime-error') {
+          onRuntimeErrorRef.current?.(String(msg.message || 'Dashboard script error'));
+          return;
+        }
+
+        if (msg.type === 'uno:sdk-query' && typeof msg.requestId === 'string') {
+          inFlightRef.current += 1;
+          onLoadingChangeRef.current?.(true);
+          try {
+            const data = await onSdkQueryRef.current(msg.payload as AiSdkQueryRequest);
+            iframeRef.current?.contentWindow?.postMessage(
+              {
+                type: 'uno:sdk-response',
+                token: channelToken,
+                requestId: msg.requestId,
+                ok: true,
+                data,
+              },
+              '*'
+            );
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            iframeRef.current?.contentWindow?.postMessage(
+              {
+                type: 'uno:sdk-response',
+                token: channelToken,
+                requestId: msg.requestId,
+                ok: false,
+                error: errMsg,
+              },
+              '*'
+            );
+          } finally {
+            inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+            if (inFlightRef.current === 0) {
+              onLoadingChangeRef.current?.(false);
+            }
+          }
+        }
+      };
+
+      window.addEventListener('message', handleMessage);
+      return () => {
+        window.removeEventListener('message', handleMessage);
+        inFlightRef.current = 0;
+        onLoadingChangeRef.current?.(false);
+      };
+    }, [channelToken]);
+
+    if (!compiledDoc) {
+      return null;
+    }
+
+    return (
+      <iframe
+        key={`${channelToken}-${renderNonce}`}
+        ref={iframeRef}
+        title={title || 'AI Dashboard Preview'}
+        sandbox="allow-scripts allow-modals"
+        srcDoc={compiledDoc}
+        style={{
+          width: '100%',
+          height: '100%',
+          minHeight,
+          border: 'none',
+          background: '#FFFFFF',
+          display: 'block',
+        }}
+        onError={() => setRenderNonce((n) => n + 1)}
+      />
+    );
+  }
+);
+
+AiDashboardFrame.displayName = 'AiDashboardFrame';

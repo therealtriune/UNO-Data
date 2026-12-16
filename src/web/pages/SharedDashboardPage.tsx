@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Calendar, FileDown, FileText, Lock, Mail, Monitor, RefreshCw } from 'lucide-react';
+import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardSummary, DashboardTheme, WidgetQueryResult } from '../../shared/dashboards';
 import { DATE_PRESETS } from '../../shared/fields';
 import { api } from '../api';
+import { AiDashboardFrame, type AiDashboardFrameHandle } from '../components/AiDashboardFrame';
 import { DashboardCanvas, fontStackFor, triggerVectorPdfExport } from '../components/DashboardCanvas';
 
 interface Props {
@@ -42,6 +44,8 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
   const [results, setResults] = useState<Record<string, WidgetQueryResult>>({});
   const [querying, setQuerying] = useState(false);
   const [showPdfMenu, setShowPdfMenu] = useState(false);
+  const [aiFilterVersion, setAiFilterVersion] = useState(0);
+  const aiFrameRef = useRef<AiDashboardFrameHandle | null>(null);
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -91,6 +95,10 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
 
   const loadWidgetData = async () => {
     if (!authorized || !dashboard) return;
+    if (dashboard.renderMode === 'ai_html') {
+      setAiFilterVersion((v) => v + 1);
+      return;
+    }
     if (datePreset === 'custom' && (!customFrom || !customTo || customFrom > customTo)) return;
     setQuerying(true);
     try {
@@ -107,10 +115,23 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
     }
   };
 
+  const handlePublicSdkQuery = useCallback(
+    async (req: AiSdkQueryRequest) => {
+      const res = await api.sdkQueryPublicDashboard(slug, {
+        ...req,
+        datePreset: datePreset === 'custom' ? 'last_30d' : datePreset,
+        dateFrom: datePreset === 'custom' && customFrom ? customFrom : req.dateFrom,
+        dateTo: datePreset === 'custom' && customTo ? customTo : req.dateTo,
+      });
+      return res.data;
+    },
+    [slug, datePreset, customFrom, customTo]
+  );
+
   useEffect(() => {
     void loadWidgetData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authorized, dashboard?.id, datePreset, customFrom, customTo]);
+  }, [authorized, dashboard?.id, dashboard?.renderMode, datePreset, customFrom, customTo]);
 
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -385,7 +406,11 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                   type="button"
                   onClick={() => {
                     setShowPdfMenu(false);
-                    triggerVectorPdfExport('landscape_16_9', dashboard.title);
+                    if (dashboard.renderMode === 'ai_html') {
+                      aiFrameRef.current?.triggerPrint('landscape_16_9');
+                    } else {
+                      triggerVectorPdfExport('landscape_16_9', dashboard.title);
+                    }
                   }}
                 >
                   <Monitor size={13} />
@@ -398,7 +423,11 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                   type="button"
                   onClick={() => {
                     setShowPdfMenu(false);
-                    triggerVectorPdfExport('portrait_letter', dashboard.title);
+                    if (dashboard.renderMode === 'ai_html') {
+                      aiFrameRef.current?.triggerPrint('portrait_letter');
+                    } else {
+                      triggerVectorPdfExport('portrait_letter', dashboard.title);
+                    }
                   }}
                 >
                   <FileText size={13} />
@@ -413,22 +442,47 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
         </div>
       </div>
 
-      <DashboardCanvas
-        title={dashboard.title}
-        subtitle={dashboard.description}
-        dateLabel={dateLabel}
-        clientScope={
-          enforcedClientScope ||
-          (dashboard.accountScope?.length ? dashboard.accountScope.join(', ') : null)
-        }
-        theme={dashboard.theme}
-        layoutMode={dashboard.layoutMode}
-        pages={dashboard.pages}
-        activePageId={activePageId}
-        results={results}
-        loading={querying}
-        editable={false}
-      />
+      {dashboard.renderMode === 'ai_html' ? (
+        <div
+          style={{
+            maxWidth: dashboard.layoutMode === 'portrait_letter' ? 960 : 1400,
+            margin: '0 auto',
+            borderRadius: 16,
+            overflow: 'hidden',
+            border: '1px solid var(--border-subtle)',
+            boxShadow: 'var(--shadow-sm)',
+            background: '#FFFFFF',
+            height: 'calc(100vh - 96px)',
+            minHeight: 680,
+          }}
+        >
+          <AiDashboardFrame
+            ref={aiFrameRef}
+            htmlCode={dashboard.htmlCode}
+            filterVersion={aiFilterVersion}
+            title={dashboard.title}
+            onSdkQuery={handlePublicSdkQuery}
+            onLoadingChange={setQuerying}
+          />
+        </div>
+      ) : (
+        <DashboardCanvas
+          title={dashboard.title}
+          subtitle={dashboard.description}
+          dateLabel={dateLabel}
+          clientScope={
+            enforcedClientScope ||
+            (dashboard.accountScope?.length ? dashboard.accountScope.join(', ') : null)
+          }
+          theme={dashboard.theme}
+          layoutMode={dashboard.layoutMode}
+          pages={dashboard.pages}
+          activePageId={activePageId}
+          results={results}
+          loading={querying}
+          editable={false}
+        />
+      )}
     </div>
   );
 };

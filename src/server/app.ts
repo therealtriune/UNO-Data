@@ -14,6 +14,7 @@ import { createSchedulesRouter } from './routes/schedules.js';
 import { createApiKeysRouter } from './routes/api-keys.js';
 import { createOverviewRouter } from './routes/overview.js';
 import { createDashboardsAdminRouter, createDashboardsPublicRouter } from './routes/dashboards.js';
+import { createAiRouter } from './routes/ai.js';
 
 export interface AppContext {
   app: Express;
@@ -125,6 +126,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   }, createConnectionsRouter(repo, syncEngine, config));
 
   app.use('/api/dashboards', adminGuard, createDashboardsAdminRouter(repo, config));
+  app.use('/api/ai', adminGuard, createAiRouter(repo, config));
   app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
   app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));

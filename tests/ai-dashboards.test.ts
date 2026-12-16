@@ -1,0 +1,200 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { Express } from 'express';
+import { createDatabase, type Database } from '../src/server/db/index.js';
+import { runMigrations } from '../src/server/db/schema.js';
+import { Repository } from '../src/server/db/repository.js';
+import { createApp } from '../src/server/app.js';
+import type { AppConfig } from '../src/server/config.js';
+import { extractHtmlFromLlmResponse, validateLlmBaseUrl } from '../src/server/services/llm-client.js';
+
+describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', () => {
+  let db: Database;
+  let repo: Repository;
+  let app: Express;
+
+  const testConfig: AppConfig = {
+    port: 0,
+    appUrl: 'http://localhost:3001',
+    databaseUrl: null,
+    pgliteDir: 'memory://',
+    encryptionKey: 'a'.repeat(64),
+    adminPassword: null,
+    enableEmbeddedWorker: false,
+    syncAlertWebhookUrl: null,
+    email: {
+      resendApiKey: null,
+      fromEmail: 'UNO Data Reports <reports@unomarketing.net>',
+    },
+    oauth: {
+      meta: {},
+      google: {},
+      microsoftAds: {},
+      tiktok: {},
+      linkedin: {},
+      linkedinOrganic: {},
+      shopify: {},
+      hubspot: {},
+      salesforce: { loginUrl: 'https://login.salesforce.com' },
+    },
+  };
+
+  beforeAll(async () => {
+    db = await createDatabase({ pgliteDir: 'memory://' });
+    await runMigrations(db);
+    repo = new Repository(db, testConfig.encryptionKey);
+    const ctx = createApp(repo, testConfig);
+    app = ctx.app;
+
+    // Seed demo marketing data for live SDK queries
+    const suiteRes = await request(app).post('/api/connections/demo-suite');
+    expect(suiteRes.status).toBe(200);
+  });
+
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('encrypts LLM API keys server-side and NEVER returns raw keys to the client', async () => {
+    const secretKey = 'sk-ant-api03-super-secret-test-key-9876';
+    const createRes = await request(app).post('/api/ai/providers').send({
+      provider: 'anthropic',
+      label: 'Agency Claude Sonnet',
+      model: 'claude-sonnet-4-20250514',
+      apiKey: secretKey,
+      isDefault: true,
+    });
+    expect(createRes.status).toBe(201);
+    const created = createRes.body.provider;
+    expect(created.id).toMatch(/^llm_/);
+    expect(created.keyHint).toBe('sk-a…9876');
+    expect(JSON.stringify(createRes.body)).not.toContain(secretKey);
+
+    // List endpoint must also omit raw key
+    const listRes = await request(app).get('/api/ai/providers');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.storageSecurity).toBe('aes-256-gcm-server');
+    expect(listRes.body.providers.length).toBe(1);
+    expect(JSON.stringify(listRes.body)).not.toContain(secretKey);
+
+    // Server-side decryption round-trip works
+    const stored = await repo.getLlmProviderWithSecret(created.id);
+    expect(stored?.apiKey).toBe(secretKey);
+
+    // Raw DB column is encrypted ciphertext (v1:...)
+    const rawDb = await db.query<{ encrypted_api_key: string }>(
+      'SELECT encrypted_api_key FROM llm_providers WHERE id = $1',
+      [created.id]
+    );
+    expect(rawDb.rows[0].encrypted_api_key).toMatch(/^v1:/);
+    expect(rawDb.rows[0].encrypted_api_key).not.toContain(secretKey);
+
+    // Delete cleans up
+    const delRes = await request(app).delete(`/api/ai/providers/${created.id}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.ok).toBe(true);
+  });
+
+  it('blocks private/SSRF URLs on custom LLM provider endpoints', () => {
+    expect(() => validateLlmBaseUrl('http://api.openai.com/v1')).toThrow(/HTTPS/i);
+    expect(() => validateLlmBaseUrl('https://localhost:11434/v1')).toThrow(/not allowed/i);
+    expect(() => validateLlmBaseUrl('https://169.254.169.254/latest')).toThrow(/not allowed/i);
+    expect(() => validateLlmBaseUrl('https://127.0.0.1/v1')).toThrow(/not allowed/i);
+    expect(() => validateLlmBaseUrl('https://10.0.0.5/v1')).toThrow(/not allowed/i);
+    expect(validateLlmBaseUrl('https://api.groq.com/openai/v1/')).toBe('https://api.groq.com/openai/v1');
+  });
+
+  it('extracts clean standalone HTML and summaries from LLM responses', () => {
+    const fenced = `Here is your editorial dark dashboard.\n\n\`\`\`html\n<!DOCTYPE html><html><head></head><body><h1>Live</h1></body></html>\n\`\`\``;
+    const out = extractHtmlFromLlmResponse(fenced);
+    expect(out.htmlCode).toContain('<!DOCTYPE html>');
+    expect(out.htmlCode).toContain('<h1>Live</h1>');
+    expect(out.summary).toContain('editorial dark dashboard');
+
+    expect(() => extractHtmlFromLlmResponse('Sure! Let me know what metrics you want.')).toThrow(
+      /text instead of HTML/i
+    );
+  });
+
+  it('separates legacy studio_widgets and ai_html dashboards and serves scoped live SDK queries', async () => {
+    // Create one legacy dashboard and one AI HTML dashboard
+    const legacyRes = await request(app).post('/api/dashboards').send({
+      title: 'Legacy Widget Board',
+      templateId: 'executive_overview',
+    });
+    expect(legacyRes.status).toBe(201);
+    expect(legacyRes.body.dashboard.renderMode).toBe('studio_widgets');
+
+    const aiRes = await request(app).post('/api/dashboards').send({
+      title: 'AI Executive Canvas',
+      renderMode: 'ai_html',
+      htmlCode: '<!DOCTYPE html><html><body><div id="app">OK</div></body></html>',
+      layoutMode: 'landscape_16_9',
+    });
+    expect(aiRes.status).toBe(201);
+    const aiDash = aiRes.body.dashboard;
+    expect(aiDash.renderMode).toBe('ai_html');
+
+    // Filtered listing separates them cleanly
+    const legacyList = await request(app).get('/api/dashboards?renderMode=studio_widgets');
+    expect(legacyList.body.dashboards.every((d: { renderMode: string }) => d.renderMode === 'studio_widgets')).toBe(true);
+
+    const aiList = await request(app).get('/api/dashboards?renderMode=ai_html');
+    expect(aiList.body.dashboards.length).toBe(1);
+    expect(aiList.body.dashboards[0].id).toBe(aiDash.id);
+
+    // Copyable external prompt pack includes UNO SDK docs + metadata, never raw credentials
+    const packRes = await request(app).post('/api/ai/prompt-pack').send({
+      dashboardId: aiDash.id,
+      prompt: 'Make a luxury dark agency deck',
+    });
+    expect(packRes.status).toBe(200);
+    expect(packRes.body.prompt).toContain('window.UNO');
+    expect(packRes.body.prompt).toContain('UNO.summary');
+    expect(packRes.body.prompt).toContain('Make a luxury dark agency deck');
+
+    // Admin SDK queries: meta, summary, query
+    const metaRes = await request(app).post(`/api/dashboards/${aiDash.id}/sdk-query`).send({ action: 'meta' });
+    expect(metaRes.status).toBe(200);
+    expect(metaRes.body.data.title).toBe('AI Executive Canvas');
+    expect(metaRes.body.data.availableSources.length).toBeGreaterThan(0);
+
+    const summaryRes = await request(app)
+      .post(`/api/dashboards/${aiDash.id}/sdk-query`)
+      .send({ action: 'summary', datePreset: 'last_30d' });
+    expect(summaryRes.status).toBe(200);
+    expect(summaryRes.body.data.kpis.spend).toBeGreaterThan(0);
+    expect(summaryRes.body.data.bySource.length).toBe(6);
+
+    const queryRes = await request(app)
+      .post(`/api/dashboards/${aiDash.id}/sdk-query`)
+      .send({
+        action: 'query',
+        datePreset: 'last_30d',
+        metrics: ['spend', 'revenue', 'roas'],
+        groupBy: ['source'],
+        sortBy: 'spend',
+        sortDir: 'desc',
+        limit: 10,
+      });
+    expect(queryRes.status).toBe(200);
+    expect(queryRes.body.data.rows.length).toBe(6);
+    expect(queryRes.body.data.rows[0]).toHaveProperty('roas');
+
+    // Enable public link and verify public viewer + public sdk-query
+    await request(app).patch(`/api/dashboards/${aiDash.id}`).send({ isPublicLink: true });
+
+    const pubGet = await request(app).get(`/api/public/dashboards/${aiDash.slug}`);
+    expect(pubGet.status).toBe(200);
+    expect(pubGet.body.authorized).toBe(true);
+    expect(pubGet.body.dashboard.renderMode).toBe('ai_html');
+    expect(pubGet.body.dashboard.chatHistory).toEqual([]);
+    expect(pubGet.body.dashboard.versions).toEqual([]);
+
+    const pubSdk = await request(app)
+      .post(`/api/public/dashboards/${aiDash.slug}/sdk-query`)
+      .send({ action: 'summary', datePreset: 'last_30d' });
+    expect(pubSdk.status).toBe(200);
+    expect(pubSdk.body.data.kpis.spend).toBeGreaterThan(0);
+  });
+});

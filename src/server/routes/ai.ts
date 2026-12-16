@@ -1,0 +1,317 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  LLM_PROVIDER_MAP,
+  LLM_PROVIDER_PRESETS,
+  type AiChatMessage,
+  type AiDashboardVersion,
+  type LlmProviderId,
+} from '../../shared/ai-dashboards.js';
+import type { DashboardTheme } from '../../shared/dashboards.js';
+import type { AppConfig } from '../config.js';
+import { createId } from '../crypto.js';
+import type { Repository } from '../db/repository.js';
+import {
+  buildAiDashboardSystemPrompt,
+  buildCopyableExternalPrompt,
+} from '../services/ai-dashboard-prompt.js';
+import {
+  extractHtmlFromLlmResponse,
+  generateLlmCompletion,
+  testLlmProviderConnection,
+  validateLlmBaseUrl,
+  type LlmChatInputMessage,
+} from '../services/llm-client.js';
+
+const providerIdEnum = z.enum(['openai', 'anthropic', 'gemini', 'perplexity', 'openrouter', 'custom']);
+
+const createProviderSchema = z.object({
+  provider: providerIdEnum,
+  label: z.string().min(1).max(120),
+  model: z.string().min(1).max(160),
+  baseUrl: z.string().max(400).nullable().optional(),
+  apiKey: z.string().min(4).max(400),
+  isDefault: z.boolean().optional(),
+});
+
+const updateProviderSchema = z.object({
+  provider: providerIdEnum.optional(),
+  label: z.string().min(1).max(120).optional(),
+  model: z.string().min(1).max(160).optional(),
+  baseUrl: z.string().max(400).nullable().optional(),
+  apiKey: z.string().min(4).max(400).optional(),
+  isDefault: z.boolean().optional(),
+});
+
+const generateSchema = z.object({
+  prompt: z.string().min(1).max(8000),
+  providerId: z.string().optional(),
+  currentHtml: z.string().max(350_000).optional(),
+  brandTheme: z.record(z.unknown()).optional(),
+  runtimeError: z.string().max(2000).optional(),
+});
+
+const promptPackSchema = z.object({
+  dashboardId: z.string().min(1),
+  prompt: z.string().max(4000).optional(),
+  includeCurrentHtml: z.boolean().optional(),
+  brandTheme: z.record(z.unknown()).optional(),
+});
+
+const MAX_STORED_VERSIONS = 20;
+const MAX_CHAT_HISTORY = 40;
+
+export function createAiRouter(repo: Repository, config: AppConfig): Router {
+  const router = Router();
+
+  // GET /api/ai/providers — list sanitized LLM provider configs + presets (keys are NEVER returned)
+  router.get('/providers', async (_req, res) => {
+    try {
+      const providers = await repo.listLlmProviders();
+      return res.json({
+        providers,
+        presets: LLM_PROVIDER_PRESETS,
+        storageSecurity: 'aes-256-gcm-server',
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/ai/providers — create encrypted server-side LLM provider configuration
+  router.post('/providers', async (req, res) => {
+    try {
+      const parsed = createProviderSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid provider configuration', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      let cleanBaseUrl: string | null = null;
+      if (d.baseUrl && d.baseUrl.trim()) {
+        cleanBaseUrl = validateLlmBaseUrl(d.baseUrl);
+      } else if (d.provider === 'custom') {
+        return res.status(400).json({ error: 'Custom provider requires an HTTPS Base URL.' });
+      }
+
+      const created = await repo.createLlmProvider({
+        provider: d.provider as LlmProviderId,
+        label: d.label,
+        model: d.model,
+        baseUrl: cleanBaseUrl,
+        apiKey: d.apiKey,
+        isDefault: d.isDefault,
+      });
+      return res.status(201).json({ provider: created });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // PATCH /api/ai/providers/:id — update provider config (optionally rotates encrypted key)
+  router.patch('/providers/:id', async (req, res) => {
+    try {
+      const parsed = updateProviderSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid provider update', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+      let cleanBaseUrl: string | null | undefined = undefined;
+      if (d.baseUrl !== undefined) {
+        cleanBaseUrl = d.baseUrl && d.baseUrl.trim() ? validateLlmBaseUrl(d.baseUrl) : null;
+      }
+
+      const updated = await repo.updateLlmProvider(req.params.id, {
+        provider: d.provider as LlmProviderId | undefined,
+        label: d.label,
+        model: d.model,
+        baseUrl: cleanBaseUrl,
+        apiKey: d.apiKey,
+        isDefault: d.isDefault,
+      });
+      if (!updated) return res.status(404).json({ error: 'LLM provider not found' });
+      return res.json({ provider: updated });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // DELETE /api/ai/providers/:id
+  router.delete('/providers/:id', async (req, res) => {
+    try {
+      const ok = await repo.deleteLlmProvider(req.params.id);
+      if (!ok) return res.status(404).json({ error: 'LLM provider not found' });
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/ai/providers/:id/test — verifies stored API key & model server-side
+  router.post('/providers/:id/test', async (req, res) => {
+    try {
+      const provider = await repo.getLlmProviderWithSecret(req.params.id);
+      if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
+
+      try {
+        const result = await testLlmProviderConnection(provider, config.appUrl);
+        await repo.recordLlmProviderTest(provider.id, 'ok', null);
+        const updated = await repo.getLlmProviderSummary(provider.id);
+        return res.json({ ok: true, model: result.model, reply: result.reply, provider: updated });
+      } catch (testErr) {
+        const msg = testErr instanceof Error ? testErr.message : String(testErr);
+        await repo.recordLlmProviderTest(provider.id, 'error', msg.slice(0, 400));
+        const updated = await repo.getLlmProviderSummary(provider.id);
+        return res.status(400).json({ ok: false, error: msg, provider: updated });
+      }
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/ai/prompt-pack — generates a copy-paste prompt for ChatGPT / Claude / Gemini / Perplexity web chat
+  router.post('/prompt-pack', async (req, res) => {
+    try {
+      const parsed = promptPackSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid prompt pack request' });
+      }
+      const d = parsed.data;
+      const dashboard = await repo.getDashboardById(d.dashboardId);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+
+      const availableAccounts = await repo.listSyncedAccounts();
+      const promptText = buildCopyableExternalPrompt(
+        {
+          dashboardTitle: dashboard.title,
+          layoutMode: dashboard.layoutMode,
+          clientScope: dashboard.clientScope,
+          accountScope: dashboard.accountScope,
+          availableAccounts,
+          brandTheme: d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined,
+        },
+        d.prompt || '',
+        d.includeCurrentHtml ? dashboard.htmlCode : undefined
+      );
+
+      return res.json({ prompt: promptText });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider to generate/edit HTML dashboard
+  router.post('/dashboards/:id/generate', async (req, res) => {
+    try {
+      const parsed = generateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid generate request', details: parsed.error.flatten() });
+      }
+      const d = parsed.data;
+
+      const dashboard = await repo.getDashboardById(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+
+      const provider = d.providerId
+        ? await repo.getLlmProviderWithSecret(d.providerId)
+        : await repo.getDefaultLlmProviderWithSecret();
+
+      if (!provider) {
+        return res.status(400).json({
+          error:
+            'No LLM provider configured yet. Add an API key in "LLM Models" (stored encrypted on the server) or use the "Bring Your Own Chat" tab to paste HTML from ChatGPT, Claude, Gemini, or Perplexity.',
+        });
+      }
+
+      const availableAccounts = await repo.listSyncedAccounts();
+      const systemPrompt = buildAiDashboardSystemPrompt({
+        dashboardTitle: dashboard.title,
+        layoutMode: dashboard.layoutMode,
+        clientScope: dashboard.clientScope,
+        accountScope: dashboard.accountScope,
+        availableAccounts,
+        brandTheme: d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined,
+      });
+
+      const baseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
+
+      // Build compact conversational context (recent turns + current HTML source)
+      const messages: LlmChatInputMessage[] = [];
+      const recentChat = (dashboard.chatHistory || []).slice(-6);
+      for (const msg of recentChat) {
+        if (msg.role === 'user' || msg.role === 'assistant') {
+          messages.push({ role: msg.role, content: msg.content });
+        }
+      }
+
+      let userTurn = d.prompt.trim();
+      if (d.runtimeError) {
+        userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
+      }
+      if (baseHtml) {
+        userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block.`;
+      }
+
+      messages.push({ role: 'user', content: userTurn });
+
+      const completion = await generateLlmCompletion(provider, {
+        systemPrompt,
+        messages,
+        maxTokens: 14000,
+        temperature: 0.35,
+        appUrl: config.appUrl,
+      });
+
+      const extracted = extractHtmlFromLlmResponse(completion.text);
+      const nowIso = new Date().toISOString();
+      const versionId = createId('ver');
+      const providerDisplay = `${provider.label} (${LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider})`;
+
+      const newVersion: AiDashboardVersion = {
+        id: versionId,
+        prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
+        summary: extracted.summary,
+        htmlCode: extracted.htmlCode,
+        model: completion.model,
+        providerLabel: providerDisplay,
+        createdAt: nowIso,
+      };
+
+      const nextVersions = [newVersion, ...(dashboard.versions || [])].slice(0, MAX_STORED_VERSIONS);
+      const nextChat: AiChatMessage[] = [
+        ...(dashboard.chatHistory || []),
+        {
+          id: createId('msg'),
+          role: 'user' as const,
+          content: d.runtimeError ? `Fix runtime error: ${d.runtimeError.slice(0, 180)}` : d.prompt.trim(),
+          createdAt: nowIso,
+        },
+        {
+          id: createId('msg'),
+          role: 'assistant' as const,
+          content: extracted.summary,
+          createdAt: nowIso,
+          model: completion.model,
+          providerLabel: providerDisplay,
+          versionId,
+        },
+      ].slice(-MAX_CHAT_HISTORY);
+
+      const updated = await repo.updateDashboard(dashboard.id, {
+        renderMode: 'ai_html',
+        htmlCode: extracted.htmlCode,
+        chatHistory: nextChat,
+        versions: nextVersions,
+      });
+
+      return res.json({
+        dashboard: updated,
+        version: newVersion,
+        usage: completion.usage,
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return router;
+}

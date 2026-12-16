@@ -1,0 +1,347 @@
+import net from 'node:net';
+import { LLM_PROVIDER_MAP, type LlmProviderId } from '../../shared/ai-dashboards.js';
+import type { StoredLlmProvider } from '../db/repository.js';
+
+export interface LlmChatInputMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface LlmCompletionResult {
+  text: string;
+  model: string;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+}
+
+export interface ExtractedDashboardOutput {
+  htmlCode: string;
+  summary: string;
+}
+
+const PRIVATE_HOST_PATTERNS = [
+  /^localhost$/i,
+  /\.local$/i,
+  /\.internal$/i,
+  /^metadata\.google\.internal$/i,
+  /^169\.254\./,
+  /^127\./,
+  /^10\./,
+  /^0\./,
+  /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[0-1])\./,
+  /^\[?::1\]?$/,
+  /^\[?fe80:/i,
+  /^\[?fc/i,
+  /^\[?fd/i,
+];
+
+/**
+ * Validates custom LLM API base URLs to prevent SSRF against private/metadata networks.
+ */
+export function validateLlmBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Base URL must be a valid HTTPS URL.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Custom LLM Base URL must use HTTPS.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || PRIVATE_HOST_PATTERNS.some((re) => re.test(host))) {
+    throw new Error('Private, loopback, or metadata hosts are not allowed for LLM endpoints.');
+  }
+  if (net.isIP(host)) {
+    throw new Error('Raw IP addresses are not allowed for custom LLM endpoints. Use an HTTPS domain.');
+  }
+  return trimmed;
+}
+
+function resolveBaseUrl(provider: StoredLlmProvider): string {
+  const preset = LLM_PROVIDER_MAP[provider.provider];
+  if (provider.provider === 'custom') {
+    if (!provider.baseUrl) {
+      throw new Error('Custom provider requires an HTTPS Base URL.');
+    }
+    return validateLlmBaseUrl(provider.baseUrl);
+  }
+  if (provider.baseUrl) {
+    return validateLlmBaseUrl(provider.baseUrl);
+  }
+  return preset.defaultBaseUrl;
+}
+
+function parseProviderError(status: number, bodyText: string): string {
+  try {
+    const parsed = JSON.parse(bodyText) as {
+      error?: { message?: string } | string;
+      message?: string;
+    };
+    const msg =
+      typeof parsed.error === 'string'
+        ? parsed.error
+        : parsed.error?.message || parsed.message;
+    if (msg) return `Provider error (${status}): ${msg.slice(0, 280)}`;
+  } catch {
+    // ignore JSON parse failure
+  }
+  return `Provider error (${status}): ${bodyText.slice(0, 220) || 'Request failed'}`;
+}
+
+export async function generateLlmCompletion(
+  provider: StoredLlmProvider,
+  options: {
+    systemPrompt: string;
+    messages: LlmChatInputMessage[];
+    maxTokens?: number;
+    temperature?: number;
+    appUrl?: string;
+    timeoutMs?: number;
+  }
+): Promise<LlmCompletionResult> {
+  if (!provider.apiKey) {
+    throw new Error('Stored API key is empty. Please update this provider with a valid API key.');
+  }
+
+  const baseUrl = resolveBaseUrl(provider);
+  const maxTokens = options.maxTokens ?? 12000;
+  const temperature = options.temperature ?? 0.35;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 120_000);
+
+  try {
+    if (provider.provider === 'anthropic') {
+      const res = await fetch(`${baseUrl}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': provider.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: provider.model,
+          max_tokens: Math.min(maxTokens, 16384),
+          temperature,
+          system: options.systemPrompt,
+          messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
+        }),
+        signal: controller.signal,
+      });
+      const bodyText = await res.text();
+      if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+      const data = JSON.parse(bodyText) as {
+        model?: string;
+        content?: Array<{ type: string; text?: string }>;
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const text = (data.content || [])
+        .filter((c) => c.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('\n');
+      return {
+        text,
+        model: data.model || provider.model,
+        usage: {
+          inputTokens: data.usage?.input_tokens,
+          outputTokens: data.usage?.output_tokens,
+        },
+      };
+    }
+
+    if (provider.provider === 'gemini') {
+      const endpoint = `${baseUrl}/models/${encodeURIComponent(provider.model)}:generateContent`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': provider.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: options.systemPrompt }],
+          },
+          contents: options.messages.map((m) => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }],
+          })),
+          generationConfig: {
+            temperature,
+            maxOutputTokens: Math.min(maxTokens, 16384),
+          },
+        }),
+        signal: controller.signal,
+      });
+      const bodyText = await res.text();
+      if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+      const data = JSON.parse(bodyText) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+      };
+      const text = (data.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || '')
+        .join('\n');
+      return {
+        text,
+        model: provider.model,
+        usage: {
+          inputTokens: data.usageMetadata?.promptTokenCount,
+          outputTokens: data.usageMetadata?.candidatesTokenCount,
+        },
+      };
+    }
+
+    // OpenAI, Perplexity, OpenRouter, and Custom OpenAI-compatible endpoints
+    const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${provider.apiKey}`,
+    };
+    if (provider.provider === 'openrouter') {
+      headers['HTTP-Referer'] = options.appUrl || 'https://data.unomarketing.net';
+      headers['X-Title'] = 'UNO Data AI Dashboards';
+    }
+
+    const payload: Record<string, unknown> = {
+      model: provider.model,
+      messages: [
+        { role: 'system', content: options.systemPrompt },
+        ...options.messages.map((m) => ({ role: m.role, content: m.content })),
+      ],
+    };
+
+    // OpenAI reasoning models (o1/o3/o4/gpt-5) use max_completion_tokens and default temperature
+    const isReasoningModel =
+      provider.provider === 'openai' && /^(o[1-9]|gpt-5)/i.test(provider.model.trim());
+    if (isReasoningModel) {
+      payload.max_completion_tokens = maxTokens;
+    } else {
+      payload.max_tokens = maxTokens;
+      payload.temperature = temperature;
+    }
+
+    const res = await fetch(chatUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const bodyText = await res.text();
+    if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+    const data = JSON.parse(bodyText) as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const rawContent = data.choices?.[0]?.message?.content;
+    const text =
+      typeof rawContent === 'string'
+        ? rawContent
+        : Array.isArray(rawContent)
+        ? rawContent.map((p) => p.text || '').join('\n')
+        : '';
+
+    return {
+      text,
+      model: data.model || provider.model,
+      usage: {
+        inputTokens: data.usage?.prompt_tokens,
+        outputTokens: data.usage?.completion_tokens,
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('LLM request timed out. Try a faster model or a more focused prompt.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function testLlmProviderConnection(
+  provider: StoredLlmProvider,
+  appUrl?: string
+): Promise<{ ok: boolean; model: string; reply: string }> {
+  const res = await generateLlmCompletion(provider, {
+    systemPrompt: 'Reply with the single word OK.',
+    messages: [{ role: 'user', content: 'Connection test. Reply OK.' }],
+    maxTokens: 24,
+    temperature: 0,
+    appUrl,
+    timeoutMs: 25_000,
+  });
+  return {
+    ok: true,
+    model: res.model,
+    reply: res.text.trim().slice(0, 60) || 'OK',
+  };
+}
+
+/**
+ * Extracts a standalone HTML document and a clean plain-text assistant summary
+ * from an LLM response (handles ```html fences, bare <!DOCTYPE html>, or partial HTML).
+ */
+export function extractHtmlFromLlmResponse(rawText: string): ExtractedDashboardOutput {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error('The model returned an empty response. Please try again.');
+  }
+
+  let htmlCode = '';
+  let summary = '';
+
+  // 1. Prefer fenced ```html ... ``` or ``` ... ``` block containing HTML
+  const fenceRegex = /```(?:html|htm)?\s*\n([\s\S]*?)```/gi;
+  let bestMatch: { full: string; code: string } | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = fenceRegex.exec(trimmed)) !== null) {
+    const candidate = match[1].trim();
+    if (/<(?:!doctype|html|head|body|div|main|section|style|script)/i.test(candidate)) {
+      if (!bestMatch || candidate.length > bestMatch.code.length) {
+        bestMatch = { full: match[0], code: candidate };
+      }
+    }
+  }
+
+  if (bestMatch) {
+    htmlCode = bestMatch.code;
+    summary = trimmed.replace(bestMatch.full, '').trim();
+  } else {
+    // 2. Look for <!DOCTYPE html> ... </html> or <html ...> ... </html>
+    const docMatch = trimmed.match(/(<!doctype\s+html[\s\S]*?<\/html>|<html[\s\S]*?<\/html>)/i);
+    if (docMatch) {
+      htmlCode = docMatch[1].trim();
+      summary = trimmed.replace(docMatch[0], '').trim();
+    } else if (/<(?:div|main|section|header|style|script|article)\b/i.test(trimmed)) {
+      // 3. Fragment HTML fallback — wrap cleanly in a document shell
+      htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${trimmed}\n</body>\n</html>`;
+      summary = 'Generated live HTML dashboard.';
+    } else {
+      throw new Error(
+        'The model responded with text instead of HTML code. Try asking it to output the complete HTML dashboard inside a ```html code block.'
+      );
+    }
+  }
+
+  // Ensure document shell if model returned a partial snippet inside ```html
+  if (!/<html[\s>]/i.test(htmlCode)) {
+    htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${htmlCode}\n</body>\n</html>`;
+  }
+
+  // Clean up summary text
+  const cleanSummary = summary
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 600);
+
+  return {
+    htmlCode,
+    summary: cleanSummary || 'Dashboard updated with live UNO Data SDK queries.',
+  };
+}

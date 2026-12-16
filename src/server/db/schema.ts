@@ -338,8 +338,31 @@ CREATE TABLE IF NOT EXISTS dashboards (
 );
 
 ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS account_scope JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS render_mode TEXT NOT NULL DEFAULT 'studio_widgets';
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS html_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS chat_history_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS versions_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_dashboards_slug ON dashboards (slug);
+CREATE INDEX IF NOT EXISTS idx_dashboards_render_mode ON dashboards (render_mode);
+
+CREATE TABLE IF NOT EXISTS llm_providers (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  label TEXT NOT NULL,
+  model TEXT NOT NULL,
+  base_url TEXT,
+  encrypted_api_key TEXT NOT NULL,
+  key_hint TEXT NOT NULL DEFAULT '',
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  last_tested_at TIMESTAMPTZ,
+  last_test_status TEXT,
+  last_test_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_providers_default ON llm_providers (is_default DESC, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS dashboard_shares (
   id TEXT PRIMARY KEY,
