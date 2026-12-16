@@ -60,7 +60,7 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     const createRes = await request(app).post('/api/ai/providers').send({
       provider: 'anthropic',
       label: 'Agency Claude Sonnet',
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-5-5',
       apiKey: secretKey,
       isDefault: true,
     });

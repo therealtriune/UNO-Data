@@ -398,6 +398,19 @@ export const api = {
       error?: string;
       provider?: import('../shared/ai-dashboards').LlmProviderConfigSummary;
     }>(`/api/ai/providers/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  discoverLlmModels: (body: {
+    provider: import('../shared/ai-dashboards').LlmProviderId;
+    apiKey?: string;
+    baseUrl?: string | null;
+  }) =>
+    request<{ models: import('../shared/ai-dashboards').DiscoveredLlmModel[] }>('/api/ai/providers/discover-models', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listSavedProviderModels: (id: string) =>
+    request<{ models: import('../shared/ai-dashboards').DiscoveredLlmModel[] }>(
+      `/api/ai/providers/${encodeURIComponent(id)}/models`
+    ),
   getAiPromptPack: (body: {
     dashboardId: string;
     prompt?: string;

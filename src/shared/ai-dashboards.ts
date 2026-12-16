@@ -16,76 +16,94 @@ export interface LlmProviderPreset {
   defaultModel: string;
   suggestedModels: string[];
   hasFreeTier: boolean;
+  supportsLiveDiscovery: boolean;
   keyPlaceholder: string;
   docsUrl: string;
 }
 
+export interface DiscoveredLlmModel {
+  id: string;
+  label: string;
+  ownedBy?: string;
+}
+
 export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
+  {
+    id: 'anthropic',
+    name: 'Anthropic (Claude)',
+    tagline: 'Claude Sonnet 5.5, Opus 5.5 & Fable 5.2 — standout design & code quality',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-5-5',
+    suggestedModels: [
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+      'claude-haiku-5-5',
+    ],
+    hasFreeTier: false,
+    supportsLiveDiscovery: true,
+    keyPlaceholder: 'sk-ant-...',
+    docsUrl: 'https://platform.claude.com/settings/keys',
+  },
   {
     id: 'openai',
     name: 'OpenAI (ChatGPT)',
-    tagline: 'GPT-5, GPT-4.1 & o-series models via OpenAI API',
+    tagline: 'GPT-6.3 Astra, GPT-6.2 Sol, GPT-6 Luna & GPT-5.4 via OpenAI API',
     defaultBaseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4.1',
-    suggestedModels: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o'],
+    defaultModel: 'gpt-6.2-sol',
+    suggestedModels: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.4'],
     hasFreeTier: false,
+    supportsLiveDiscovery: true,
     keyPlaceholder: 'sk-proj-...',
     docsUrl: 'https://platform.openai.com/api-keys',
   },
   {
-    id: 'anthropic',
-    name: 'Anthropic (Claude)',
-    tagline: 'Claude Sonnet & Opus — standout visual design & code quality',
-    defaultBaseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-sonnet-4-20250514',
-    suggestedModels: [
-      'claude-sonnet-4-20250514',
-      'claude-opus-4-20250514',
-      'claude-3-7-sonnet-latest',
-      'claude-3-5-haiku-latest',
-    ],
-    hasFreeTier: false,
-    keyPlaceholder: 'sk-ant-...',
-    docsUrl: 'https://console.anthropic.com/settings/keys',
-  },
-  {
     id: 'gemini',
     name: 'Google Gemini',
-    tagline: 'Gemini 2.5 Pro & Flash via Google AI Studio (free tier available)',
+    tagline: 'Gemini 4 Neon, Carbon, Hydrogen & Gemini 3.8 Flash via Google AI Studio',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+    defaultModel: 'gemini-4-neon',
+    suggestedModels: [
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+    ],
     hasFreeTier: true,
+    supportsLiveDiscovery: true,
     keyPlaceholder: 'AIzaSy...',
     docsUrl: 'https://aistudio.google.com/apikey',
   },
   {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    tagline: 'One key for 700+ paid & free (:free) models across every lab',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'anthropic/claude-sonnet-5-5',
+    suggestedModels: [
+      'anthropic/claude-sonnet-5-5',
+      'anthropic/claude-opus-5-5',
+      'openai/gpt-6.3-astra',
+      'google/gemini-4-carbon',
+      'openrouter/free',
+    ],
+    hasFreeTier: true,
+    supportsLiveDiscovery: true,
+    keyPlaceholder: 'sk-or-v1-...',
+    docsUrl: 'https://openrouter.ai/keys',
+  },
+  {
     id: 'perplexity',
     name: 'Perplexity',
-    tagline: 'Sonar & Sonar Pro models via Perplexity API',
+    tagline: 'Sonar Pro & Sonar Reasoning via Perplexity API',
     defaultBaseUrl: 'https://api.perplexity.ai',
     defaultModel: 'sonar-pro',
     suggestedModels: ['sonar-pro', 'sonar', 'sonar-reasoning-pro'],
     hasFreeTier: false,
+    supportsLiveDiscovery: false,
     keyPlaceholder: 'pplx-...',
     docsUrl: 'https://www.perplexity.ai/settings/api',
-  },
-  {
-    id: 'openrouter',
-    name: 'OpenRouter',
-    tagline: 'One key for 200+ paid & free (:free) models across all labs',
-    defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'anthropic/claude-sonnet-4',
-    suggestedModels: [
-      'anthropic/claude-sonnet-4',
-      'openai/gpt-4.1',
-      'google/gemini-2.5-pro',
-      'deepseek/deepseek-chat-v3-0324:free',
-      'google/gemini-2.0-flash-exp:free',
-    ],
-    hasFreeTier: true,
-    keyPlaceholder: 'sk-or-v1-...',
-    docsUrl: 'https://openrouter.ai/keys',
   },
   {
     id: 'custom',
@@ -95,6 +113,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
     defaultModel: 'llama-3.3-70b-versatile',
     suggestedModels: ['llama-3.3-70b-versatile', 'mistral-large-latest'],
     hasFreeTier: true,
+    supportsLiveDiscovery: true,
     keyPlaceholder: 'API key...',
     docsUrl: 'https://console.groq.com/keys',
   },

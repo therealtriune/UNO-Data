@@ -116,6 +116,8 @@ export async function generateLlmCompletion(
 
   try {
     if (provider.provider === 'anthropic') {
+      // Newer Claude models (5.x, Fable 5.x, Mythos) have adaptive thinking enabled by default
+      // and return 400 if temperature/top_p/top_k is supplied. Omit temperature for compatibility.
       const res = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
@@ -126,7 +128,6 @@ export async function generateLlmCompletion(
         body: JSON.stringify({
           model: provider.model,
           max_tokens: Math.min(maxTokens, 16384),
-          temperature,
           system: options.systemPrompt,
           messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
         }),
@@ -170,7 +171,6 @@ export async function generateLlmCompletion(
             parts: [{ text: m.content }],
           })),
           generationConfig: {
-            temperature,
             maxOutputTokens: Math.min(maxTokens, 16384),
           },
         }),
@@ -214,9 +214,9 @@ export async function generateLlmCompletion(
       ],
     };
 
-    // OpenAI reasoning models (o1/o3/o4/gpt-5) use max_completion_tokens and default temperature
+    // OpenAI reasoning & GPT-5/GPT-6 models use max_completion_tokens and default temperature
     const isReasoningModel =
-      provider.provider === 'openai' && /^(o[1-9]|gpt-5)/i.test(provider.model.trim());
+      provider.provider === 'openai' && /^(o[1-9]|gpt-[5-9])/i.test(provider.model.trim());
     if (isReasoningModel) {
       payload.max_completion_tokens = maxTokens;
     } else {
@@ -270,16 +270,146 @@ export async function testLlmProviderConnection(
   const res = await generateLlmCompletion(provider, {
     systemPrompt: 'Reply with the single word OK.',
     messages: [{ role: 'user', content: 'Connection test. Reply OK.' }],
-    maxTokens: 24,
+    maxTokens: 128,
     temperature: 0,
     appUrl,
-    timeoutMs: 25_000,
+    timeoutMs: 30_000,
   });
   return {
     ok: true,
     model: res.model,
     reply: res.text.trim().slice(0, 60) || 'OK',
   };
+}
+
+/**
+ * Fetches live available models directly from the provider's official /models API
+ * so users always see newly released models without relying on hardcoded lists.
+ */
+export async function discoverProviderModels(input: {
+  provider: LlmProviderId;
+  apiKey?: string | null;
+  baseUrl?: string | null;
+}): Promise<Array<{ id: string; label: string; ownedBy?: string }>> {
+  const preset = LLM_PROVIDER_MAP[input.provider];
+  const apiKey = (input.apiKey || '').trim();
+  const baseUrl =
+    input.provider === 'custom'
+      ? validateLlmBaseUrl(input.baseUrl || '')
+      : input.baseUrl
+      ? validateLlmBaseUrl(input.baseUrl)
+      : preset.defaultBaseUrl;
+
+  if (input.provider === 'perplexity') {
+    return preset.suggestedModels.map((id) => ({ id, label: id, ownedBy: 'perplexity' }));
+  }
+
+  if (input.provider !== 'openrouter' && !apiKey) {
+    throw new Error('Enter your API key first to fetch live models from this provider.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    if (input.provider === 'anthropic') {
+      const res = await fetch(`${baseUrl}/models?limit=100`, {
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        signal: controller.signal,
+      });
+      const bodyText = await res.text();
+      if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+      const data = JSON.parse(bodyText) as {
+        data?: Array<{ id: string; display_name?: string }>;
+      };
+      return (data.data || [])
+        .filter((m) => m && typeof m.id === 'string')
+        .map((m) => ({
+          id: m.id,
+          label: m.display_name ? `${m.display_name} (${m.id})` : m.id,
+          ownedBy: 'anthropic',
+        }));
+    }
+
+    if (input.provider === 'gemini') {
+      const res = await fetch(`${baseUrl}/models?pageSize=100`, {
+        headers: {
+          'x-goog-api-key': apiKey,
+        },
+        signal: controller.signal,
+      });
+      const bodyText = await res.text();
+      if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+      const data = JSON.parse(bodyText) as {
+        models?: Array<{
+          name: string;
+          displayName?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      return (data.models || [])
+        .filter(
+          (m) =>
+            m &&
+            typeof m.name === 'string' &&
+            (!m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+        )
+        .map((m) => {
+          const id = m.name.replace(/^models\//, '');
+          return {
+            id,
+            label: m.displayName ? `${m.displayName} (${id})` : id,
+            ownedBy: 'google',
+          };
+        })
+        .filter((m) => !/embedding|aqa|imagen|veo|tts|transcribe/i.test(m.id));
+    }
+
+    // OpenAI, OpenRouter, and Custom OpenAI-compatible /models
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(`${baseUrl}/models`, {
+      headers,
+      signal: controller.signal,
+    });
+    const bodyText = await res.text();
+    if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
+    const data = JSON.parse(bodyText) as {
+      data?: Array<{ id: string; name?: string; owned_by?: string; created?: number }>;
+    };
+
+    let models = (data.data || []).filter((m) => m && typeof m.id === 'string');
+
+    if (input.provider === 'openai') {
+      // Keep chat/reasoning text models and sort newest first
+      models = models
+        .filter(
+          (m) =>
+            /^(gpt-|o[1-9]|chatgpt-)/i.test(m.id) &&
+            !/audio|realtime|transcribe|tts|whisper|dall-e|image|embedding|moderation|search|sora|live/i.test(m.id)
+        )
+        .sort((a, b) => (b.created || 0) - (a.created || 0));
+    } else if (input.provider === 'openrouter') {
+      // Keep popular frontier + :free models near the top
+      models = models.slice(0, 180);
+    }
+
+    return models.map((m) => ({
+      id: m.id,
+      label: m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id,
+      ownedBy: m.owned_by,
+    }));
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Fetching live models timed out.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

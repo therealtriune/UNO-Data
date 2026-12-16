@@ -16,6 +16,7 @@ import {
   buildCopyableExternalPrompt,
 } from '../services/ai-dashboard-prompt.js';
 import {
+  discoverProviderModels,
   extractHtmlFromLlmResponse,
   generateLlmCompletion,
   testLlmProviderConnection,
@@ -143,6 +144,46 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       return res.json({ ok: true });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/ai/providers/discover-models — fetches live models using an unsaved key (or public OpenRouter list)
+  router.post('/providers/discover-models', async (req, res) => {
+    try {
+      const parsed = z
+        .object({
+          provider: providerIdEnum,
+          apiKey: z.string().max(400).optional(),
+          baseUrl: z.string().max(400).nullable().optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid discovery request' });
+      }
+      const models = await discoverProviderModels({
+        provider: parsed.data.provider as LlmProviderId,
+        apiKey: parsed.data.apiKey,
+        baseUrl: parsed.data.baseUrl,
+      });
+      return res.json({ models });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // GET /api/ai/providers/:id/models — fetches live models using the server-encrypted stored key
+  router.get('/providers/:id/models', async (req, res) => {
+    try {
+      const provider = await repo.getLlmProviderWithSecret(req.params.id);
+      if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
+      const models = await discoverProviderModels({
+        provider: provider.provider,
+        apiKey: provider.apiKey,
+        baseUrl: provider.baseUrl,
+      });
+      return res.json({ models });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
