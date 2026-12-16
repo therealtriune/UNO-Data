@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, Copy, KeyRound, Plus, ShieldAlert, ShieldCheck, Terminal, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, Terminal, Trash2, X } from 'lucide-react';
 import type { ApiKeySummary } from '../../shared/types';
 import { api, formatRelativeTime, type SystemStatus } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -24,7 +24,13 @@ export const SettingsPage: React.FC<Props> = ({
   const [newKeyName, setNewKeyName] = useState('');
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingKeyId, setEditingKeyId] = useState<string | null>(null);
+  const [editingKeyName, setEditingKeyName] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [rotatingKey, setRotatingKey] = useState<ApiKeySummary | null>(null);
+  const [rotatingBusy, setRotatingBusy] = useState(false);
   const [revokingKey, setRevokingKey] = useState<ApiKeySummary | null>(null);
+  const [revokingPermanent, setRevokingPermanent] = useState(false);
   const [revokingBusy, setRevokingBusy] = useState(false);
   const [mcpTab, setMcpTab] = useState<'json' | 'claude_code' | 'curl'>('json');
 
@@ -70,13 +76,55 @@ export const SettingsPage: React.FC<Props> = ({
     }
   };
 
+  const handleSaveRename = async (id: string) => {
+    const trimmed = editingKeyName.trim();
+    if (!trimmed) {
+      onToast('API key name cannot be empty.', 'error');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await api.updateApiKey(id, { name: trimmed });
+      setEditingKeyId(null);
+      setEditingKeyName('');
+      onToast('API key renamed.', 'success');
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to rename key', 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const confirmRotateKey = async () => {
+    if (!rotatingKey) return;
+    setRotatingBusy(true);
+    try {
+      const res = await api.rotateApiKey(rotatingKey.id);
+      onNewRawKey(res.rawKey);
+      setRotatingKey(null);
+      onToast(`Rotated "${res.key.name}". Copy the new key above now.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to rotate key', 'error');
+    } finally {
+      setRotatingBusy(false);
+    }
+  };
+
   const confirmRevokeKey = async () => {
     if (!revokingKey) return;
     setRevokingBusy(true);
     try {
-      await api.revokeApiKey(revokingKey.id);
-      onToast(`Revoked API key "${revokingKey.name}"`, 'success');
+      await api.revokeApiKey(revokingKey.id, revokingPermanent);
+      onToast(
+        revokingPermanent
+          ? `Deleted API key "${revokingKey.name}"`
+          : `Revoked API key "${revokingKey.name}"`,
+        'success'
+      );
       setRevokingKey(null);
+      setRevokingPermanent(false);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to revoke key', 'error');
@@ -156,29 +204,112 @@ export const SettingsPage: React.FC<Props> = ({
               </tr>
             </thead>
             <tbody>
-              {apiKeys.map((k) => (
-                <tr key={k.id}>
-                  <td style={{ fontWeight: 600 }}>
-                    <KeyRound size={13} style={{ verticalAlign: -2, marginRight: 6, color: 'var(--ink-muted)' }} />
-                    {k.name}
-                  </td>
-                  <td className="mono">{k.keyPrefix}••••••</td>
-                  <td>
-                    <span className={`badge ${k.revokedAt ? 'badge-err' : 'badge-ok'}`}>
-                      {k.revokedAt ? 'Revoked' : 'Active'}
-                    </span>
-                  </td>
-                  <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{formatRelativeTime(k.lastUsedAt)}</td>
-                  <td style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>{formatRelativeTime(k.createdAt)}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    {!k.revokedAt && (
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRevokingKey(k)}>
-                        <Trash2 size={13} /> Revoke
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {apiKeys.map((k) => {
+                const isEditing = editingKeyId === k.id;
+                return (
+                  <tr key={k.id}>
+                    <td style={{ fontWeight: 600 }}>
+                      {isEditing ? (
+                        <div className="flex-row" style={{ gap: 6 }}>
+                          <input
+                            className="input"
+                            style={{ width: 210, padding: '4px 8px', fontSize: 12.5 }}
+                            value={editingKeyName}
+                            onChange={(e) => setEditingKeyName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveRename(k.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingKeyId(null);
+                              }
+                            }}
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={savingEdit}
+                            onClick={() => void handleSaveRename(k.id)}
+                          >
+                            <Check size={12} /> Save
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setEditingKeyId(null)}
+                            title="Cancel"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <KeyRound size={13} style={{ verticalAlign: -2, marginRight: 6, color: 'var(--ink-muted)' }} />
+                          {k.name}
+                        </>
+                      )}
+                    </td>
+                    <td className="mono">{k.keyPrefix}••••••</td>
+                    <td>
+                      <span className={`badge ${k.revokedAt ? 'badge-err' : 'badge-ok'}`}>
+                        {k.revokedAt ? 'Revoked' : 'Active'}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{formatRelativeTime(k.lastUsedAt)}</td>
+                    <td style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>{formatRelativeTime(k.createdAt)}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              setEditingKeyId(k.id);
+                              setEditingKeyName(k.name);
+                            }}
+                            title="Rename API key"
+                          >
+                            <Pencil size={12} /> Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setRotatingKey(k)}
+                          title={k.revokedAt ? 'Generate a new secret and re-activate key' : 'Rotate key secret in place'}
+                        >
+                          <RefreshCw size={12} /> {k.revokedAt ? 'Re-enable' : 'Rotate'}
+                        </button>
+                        {!k.revokedAt ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              setRevokingPermanent(false);
+                              setRevokingKey(k);
+                            }}
+                          >
+                            <Trash2 size={13} /> Revoke
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              setRevokingPermanent(true);
+                              setRevokingKey(k);
+                            }}
+                            title="Permanently remove revoked key"
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -416,14 +547,38 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
       </section>
 
+      {rotatingKey && (
+        <ConfirmModal
+          title={rotatingKey.revokedAt ? 'Re-enable & Rotate API Key?' : 'Rotate API Key Secret?'}
+          description={
+            rotatingKey.revokedAt
+              ? `Generate a brand-new secret for "${rotatingKey.name}" and mark it Active again?`
+              : `Rotating "${rotatingKey.name}" (${rotatingKey.keyPrefix}••••••) immediately invalidates its current secret and generates a fresh key. Any MCP client or spreadsheet using the old key will need the new secret.`
+          }
+          confirmLabel={rotatingKey.revokedAt ? 'Re-enable Key' : 'Rotate Key'}
+          busy={rotatingBusy}
+          onConfirm={confirmRotateKey}
+          onCancel={() => !rotatingBusy && setRotatingKey(null)}
+        />
+      )}
+
       {revokingKey && (
         <ConfirmModal
-          title="Revoke API Key?"
-          description={`Revoke "${revokingKey.name}" (${revokingKey.keyPrefix}••••••)? Any Google Sheets =IMPORTDATA() formulas or external scripts using this key will immediately stop authenticating.`}
-          confirmLabel="Revoke Key"
+          title={revokingPermanent ? 'Delete API Key Permanently?' : 'Revoke API Key?'}
+          description={
+            revokingPermanent
+              ? `Permanently delete "${revokingKey.name}" from the table? This cannot be undone.`
+              : `Revoke "${revokingKey.name}" (${revokingKey.keyPrefix}••••••)? Any MCP client, Google Sheets =IMPORTDATA() formula, or external script using this key will immediately stop authenticating.`
+          }
+          confirmLabel={revokingPermanent ? 'Delete Permanently' : 'Revoke Key'}
           busy={revokingBusy}
           onConfirm={confirmRevokeKey}
-          onCancel={() => setRevokingKey(null)}
+          onCancel={() => {
+            if (!revokingBusy) {
+              setRevokingKey(null);
+              setRevokingPermanent(false);
+            }
+          }}
         />
       )}
     </>

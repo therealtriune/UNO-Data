@@ -133,7 +133,7 @@ describe('UNO Data full API integration', () => {
     const delSched = await request(app).delete(`/api/schedules/${schedId}`);
     expect(delSched.status).toBe(200);
 
-    // API key lifecycle
+    // API key lifecycle: create, rename, rotate, revoke, delete
     const keyRes = await request(app).post('/api/api-keys').send({ name: 'Test BI Key' });
     expect(keyRes.status).toBe(201);
     const createdRaw = keyRes.body.rawKey as string;
@@ -142,9 +142,28 @@ describe('UNO Data full API integration', () => {
     const authed = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
     expect(authed.status).toBe(200);
 
+    const renameRes = await request(app).patch(`/api/api-keys/${createdId}`).send({ name: 'Hermes MCP Key' });
+    expect(renameRes.status).toBe(200);
+    expect(renameRes.body.key.name).toBe('Hermes MCP Key');
+
+    const rotateRes = await request(app).post(`/api/api-keys/${createdId}/rotate`);
+    expect(rotateRes.status).toBe(200);
+    const rotatedRaw = rotateRes.body.rawKey as string;
+    expect(rotatedRaw).not.toBe(createdRaw);
+
+    // Old secret is invalidated immediately; rotated secret works
+    const oldRejected = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
+    expect(oldRejected.status).toBe(401);
+    const newAuthed = await request(app).get(`/api/v1/all?api_key=${rotatedRaw}&limit=2`);
+    expect(newAuthed.status).toBe(200);
+
     await request(app).delete(`/api/api-keys/${createdId}`);
-    const revoked = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
+    const revoked = await request(app).get(`/api/v1/all?api_key=${rotatedRaw}&limit=2`);
     expect(revoked.status).toBe(401);
+
+    const permDel = await request(app).delete(`/api/api-keys/${createdId}?permanent=1`);
+    expect(permDel.status).toBe(200);
+    expect(permDel.body.deleted).toBe(true);
   });
 
   it('supports client_name tagging, period-over-period KPIs, and custom overview date ranges', async () => {

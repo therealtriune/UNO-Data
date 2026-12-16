@@ -890,11 +890,75 @@ export class Repository {
     };
   }
 
+  async updateApiKey(
+    id: string,
+    patch: { name?: string; scopes?: string[] }
+  ): Promise<ApiKeySummary | null> {
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (patch.name !== undefined) {
+      params.push(patch.name.trim());
+      sets.push(`name = $${params.length}`);
+    }
+    if (patch.scopes !== undefined) {
+      params.push(JSON.stringify(patch.scopes));
+      sets.push(`scopes = $${params.length}::jsonb`);
+    }
+    if (sets.length === 0) return null;
+    params.push(id);
+    const res = await this.db.query<Record<string, unknown>>(
+      `UPDATE api_keys SET ${sets.join(', ')} WHERE id = $${params.length}
+       RETURNING id, name, key_prefix, scopes, last_used_at, created_at, revoked_at`,
+      params
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      keyPrefix: String(r.key_prefix),
+      scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
+      lastUsedAt: toIso(r.last_used_at),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      revokedAt: toIso(r.revoked_at),
+    };
+  }
+
+  async rotateApiKey(id: string): Promise<{ summary: ApiKeySummary; rawKey: string } | null> {
+    const { rawKey, prefix, hash } = generateApiKey();
+    const res = await this.db.query<Record<string, unknown>>(
+      `UPDATE api_keys
+       SET key_prefix = $1, key_hash = $2, revoked_at = NULL
+       WHERE id = $3
+       RETURNING id, name, key_prefix, scopes, last_used_at, created_at, revoked_at`,
+      [prefix, hash, id]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      rawKey,
+      summary: {
+        id: String(r.id),
+        name: String(r.name),
+        keyPrefix: String(r.key_prefix),
+        scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
+        lastUsedAt: toIso(r.last_used_at),
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+        revokedAt: toIso(r.revoked_at),
+      },
+    };
+  }
+
   async revokeApiKey(id: string): Promise<boolean> {
     const res = await this.db.query(
       'UPDATE api_keys SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL',
       [id]
     );
+    return res.rowCount > 0;
+  }
+
+  async deleteApiKey(id: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM api_keys WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
@@ -905,7 +969,7 @@ export class Repository {
     if (Number(existing.rows[0]?.count || 0) > 0) {
       return { created: false };
     }
-    const { rawKey } = await this.createApiKey('Default Windsor API Key', ['read']);
+    const { rawKey } = await this.createApiKey('Default UNO Data API Key', ['read']);
     return { created: true, rawKey };
   }
 

@@ -50,6 +50,8 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
 
   // Saved provider inline edit & discovery
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editApiKey, setEditApiKey] = useState('');
   const [editModel, setEditModel] = useState('');
   const [editUseCustom, setEditUseCustom] = useState(false);
   const [editModels, setEditModels] = useState<DiscoveredLlmModel[]>([]);
@@ -108,6 +110,8 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
 
   const handleStartEditSaved = async (p: LlmProviderConfigSummary) => {
     setEditingId(p.id);
+    setEditLabel(p.label);
+    setEditApiKey('');
     setEditModel(p.model);
     const pPreset = LLM_PROVIDER_MAP[p.provider];
     const fallbackOpts = (pPreset?.suggestedModels || []).map((id) => ({ id, label: id }));
@@ -145,12 +149,21 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     }
     setEditSaving(true);
     try {
-      await api.updateLlmProvider(id, { model: editModel.trim() });
+      const payload: { label?: string; model?: string; apiKey?: string } = {
+        model: editModel.trim(),
+      };
+      if (editLabel.trim()) payload.label = editLabel.trim();
+      if (editApiKey.trim()) payload.apiKey = editApiKey.trim();
+      await api.updateLlmProvider(id, payload);
       setEditingId(null);
-      onToast('Model updated! Click Test to verify.', 'success');
+      setEditApiKey('');
+      onToast(
+        payload.apiKey ? 'Provider & encrypted API key updated! Click Test to verify.' : 'Provider updated! Click Test to verify.',
+        'success'
+      );
       await onChanged();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to update model', 'error');
+      onToast(err instanceof Error ? err.message : 'Failed to update provider', 'error');
     } finally {
       setEditSaving(false);
     }
@@ -386,9 +399,9 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                             type="button"
                             className="btn btn-ghost btn-sm"
                             onClick={() => (isEditing ? setEditingId(null) : void handleStartEditSaved(p))}
-                            title="Switch model without re-entering API key"
+                            title="Edit label, model, or replace encrypted API key"
                           >
-                            <Pencil size={12} /> {isEditing ? 'Cancel' : 'Change Model'}
+                            <Pencil size={12} /> {isEditing ? 'Cancel' : 'Edit'}
                           </button>
                           <button
                             type="button"
@@ -411,7 +424,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                         </div>
                       </div>
 
-                      {/* Inline Model Switcher (uses already-encrypted key to pull live models!) */}
+                      {/* Inline Provider Editor (Label, Model, and Optional Replacement API Key) */}
                       {isEditing && (
                         <div
                           style={{
@@ -428,7 +441,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
                               {editDiscovering
                                 ? `Fetching live models from ${meta?.name || p.provider}…`
-                                : `Pick a model (${editModels.length} available)`}
+                                : `Edit Provider (${editModels.length} models available)`}
                             </span>
                             <div style={{ display: 'flex', gap: 6 }}>
                               <button
@@ -437,9 +450,27 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                                 disabled={editSaving}
                                 onClick={() => handleSaveEditSaved(p.id)}
                               >
-                                <Check size={12} /> {editSaving ? 'Saving…' : 'Save Model'}
+                                <Check size={12} /> {editSaving ? 'Saving…' : 'Save Changes'}
                               </button>
                             </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <input
+                              className="input"
+                              style={{ flex: 1, minWidth: 160 }}
+                              value={editLabel}
+                              onChange={(e) => setEditLabel(e.target.value)}
+                              placeholder="Display label"
+                            />
+                            <input
+                              type="password"
+                              className="input mono"
+                              style={{ flex: 1, minWidth: 200 }}
+                              value={editApiKey}
+                              onChange={(e) => setEditApiKey(e.target.value)}
+                              placeholder="New API key (leave blank to keep current)"
+                              autoComplete="off"
+                            />
                           </div>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <select

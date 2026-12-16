@@ -178,7 +178,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, scopes: ['read'] }),
     }),
-  revokeApiKey: (id: string) => request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
+  updateApiKey: (id: string, payload: { name?: string; scopes?: string[] }) =>
+    request<{ key: ApiKeySummary }>(`/api/api-keys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  rotateApiKey: (id: string) =>
+    request<{ key: ApiKeySummary; rawKey: string }>(`/api/api-keys/${id}/rotate`, {
+      method: 'POST',
+    }),
+  revokeApiKey: (id: string, permanent = false) =>
+    request<{ ok: boolean }>(`/api/api-keys/${id}${permanent ? '?permanent=1' : ''}`, { method: 'DELETE' }),
 
   // UNO Studio Dashboards (Admin)
   listDashboards: (renderMode?: import('../shared/ai-dashboards').DashboardRenderMode) => {
