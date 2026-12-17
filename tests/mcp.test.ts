@@ -10,7 +10,8 @@ import type { AppConfig } from '../src/server/config.js';
 describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
   let db: Database;
   let app: Express;
-  let apiKey: string;
+  let readOnlyKey: string;
+  let writeKey: string;
 
   const testConfig: AppConfig = {
     port: 0,
@@ -47,7 +48,9 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
     await runMigrations(db);
     const repo = new Repository(db, testConfig.encryptionKey);
     const initial = await repo.ensureDefaultApiKey();
-    apiKey = initial.rawKey!;
+    readOnlyKey = initial.rawKey!;
+    const createdWrite = await repo.createApiKey('MCP Write Key', ['read', 'dashboards:write', 'sync:write']);
+    writeKey = createdWrite.rawKey;
     const ctx = createApp(repo, testConfig);
     app = ctx.app;
 
@@ -69,10 +72,10 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('handles initialize, notifications/initialized, ping, tools/list, and resources', async () => {
+  it('handles initialize, notifications/initialized, ping, scoped tools/list, and resources', async () => {
     const initRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({
         jsonrpc: '2.0',
         id: 1,
@@ -88,35 +91,77 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
 
     const notifRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     expect(notifRes.status).toBe(202);
 
-    const toolsRes = await request(app)
+    // Read-only key sees read tools only (no write/sync tools)
+    const roToolsRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    expect(toolsRes.status).toBe(200);
-    const names = toolsRes.body.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toContain('list_accounts');
-    expect(names).toContain('get_overview');
-    expect(names).toContain('query_metrics');
-    expect(names).toContain('query_breakdowns');
-    expect(names).toContain('upsert_ai_dashboard');
-    expect(names).toContain('trigger_sync');
+    expect(roToolsRes.status).toBe(200);
+    const roNames = roToolsRes.body.result.tools.map((t: { name: string }) => t.name);
+    expect(roNames).toContain('list_accounts');
+    expect(roNames).toContain('get_overview');
+    expect(roNames).toContain('query_metrics');
+    expect(roNames).toContain('query_breakdowns');
+    expect(roNames).not.toContain('upsert_ai_dashboard');
+    expect(roNames).not.toContain('trigger_sync');
+
+    // Write-scoped key sees all tools including write/sync
+    const rwToolsRes = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${writeKey}`)
+      .send({ jsonrpc: '2.0', id: 20, method: 'tools/list' });
+    expect(rwToolsRes.status).toBe(200);
+    const rwNames = rwToolsRes.body.result.tools.map((t: { name: string }) => t.name);
+    expect(rwNames).toContain('upsert_ai_dashboard');
+    expect(rwNames).toContain('trigger_sync');
 
     const resRead = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'uno://schema' } });
     expect(resRead.status).toBe(200);
     expect(resRead.body.result.contents[0].text).toContain('roas');
   });
 
-  it('executes analytics, dashboard upsert, and sync tools end-to-end', async () => {
+  it('blocks write tools for read-only keys and executes analytics, dashboard upsert, and sync tools for write-scoped keys', async () => {
+    // Read-only key is denied upsert_ai_dashboard and trigger_sync
+    const deniedUpsert = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${readOnlyKey}`)
+      .send({
+        jsonrpc: '2.0',
+        id: 90,
+        method: 'tools/call',
+        params: {
+          name: 'upsert_ai_dashboard',
+          arguments: {
+            title: 'Unauthorized Board',
+            html_code: '<!DOCTYPE html><html><body>hacked</body></html>',
+          },
+        },
+      });
+    expect(deniedUpsert.status).toBe(200);
+    expect(deniedUpsert.body.error?.code).toBe(-32003);
+
+    const deniedSync = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${readOnlyKey}`)
+      .send({
+        jsonrpc: '2.0',
+        id: 91,
+        method: 'tools/call',
+        params: { name: 'trigger_sync', arguments: { source: 'meta_ads' } },
+      });
+    expect(deniedSync.status).toBe(200);
+    expect(deniedSync.body.error?.code).toBe(-32003);
+
     const accountsRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({
         jsonrpc: '2.0',
         id: 10,
@@ -128,7 +173,7 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
 
     const overviewRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({
         jsonrpc: '2.0',
         id: 11,
@@ -140,7 +185,7 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
 
     const queryRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${readOnlyKey}`)
       .send({
         jsonrpc: '2.0',
         id: 12,
@@ -153,10 +198,10 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
     expect(queryRes.status).toBe(200);
     expect(queryRes.body.result.structuredContent.rows.length).toBe(6);
 
-    // Create AI Dashboard via MCP and fetch its scoped summary
+    // Create AI Dashboard via MCP with write-scoped key and fetch its scoped summary
     const upsertRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${writeKey}`)
       .send({
         jsonrpc: '2.0',
         id: 13,
@@ -176,7 +221,7 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
 
     const dashSummaryRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${writeKey}`)
       .send({
         jsonrpc: '2.0',
         id: 14,
@@ -186,10 +231,10 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
     expect(dashSummaryRes.status).toBe(200);
     expect(dashSummaryRes.body.result.structuredContent.summary.kpis.spend).toBeGreaterThan(0);
 
-    // Trigger sync via MCP for meta_ads
+    // Trigger sync via MCP for meta_ads with write-scoped key
     const syncRes = await request(app)
       .post('/mcp')
-      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Authorization', `Bearer ${writeKey}`)
       .send({
         jsonrpc: '2.0',
         id: 15,

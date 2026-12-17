@@ -197,7 +197,6 @@ function getData(request) {
   var requestedFields = getFields().forIds(requestedIds);
 
   var queryParts = [
-    'api_key=' + encodeURIComponent(apiKey),
     'fields=' + encodeURIComponent(requestedIds.join(',')),
     'format=json',
     'limit=100000'
@@ -219,7 +218,12 @@ function getData(request) {
   }
 
   var url = baseUrl + '/api/v1/all?' + queryParts.join('&');
-  var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  var response = UrlFetchApp.fetch(url, {
+    headers: {
+      Authorization: 'Bearer ' + apiKey
+    },
+    muteHttpExceptions: true
+  });
   var status = response.getResponseCode();
 
   if (status < 200 || status >= 300) {

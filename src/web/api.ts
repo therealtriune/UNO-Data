@@ -180,12 +180,23 @@ export const api = {
   deleteSchedule: (id: string) => request<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' }),
 
   listApiKeys: () => request<{ keys: ApiKeySummary[] }>('/api/api-keys'),
-  createApiKey: (name: string) =>
+  createApiKey: (
+    name: string,
+    options?: { scopes?: string[]; allowedClients?: string[]; allowedAccounts?: string[] }
+  ) =>
     request<{ key: ApiKeySummary; rawKey: string }>('/api/api-keys', {
       method: 'POST',
-      body: JSON.stringify({ name, scopes: ['read'] }),
+      body: JSON.stringify({
+        name,
+        scopes: options?.scopes && options.scopes.length > 0 ? options.scopes : ['read'],
+        allowedClients: options?.allowedClients || [],
+        allowedAccounts: options?.allowedAccounts || [],
+      }),
     }),
-  updateApiKey: (id: string, payload: { name?: string; scopes?: string[] }) =>
+  updateApiKey: (
+    id: string,
+    payload: { name?: string; scopes?: string[]; allowedClients?: string[]; allowedAccounts?: string[] }
+  ) =>
     request<{ key: ApiKeySummary }>(`/api/api-keys/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),

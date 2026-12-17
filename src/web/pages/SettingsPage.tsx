@@ -22,6 +22,8 @@ export const SettingsPage: React.FC<Props> = ({
   onToast,
 }) => {
   const [newKeyName, setNewKeyName] = useState('');
+  const [newKeyPreset, setNewKeyPreset] = useState<'read' | 'mcp_write'>('read');
+  const [newKeyClientScope, setNewKeyClientScope] = useState('');
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingKeyId, setEditingKeyId] = useState<string | null>(null);
@@ -64,9 +66,16 @@ export const SettingsPage: React.FC<Props> = ({
     if (!newKeyName.trim()) return;
     setCreating(true);
     try {
-      const res = await api.createApiKey(newKeyName.trim());
+      const scopes =
+        newKeyPreset === 'mcp_write' ? ['read', 'dashboards:write', 'sync:write'] : ['read'];
+      const allowedClients = newKeyClientScope
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const res = await api.createApiKey(newKeyName.trim(), { scopes, allowedClients });
       onNewRawKey(res.rawKey);
       setNewKeyName('');
+      setNewKeyClientScope('');
       onToast('API key created. Copy it now, it will not be shown again.', 'success');
       await onRefresh();
     } catch (err) {
@@ -152,15 +161,35 @@ export const SettingsPage: React.FC<Props> = ({
               spreadsheets, and external BI tools. Stored as SHA-256 hashes.
             </p>
           </div>
-          <form onSubmit={handleCreateKey} className="flex-row">
+          <form onSubmit={handleCreateKey} className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <input
               id="input-new-api-key-name"
               className="input"
-              style={{ width: 220 }}
+              style={{ width: 190 }}
               placeholder="e.g. UNO Data MCP Key"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               required
+            />
+            <select
+              id="select-new-api-key-scope"
+              className="select"
+              style={{ width: 195 }}
+              value={newKeyPreset}
+              onChange={(e) => setNewKeyPreset(e.target.value as 'read' | 'mcp_write')}
+              title="API key permissions"
+            >
+              <option value="read">Read-Only (BI / MCP Read)</option>
+              <option value="mcp_write">MCP Read + Write (Dashboards &amp; Sync)</option>
+            </select>
+            <input
+              id="input-new-api-key-clients"
+              className="input"
+              style={{ width: 185 }}
+              placeholder="Restrict clients (optional)"
+              title="Optional comma-separated client names to lock this key to"
+              value={newKeyClientScope}
+              onChange={(e) => setNewKeyClientScope(e.target.value)}
             />
             <button type="submit" id="btn-create-api-key" className="btn btn-primary btn-sm" disabled={creating}>
               <Plus size={14} /> Generate Key
@@ -197,6 +226,7 @@ export const SettingsPage: React.FC<Props> = ({
               <tr>
                 <th>Key Name</th>
                 <th>Prefix</th>
+                <th>Permissions</th>
                 <th>Status</th>
                 <th>Last Used</th>
                 <th>Created</th>
@@ -206,6 +236,9 @@ export const SettingsPage: React.FC<Props> = ({
             <tbody>
               {apiKeys.map((k) => {
                 const isEditing = editingKeyId === k.id;
+                const hasWrite = k.scopes.some((s) =>
+                  ['dashboards:write', 'sync:write', 'mcp:write', 'admin', '*'].includes(s)
+                );
                 return (
                   <tr key={k.id}>
                     <td style={{ fontWeight: 600 }}>
@@ -251,6 +284,18 @@ export const SettingsPage: React.FC<Props> = ({
                       )}
                     </td>
                     <td className="mono">{k.keyPrefix}••••••</td>
+                    <td>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        <span className={`badge ${hasWrite ? 'badge-warn' : 'badge-neutral'}`}>
+                          {hasWrite ? 'Read + Write' : 'Read-Only'}
+                        </span>
+                        {k.allowedClients && k.allowedClients.length > 0 && (
+                          <span className="badge badge-neutral" title={`Locked to clients: ${k.allowedClients.join(', ')}`}>
+                            Client: {k.allowedClients.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td>
                       <span className={`badge ${k.revokedAt ? 'badge-err' : 'badge-ok'}`}>
                         {k.revokedAt ? 'Revoked' : 'Active'}

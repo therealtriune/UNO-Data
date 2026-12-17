@@ -8,6 +8,7 @@ import {
 } from '../../shared/ai-dashboards.js';
 import type { StoredLlmProvider } from '../db/repository.js';
 import { fetchChatGptPlanModels, OPENAI_RESOURCE } from './llm-oauth.js';
+import { safeFetch } from './ssrf-guard.js';
 
 export interface LlmChatInputMessage {
   role: 'user' | 'assistant';
@@ -673,11 +674,14 @@ export async function generateLlmCompletion(
       payload.temperature = temperature;
     }
 
-    const res = await fetch(chatUrl, {
+    const res = await safeFetch(chatUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
+      requireHttps: true,
+      disallowIpLiterals: true,
+      maxRedirects: 2,
     });
     if (!res.ok) {
       const bodyText = await res.text();
@@ -899,9 +903,12 @@ export async function discoverProviderModels(input: {
     // OpenAI, OpenRouter, and Custom OpenAI-compatible /models
     const headers: Record<string, string> = {};
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    const res = await fetch(`${baseUrl}/models`, {
+    const res = await safeFetch(`${baseUrl}/models`, {
       headers,
       signal: controller.signal,
+      requireHttps: true,
+      disallowIpLiterals: true,
+      maxRedirects: 2,
     });
     const bodyText = await res.text();
     if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));

@@ -1,6 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import type { AppConfig } from '../config.js';
-import { signSessionToken, verifySessionToken } from '../crypto.js';
+import { signSessionToken, timingSafeStringEqual, verifySessionToken } from '../crypto.js';
 
 const COOKIE_NAME = 'uno_data_session';
 
@@ -22,7 +22,7 @@ export function isAdminAuthenticated(req: Request, config: AppConfig): boolean {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
-    if (token === config.adminPassword) return true;
+    if (token && timingSafeStringEqual(token, config.adminPassword)) return true;
   }
   const cookies = parseCookies(req.headers.cookie);
   return verifySessionToken(cookies[COOKIE_NAME], config.adminPassword);
@@ -52,7 +52,7 @@ export function createAuthRouter(config: AppConfig): Router {
       return res.json({ ok: true, authenticated: true });
     }
     const password = String(req.body?.password || '');
-    if (password !== config.adminPassword) {
+    if (!password || !timingSafeStringEqual(password, config.adminPassword)) {
       return res.status(401).json({ error: 'Invalid admin password.' });
     }
 

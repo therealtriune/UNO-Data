@@ -336,11 +336,15 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
 ${chartTag}`;
 }
 
+export const SANDBOX_CSP_POLICY =
+  "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none';";
+
 export function compileSandboxedHtml(rawHtml: string, token: string): string {
   const trimmed = rawHtml.trim();
   const alreadyHasChartJs =
     /<script\b[^>]*\bsrc\s*=\s*["'][^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["']/i.test(trimmed);
-  const bootstrap = buildInjectedBootstrap(token, !alreadyHasChartJs);
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />`;
+  const bootstrap = `${cspMeta}\n${buildInjectedBootstrap(token, !alreadyHasChartJs)}`;
 
   if (/<head[^>]*>/i.test(trimmed)) {
     return trimmed.replace(/<head[^>]*>/i, (m) => `${m}\n${bootstrap}`);
@@ -561,7 +565,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         key={`${channelToken}-${renderNonce}`}
         ref={iframeRef}
         title={title || 'AI Dashboard Preview'}
-        sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
+        sandbox="allow-scripts allow-modals"
         srcDoc={compiledDoc}
         style={{
           width: '100%',

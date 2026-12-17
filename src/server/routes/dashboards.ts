@@ -18,7 +18,7 @@ import type {
   DashboardRenderMode,
 } from '../../shared/ai-dashboards.js';
 import type { AppConfig } from '../config.js';
-import { hashApiKey, signViewerToken, verifyViewerToken } from '../crypto.js';
+import { hashApiKey, hashPasscode, signViewerToken, verifyPasscode, verifyViewerToken } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
 import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
@@ -27,6 +27,7 @@ import { extractThemeFromImageDataUri, extractThemeFromWebsite } from '../servic
 import { isAdminAuthenticated } from './auth.js';
 
 const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
+const EPHEMERAL_DEV_VIEWER_SECRET = crypto.randomBytes(32).toString('hex');
 
 function parseCookies(header?: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -42,7 +43,22 @@ function parseCookies(header?: string): Record<string, string> {
 }
 
 function getViewerSigningSecret(config: AppConfig): string {
-  return config.encryptionKey || config.adminPassword || 'uno-studio-viewer-secret-key';
+  const base = config.encryptionKey || config.adminPassword;
+  if (!base) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('ENCRYPTION_KEY or ADMIN_PASSWORD must be configured in production.');
+    }
+    return EPHEMERAL_DEV_VIEWER_SECRET;
+  }
+  return crypto.createHmac('sha256', base).update('uno-viewer-session-v1').digest('hex');
+}
+
+function sanitizePublicDashboard(dashboard: DashboardSummary): DashboardSummary {
+  return {
+    ...dashboard,
+    chatHistory: [],
+    versions: [],
+  };
 }
 
 function getViewerSession(req: Request, dashboardId: string, config: AppConfig) {
@@ -355,7 +371,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         passcodeHash:
           d.passcode !== undefined
             ? d.passcode && d.passcode.trim().length > 0
-              ? hashApiKey(d.passcode.trim())
+              ? hashPasscode(d.passcode.trim())
               : null
             : undefined,
         theme: d.theme as unknown as DashboardTheme | undefined,
@@ -654,19 +670,13 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         await repo.recordDashboardView(access.dashboard.id, access.viewerEmail || undefined);
       }
 
-      const publicDashboard: DashboardSummary = {
-        ...access.dashboard,
-        chatHistory: [],
-        versions: [],
-      };
-
       return res.json({
         authorized: true,
         accessMode: access.accessMode,
         viewerEmail: access.viewerEmail,
         role: access.role,
         enforcedClientScope: access.enforcedClientScope,
-        dashboard: publicDashboard,
+        dashboard: sanitizePublicDashboard(access.dashboard),
       });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -742,14 +752,14 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
       const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
 
-      let verifiedEmail: string | null = null;
+      let verifyResult: { email: string | null; locked?: boolean } = { email: null };
       if (magicToken) {
-        verifiedEmail = await repo.consumeDashboardAuthCode({
+        verifyResult = await repo.consumeDashboardAuthCode({
           dashboardId: dashboard.id,
           magicTokenHash: hashApiKey(magicToken),
         });
       } else if (email && code) {
-        verifiedEmail = await repo.consumeDashboardAuthCode({
+        verifyResult = await repo.consumeDashboardAuthCode({
           dashboardId: dashboard.id,
           email,
           codeHash: hashApiKey(code),
@@ -758,6 +768,13 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         return res.status(400).json({ error: 'Provide either email + 6-digit code or a magic link token.' });
       }
 
+      if (verifyResult.locked) {
+        return res.status(429).json({
+          error: 'Too many incorrect code attempts. This sign-in code has been invalidated; please request a new code.',
+        });
+      }
+
+      const verifiedEmail = verifyResult.email;
       if (!verifiedEmail) {
         return res.status(401).json({ error: 'Invalid or expired sign-in code. Please request a new code.' });
       }
@@ -783,7 +800,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         ok: true,
         viewerEmail: share.email,
         role: share.role,
-        dashboard,
+        dashboard: sanitizePublicDashboard(dashboard),
       });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -800,7 +817,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         return res.status(400).json({ error: 'This dashboard does not use passcode access.' });
       }
       const passcode = String(req.body?.passcode || '').trim();
-      if (!passcode || hashApiKey(passcode) !== passcodeHash) {
+      if (!passcode || !verifyPasscode(passcode, passcodeHash)) {
         return res.status(401).json({ error: 'Incorrect passcode.' });
       }
 
@@ -811,7 +828,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         config
       );
       await repo.recordDashboardView(dashboard.id);
-      return res.json({ ok: true, dashboard });
+      return res.json({ ok: true, dashboard: sanitizePublicDashboard(dashboard) });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }

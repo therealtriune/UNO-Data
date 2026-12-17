@@ -192,11 +192,36 @@ export interface SyncRunRecord {
   finishedAt: string | null;
 }
 
+export type ApiKeyScope =
+  | 'read'
+  | 'metrics:read'
+  | 'dashboards:read'
+  | 'dashboards:write'
+  | 'sync:write'
+  | 'mcp:read'
+  | 'mcp:write'
+  | 'admin'
+  | '*';
+
+export const VALID_API_KEY_SCOPES: readonly ApiKeyScope[] = [
+  'read',
+  'metrics:read',
+  'dashboards:read',
+  'dashboards:write',
+  'sync:write',
+  'mcp:read',
+  'mcp:write',
+  'admin',
+  '*',
+] as const;
+
 export interface ApiKeySummary {
   id: string;
   name: string;
   keyPrefix: string;
   scopes: string[];
+  allowedClients: string[];
+  allowedAccounts: string[];
   lastUsedAt: string | null;
   createdAt: string;
   revokedAt: string | null;

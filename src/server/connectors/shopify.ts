@@ -1,14 +1,12 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
+import { validateShopifyDomain } from '../services/ssrf-guard.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
 const SHOPIFY_VERSION = '2026-10';
 
-function normalizeShopDomain(input: string): string {
-  return input
-    .trim()
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/.*$/, '');
+export function normalizeShopDomain(input: string): string {
+  return validateShopifyDomain(input);
 }
 
 async function resolveShopifyAccessToken(

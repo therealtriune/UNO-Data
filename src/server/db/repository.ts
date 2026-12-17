@@ -920,52 +920,61 @@ export class Repository {
   // API Keys
   // ---------------------------------------------------------------------------
 
-  async listApiKeys(): Promise<ApiKeySummary[]> {
-    const res = await this.db.query<Record<string, unknown>>(
-      'SELECT id, name, key_prefix, scopes, last_used_at, created_at, revoked_at FROM api_keys ORDER BY created_at DESC'
-    );
-    return res.rows.map((r) => ({
+  private mapApiKeySummary(r: Record<string, unknown>, fallbackScopes: string[] = ['read']): ApiKeySummary {
+    return {
       id: String(r.id),
       name: String(r.name),
       keyPrefix: String(r.key_prefix),
-      scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
+      scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : fallbackScopes,
+      allowedClients: Array.isArray(r.allowed_clients) ? (r.allowed_clients as string[]) : [],
+      allowedAccounts: Array.isArray(r.allowed_accounts) ? (r.allowed_accounts as string[]) : [],
       lastUsedAt: toIso(r.last_used_at),
       createdAt: toIso(r.created_at) || new Date().toISOString(),
       revokedAt: toIso(r.revoked_at),
-    }));
+    };
   }
 
-  async createApiKey(name: string, scopes: string[] = ['read']): Promise<{ summary: ApiKeySummary; rawKey: string }> {
+  async listApiKeys(): Promise<ApiKeySummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at FROM api_keys ORDER BY created_at DESC'
+    );
+    return res.rows.map((r) => this.mapApiKeySummary(r));
+  }
+
+  async createApiKey(
+    name: string,
+    scopes: string[] = ['read'],
+    restrictions?: { allowedClients?: string[]; allowedAccounts?: string[] }
+  ): Promise<{ summary: ApiKeySummary; rawKey: string }> {
     const id = createId('key');
     const { rawKey, prefix, hash } = generateApiKey();
+    const allowedClients = restrictions?.allowedClients || [];
+    const allowedAccounts = restrictions?.allowedAccounts || [];
     await this.db.query(
-      `INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes)
-       VALUES ($1,$2,$3,$4,$5::jsonb)`,
-      [id, name, prefix, hash, JSON.stringify(scopes)]
+      `INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes, allowed_clients, allowed_accounts)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
+      [id, name, prefix, hash, JSON.stringify(scopes), JSON.stringify(allowedClients), JSON.stringify(allowedAccounts)]
     );
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT id, name, key_prefix, scopes, last_used_at, created_at, revoked_at FROM api_keys WHERE id = $1',
+      'SELECT id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at FROM api_keys WHERE id = $1',
       [id]
     );
     const r = res.rows[0];
     return {
       rawKey,
-      summary: {
-        id: String(r.id),
-        name: String(r.name),
-        keyPrefix: String(r.key_prefix),
-        scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : scopes,
-        lastUsedAt: toIso(r.last_used_at),
-        createdAt: toIso(r.created_at) || new Date().toISOString(),
-        revokedAt: toIso(r.revoked_at),
-      },
+      summary: this.mapApiKeySummary(r, scopes),
     };
   }
 
-  async verifyApiKey(rawKey: string): Promise<{ id: string; scopes: string[] } | null> {
+  async verifyApiKey(rawKey: string): Promise<{
+    id: string;
+    scopes: string[];
+    allowedClients: string[];
+    allowedAccounts: string[];
+  } | null> {
     const hash = hashApiKey(rawKey);
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT id, scopes FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL',
+      'SELECT id, scopes, allowed_clients, allowed_accounts FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL',
       [hash]
     );
     const row = res.rows[0];
@@ -974,12 +983,14 @@ export class Repository {
     return {
       id: String(row.id),
       scopes: Array.isArray(row.scopes) ? (row.scopes as string[]) : ['read'],
+      allowedClients: Array.isArray(row.allowed_clients) ? (row.allowed_clients as string[]) : [],
+      allowedAccounts: Array.isArray(row.allowed_accounts) ? (row.allowed_accounts as string[]) : [],
     };
   }
 
   async updateApiKey(
     id: string,
-    patch: { name?: string; scopes?: string[] }
+    patch: { name?: string; scopes?: string[]; allowedClients?: string[]; allowedAccounts?: string[] }
   ): Promise<ApiKeySummary | null> {
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -991,24 +1002,24 @@ export class Repository {
       params.push(JSON.stringify(patch.scopes));
       sets.push(`scopes = $${params.length}::jsonb`);
     }
+    if (patch.allowedClients !== undefined) {
+      params.push(JSON.stringify(patch.allowedClients));
+      sets.push(`allowed_clients = $${params.length}::jsonb`);
+    }
+    if (patch.allowedAccounts !== undefined) {
+      params.push(JSON.stringify(patch.allowedAccounts));
+      sets.push(`allowed_accounts = $${params.length}::jsonb`);
+    }
     if (sets.length === 0) return null;
     params.push(id);
     const res = await this.db.query<Record<string, unknown>>(
       `UPDATE api_keys SET ${sets.join(', ')} WHERE id = $${params.length}
-       RETURNING id, name, key_prefix, scopes, last_used_at, created_at, revoked_at`,
+       RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
       params
     );
     const r = res.rows[0];
     if (!r) return null;
-    return {
-      id: String(r.id),
-      name: String(r.name),
-      keyPrefix: String(r.key_prefix),
-      scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
-      lastUsedAt: toIso(r.last_used_at),
-      createdAt: toIso(r.created_at) || new Date().toISOString(),
-      revokedAt: toIso(r.revoked_at),
-    };
+    return this.mapApiKeySummary(r);
   }
 
   async rotateApiKey(id: string): Promise<{ summary: ApiKeySummary; rawKey: string } | null> {
@@ -1017,22 +1028,14 @@ export class Repository {
       `UPDATE api_keys
        SET key_prefix = $1, key_hash = $2, revoked_at = NULL
        WHERE id = $3
-       RETURNING id, name, key_prefix, scopes, last_used_at, created_at, revoked_at`,
+       RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
       [prefix, hash, id]
     );
     const r = res.rows[0];
     if (!r) return null;
     return {
       rawKey,
-      summary: {
-        id: String(r.id),
-        name: String(r.name),
-        keyPrefix: String(r.key_prefix),
-        scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : ['read'],
-        lastUsedAt: toIso(r.last_used_at),
-        createdAt: toIso(r.created_at) || new Date().toISOString(),
-        revokedAt: toIso(r.revoked_at),
-      },
+      summary: this.mapApiKeySummary(r),
     };
   }
 
@@ -1399,11 +1402,19 @@ export class Repository {
     ttlMinutes?: number;
   }): Promise<void> {
     const id = createId('dcode');
+    const normalizedEmail = input.email.trim().toLowerCase();
     const expiresAt = new Date(Date.now() + (input.ttlMinutes || 15) * 60 * 1000);
+    // Invalidate any previously issued unused codes for this dashboard + email
     await this.db.query(
-      `INSERT INTO dashboard_auth_codes (id, dashboard_id, email, code_hash, magic_token_hash, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, input.dashboardId, input.email.trim().toLowerCase(), input.codeHash, input.magicTokenHash, expiresAt]
+      `UPDATE dashboard_auth_codes
+       SET used_at = NOW()
+       WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2) AND used_at IS NULL`,
+      [input.dashboardId, normalizedEmail]
+    );
+    await this.db.query(
+      `INSERT INTO dashboard_auth_codes (id, dashboard_id, email, code_hash, magic_token_hash, failed_attempts, expires_at)
+       VALUES ($1,$2,$3,$4,$5,0,$6)`,
+      [id, input.dashboardId, normalizedEmail, input.codeHash, input.magicTokenHash, expiresAt]
     );
   }
 
@@ -1412,36 +1423,73 @@ export class Repository {
     email?: string;
     codeHash?: string;
     magicTokenHash?: string;
-  }): Promise<string | null> {
-    let res;
+    maxAttempts?: number;
+  }): Promise<{ email: string | null; locked?: boolean }> {
+    const maxAttempts = input.maxAttempts ?? 5;
+
     if (input.magicTokenHash) {
-      res = await this.db.query<Record<string, unknown>>(
+      const res = await this.db.query<Record<string, unknown>>(
         `UPDATE dashboard_auth_codes
          SET used_at = NOW()
          WHERE id = (
            SELECT id FROM dashboard_auth_codes
-           WHERE dashboard_id = $1 AND magic_token_hash = $2 AND used_at IS NULL AND expires_at > NOW()
+           WHERE dashboard_id = $1 AND magic_token_hash = $2 AND used_at IS NULL AND expires_at > NOW() AND failed_attempts < $3
            ORDER BY created_at DESC LIMIT 1
          )
          RETURNING email`,
-        [input.dashboardId, input.magicTokenHash]
+        [input.dashboardId, input.magicTokenHash, maxAttempts]
       );
-    } else if (input.email && input.codeHash) {
-      res = await this.db.query<Record<string, unknown>>(
-        `UPDATE dashboard_auth_codes
-         SET used_at = NOW()
-         WHERE id = (
-           SELECT id FROM dashboard_auth_codes
-           WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2) AND code_hash = $3 AND used_at IS NULL AND expires_at > NOW()
-           ORDER BY created_at DESC LIMIT 1
-         )
-         RETURNING email`,
-        [input.dashboardId, input.email.trim(), input.codeHash]
-      );
-    } else {
-      return null;
+      return { email: res.rows[0]?.email ? String(res.rows[0].email) : null };
     }
-    return res.rows[0]?.email ? String(res.rows[0].email) : null;
+
+    if (input.email && input.codeHash) {
+      const latestRes = await this.db.query<{
+        id: string;
+        email: string;
+        code_hash: string;
+        failed_attempts: number;
+      }>(
+        `SELECT id, email, code_hash, failed_attempts
+         FROM dashboard_auth_codes
+         WHERE dashboard_id = $1 AND LOWER(email) = LOWER($2) AND used_at IS NULL AND expires_at > NOW()
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [input.dashboardId, input.email.trim()]
+      );
+      const record = latestRes.rows[0];
+      if (!record) return { email: null };
+      if (record.failed_attempts >= maxAttempts) {
+        await this.db.query('UPDATE dashboard_auth_codes SET used_at = NOW() WHERE id = $1', [record.id]);
+        return { email: null, locked: true };
+      }
+
+      const providedBuf = Buffer.from(input.codeHash);
+      const storedBuf = Buffer.from(record.code_hash);
+      const matches = providedBuf.length === storedBuf.length && crypto.timingSafeEqual(providedBuf, storedBuf);
+
+      if (!matches) {
+        const nextAttempts = record.failed_attempts + 1;
+        const locked = nextAttempts >= maxAttempts;
+        await this.db.query(
+          `UPDATE dashboard_auth_codes
+           SET failed_attempts = $1, used_at = CASE WHEN $2 THEN NOW() ELSE used_at END
+           WHERE id = $3`,
+          [nextAttempts, locked, record.id]
+        );
+        return { email: null, locked };
+      }
+
+      const consumed = await this.db.query<{ email: string }>(
+        `UPDATE dashboard_auth_codes
+         SET used_at = NOW()
+         WHERE id = $1 AND used_at IS NULL
+         RETURNING email`,
+        [record.id]
+      );
+      return { email: consumed.rows[0]?.email ? String(consumed.rows[0].email) : null };
+    }
+
+    return { email: null };
   }
 
   private mapDashboardSummary(r: Record<string, unknown>): DashboardSummary {

@@ -5,6 +5,7 @@ import {
   type ImageColorCluster,
   type ImagePaletteAnalysis,
 } from './image-palette.js';
+import { isBlockedIpAddress, safeFetch } from './ssrf-guard.js';
 
 export interface ExtractedThemeResult {
   theme: DashboardTheme;
@@ -138,6 +139,10 @@ export function normalizeAndValidateUrl(rawInput: string): URL {
     throw new Error('Only http:// and https:// URLs are supported.');
   }
 
+  if (parsed.username || parsed.password) {
+    throw new Error('Credentials in website URLs are not allowed.');
+  }
+
   const host = parsed.hostname.toLowerCase();
   if (
     !host ||
@@ -150,31 +155,11 @@ export function normalizeAndValidateUrl(rawInput: string): URL {
     throw new Error('Please enter a public website domain.');
   }
 
-  if (isBlockedIpLiteral(host)) {
+  if (isBlockedIpAddress(host)) {
     throw new Error('Private or internal network addresses cannot be scanned.');
   }
 
   return parsed;
-}
-
-function isBlockedIpLiteral(host: string): boolean {
-  const unbracketed = host.replace(/^\[|\]$/g, '');
-  if (unbracketed.includes(':')) {
-    return (
-      unbracketed === '::1' ||
-      unbracketed.startsWith('fe80') ||
-      unbracketed.startsWith('fc') ||
-      unbracketed.startsWith('fd')
-    );
-  }
-  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(unbracketed);
-  if (!ipv4Match) return false;
-  const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
-  if (a === 10 || a === 127 || a === 0) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  return false;
 }
 
 type SocialPlatform = 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'twitch' | 'threads';
@@ -1891,10 +1876,10 @@ async function fetchTextCapped(
   timeoutMs: number,
   maxBytes: number
 ): Promise<string> {
-  const res = await fetch(url, {
+  const res = await safeFetch(url, {
     headers,
-    redirect: 'follow',
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
+    maxRedirects: 5,
   });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -1912,10 +1897,10 @@ async function fetchImageBuffer(
 ): Promise<{ buf: Buffer; mime: string } | null> {
   try {
     normalizeAndValidateUrl(imageUrl);
-    const res = await fetch(imageUrl, {
+    const res = await safeFetch(imageUrl, {
       headers: { ...IMAGE_HEADERS, Referer: refererOrigin },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
+      maxRedirects: 5,
     });
     if (!res.ok) return null;
 

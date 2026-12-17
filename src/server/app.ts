@@ -4,6 +4,7 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import type { AppConfig } from './config.js';
 import type { Repository } from './db/repository.js';
+import { createRateLimiter } from './middleware/rate-limit.js';
 import { SyncEngine } from './services/sync-engine.js';
 import { SyncScheduler } from './services/scheduler.js';
 import { createAuthRouter, requireAdmin } from './routes/auth.js';
@@ -23,13 +24,105 @@ export interface AppContext {
   scheduler: SyncScheduler;
 }
 
+function resolveAllowedOrigins(config: AppConfig): Set<string> {
+  const origins = new Set<string>();
+  try {
+    origins.add(new URL(config.appUrl).origin);
+  } catch {
+    // ignore malformed URL
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    origins.add('http://localhost:5173');
+    origins.add('http://localhost:3001');
+    origins.add('http://127.0.0.1:5173');
+    origins.add('http://127.0.0.1:3001');
+  }
+  return origins;
+}
+
 export function createApp(repo: Repository, config: AppConfig): AppContext {
   const app = express();
   const syncEngine = new SyncEngine(repo, config);
   const scheduler = new SyncScheduler(repo, syncEngine);
 
-  app.use(cors());
+  // Trust single reverse proxy hop (e.g. Railway / Cloudflare) so rate limiters see real client IPs
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Baseline security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Restrict management & session routes to the app's own origin; keep /api/v1 and /mcp open for external BI/MCP clients
+  const allowedOrigins = resolveAllowedOrigins(config);
+  const restrictedCors = cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    credentials: true,
+  });
+  const publicApiCors = cors();
+
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/v1') || req.path === '/mcp' || req.path.startsWith('/mcp/') || req.path === '/api/mcp' || req.path.startsWith('/api/mcp/')) {
+      return publicApiCors(req, res, next);
+    }
+    return restrictedCors(req, res, next);
+  });
+
   app.use(express.json({ limit: '15mb' }));
+
+  // Tiered rate limiters
+  const authLoginLimiter = createRateLimiter({
+    keyPrefix: 'auth_login',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
+  });
+  const otpRequestLimiter = createRateLimiter({
+    keyPrefix: 'dash_otp_req',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many sign-in code requests. Please wait a few minutes and try again.',
+  });
+  const otpVerifyLimiter = createRateLimiter({
+    keyPrefix: 'dash_otp_verify',
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    message: 'Too many verification attempts. Please wait 15 minutes and try again.',
+  });
+  const publicDashboardLimiter = createRateLimiter({
+    keyPrefix: 'dash_public',
+    windowMs: 60 * 1000,
+    max: 120,
+  });
+  const windsorApiLimiter = createRateLimiter({
+    keyPrefix: 'windsor_v1',
+    windowMs: 60 * 1000,
+    max: 300,
+  });
+  const mcpLimiter = createRateLimiter({
+    keyPrefix: 'mcp',
+    windowMs: 60 * 1000,
+    max: 120,
+  });
+  const aiGenerateLimiter = createRateLimiter({
+    keyPrefix: 'ai_generate',
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: 'AI dashboard generation rate limit reached. Please wait a few minutes before retrying.',
+  });
 
   app.get('/health', async (_req, res) => {
     try {
@@ -62,26 +155,32 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 <ul>
   <li><strong>Google Analytics 4 (<code>https://www.googleapis.com/auth/analytics.readonly</code>):</strong> Read-only access to GA4 account/property lists and aggregated website performance metrics (date, channel grouping, source/medium, sessions, users, pageviews, conversions, and ecommerce revenue).</li>
   <li><strong>Google Ads (<code>https://www.googleapis.com/auth/adwords</code>):</strong> Read-only reporting queries for accessible Google Ads customer accounts and aggregated campaign/ad group metrics (date, campaign, impressions, clicks, spend/cost, conversions, and conversion value). UNO Data does not create, edit, pause, or delete Google Ads campaigns or settings.</li>
+  <li><strong>Google Search Console (<code>https://www.googleapis.com/auth/webmasters.readonly</code>):</strong> Read-only organic search clicks, impressions, CTR, average position, and query/page breakdowns.</li>
+  <li><strong>YouTube Analytics (<code>https://www.googleapis.com/auth/yt-analytics.readonly</code> &amp; <code>youtube.readonly</code>):</strong> Read-only channel and video performance metrics (views, watch time, engagements, subscriber changes, and audience demographics).</li>
+  <li><strong>Google Business Profile &amp; Google Sheets (optional user-configured destinations):</strong> Read-only business location performance insights and user-initiated export of normalized reports to spreadsheets owned by the authorized user.</li>
 </ul>
-<p>UNO Data does not access Gmail, Google Drive, Google Photos, Contacts, Calendar, or any personally identifiable end-user website visitor records.</p>
+<p>UNO Data does not access Gmail, Google Photos, Contacts, Calendar, or personally identifiable end-user website visitor records.</p>
 
 <h2>2. How We Use Google User Data</h2>
 <p>Raw and aggregated Google user data is used exclusively to provide user-facing marketing reporting features inside UNO Data: normalizing cross-channel performance metrics, displaying charts and tables in the authenticated workspace, and syncing user-authorized reports to the user's own dashboards, spreadsheets, or databases. Google user data is never used for targeted advertising, ad retargeting, creditworthiness/lending, or any purpose unrelated to providing the user-facing analytics service.</p>
 
-<h2>3. Data Sharing &amp; Transfer</h2>
-<p>UNO Data does <strong>not</strong> sell, rent, trade, or transfer raw or aggregated Google user data to third parties, data brokers, or advertising networks. Data is stored only on UNO Data managed cloud PostgreSQL infrastructure strictly to operate the application, and is exported only to destinations explicitly configured and owned by the authorized user (such as their own BI reports, spreadsheets, or warehouse).</p>
+<h2>3. Data Sharing &amp; User-Initiated Exports</h2>
+<p>UNO Data does <strong>not</strong> sell, rent, trade, or transfer raw or aggregated Google user data to third parties, data brokers, or advertising networks. Data is stored on UNO Data managed cloud PostgreSQL infrastructure strictly to operate the application, and is exported only to destinations or tools explicitly configured and authorized by the workspace administrator (such as their own BI reports, spreadsheets, warehouses, or scoped MCP clients).</p>
 
-<h2>4. Limited Use &amp; AI/ML Policy</h2>
+<h2>4. Google API Limited Use &amp; AI/MCP Disclosure</h2>
 <div class="box">
   <p style="margin:0 0 10px 0"><strong>Google API Limited Use Compliance:</strong> UNO Data's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-  <p style="margin:0"><strong>No AI/ML Training:</strong> Raw and aggregated/anonymized Google user data is never used to develop, improve, or train generalized artificial intelligence (AI) or machine learning (ML) models, and is never transferred to third-party AI/ML services.</p>
+  <p style="margin:0 0 10px 0"><strong>No Generalized AI/ML Model Training:</strong> UNO Data never uses raw, aggregated, or anonymized Google user data to develop, improve, or train generalized artificial intelligence (AI) or machine learning (ML) models.</p>
+  <p style="margin:0 0 10px 0"><strong>Built-In AI Dashboard Studio:</strong> When an administrator uses UNO Data's optional AI Dashboard Studio to generate report templates, UNO Data sends only workspace layout instructions and non-numeric schema metadata (available metric/dimension names and account labels) to the administrator's chosen LLM provider. Live performance numbers are fetched directly from UNO Data in the viewer's browser at render time via the sandboxed <code>window.UNO</code> SDK and are not sent to the LLM during template generation.</p>
+  <p style="margin:0"><strong>User-Initiated MCP Integrations (<code>/mcp</code>):</strong> Only when a workspace administrator explicitly creates a scoped API key and connects an external Model Context Protocol (MCP) assistant (such as Claude, ChatGPT, or Gemini) does UNO Data return user-requested analytics metrics to that user-selected assistant for real-time analysis under the user's own provider terms. Administrators can restrict API keys by scope and client to exclude specific accounts or disable write actions.</p>
 </div>
 
 <h2>5. Data Protection &amp; Security</h2>
 <ul>
   <li>All OAuth access tokens and refresh tokens are encrypted at rest using <strong>AES-256-GCM</strong> authenticated encryption inside our private PostgreSQL database.</li>
   <li>All data in transit between Google APIs, UNO Data, and connected reporting tools is encrypted over <strong>HTTPS / TLS</strong>.</li>
-  <li>Workspace access is protected by HMAC-signed HttpOnly session cookies, and read-only reporting API keys are stored only as one-way <strong>SHA-256</strong> hashes.</li>
+  <li>Workspace access is protected by HMAC-signed HttpOnly session cookies, rate limiting, and scoped API keys stored strictly as one-way <strong>SHA-256</strong> hashes.</li>
+  <li>Sandboxed AI dashboards execute inside opaque-origin iframes with strict Content Security Policy (<code>connect-src 'none'</code>) to prevent unauthorized outbound network exfiltration.</li>
 </ul>
 
 <h2>6. Data Retention &amp; Deletion</h2>
@@ -107,19 +206,23 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 </body></html>`);
   });
 
-  // Auth routes (public)
+  // Auth routes (public, with brute-force rate limit on login)
+  app.use('/api/auth/login', authLoginLimiter);
   app.use('/api/auth', createAuthRouter(config));
 
-  // Public / Client Viewer shared dashboards API (self-guarded via admin cookie, viewer cookie, or public link)
-  app.use('/api/public/dashboards', createDashboardsPublicRouter(repo, config));
+  // Public / Client Viewer shared dashboards API (rate-limited + self-guarded via admin cookie, viewer cookie, or public link)
+  app.use('/api/public/dashboards/:slug/request-code', otpRequestLimiter);
+  app.use('/api/public/dashboards/:slug/verify-code', otpVerifyLimiter);
+  app.use('/api/public/dashboards/:slug/verify-passcode', otpVerifyLimiter);
+  app.use('/api/public/dashboards', publicDashboardLimiter, createDashboardsPublicRouter(repo, config));
 
-  // Unified REST API (authenticated via API key or admin preview)
-  app.use('/api/v1', createWindsorApiRouter(repo, config));
+  // Unified REST API (authenticated via scoped API key or admin preview)
+  app.use('/api/v1', windsorApiLimiter, createWindsorApiRouter(repo, config));
 
-  // Streamable HTTP MCP Server (authenticated via UNO Data API key)
+  // Streamable HTTP MCP Server (authenticated via scoped UNO Data API key)
   const mcpRouter = createMcpRouter(repo, syncEngine, config);
-  app.use('/mcp', mcpRouter);
-  app.use('/api/mcp', mcpRouter);
+  app.use('/mcp', mcpLimiter, mcpRouter);
+  app.use('/api/mcp', mcpLimiter, mcpRouter);
 
   // Management API (protected if ADMIN_PASSWORD is set)
   const adminGuard = requireAdmin(config);
@@ -132,6 +235,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   }, createConnectionsRouter(repo, syncEngine, config));
 
   app.use('/api/dashboards', adminGuard, createDashboardsAdminRouter(repo, config));
+  app.use('/api/ai/dashboards/:id/generate', aiGenerateLimiter);
   app.use('/api/ai', (req, res, next) => {
     if (req.path === '/oauth/openrouter/callback') {
       return next();

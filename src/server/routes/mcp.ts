@@ -11,6 +11,14 @@ import type { DatePreset } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
 import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
+import {
+  enforceApiKeyDataScope,
+  hasApiKeyPermission,
+  isDashboardAllowedByKey,
+  isRecordAllowedByKey,
+  type RequiredPermission,
+  type VerifiedApiKey,
+} from '../services/api-key-auth.js';
 import { QueryService } from '../services/query-service.js';
 import type { SyncEngine } from '../services/sync-engine.js';
 
@@ -311,6 +319,25 @@ function rpcError(id: string | number | null, code: number, message: string, dat
   };
 }
 
+const TOOL_REQUIRED_PERMISSION: Record<string, RequiredPermission> = {
+  list_accounts: 'metrics:read',
+  get_overview: 'metrics:read',
+  query_metrics: 'metrics:read',
+  query_breakdowns: 'metrics:read',
+  list_supported_connectors: 'metrics:read',
+  list_dashboards: 'dashboards:read',
+  get_dashboard_summary: 'dashboards:read',
+  upsert_ai_dashboard: 'dashboards:write',
+  trigger_sync: 'sync:write',
+};
+
+class McpPermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'McpPermissionError';
+  }
+}
+
 export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config: AppConfig): Router {
   const router = Router();
   const queryService = new QueryService(repo);
@@ -318,6 +345,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
   // Explicit CORS headers for MCP clients (Mcp-Session-Id & MCP-Protocol-Version)
   router.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
@@ -330,7 +358,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     return next();
   });
 
-  async function authenticate(req: Request, res: Response): Promise<boolean> {
+  async function authenticate(req: Request, res: Response): Promise<VerifiedApiKey | null> {
     const rawKey = extractApiKey(req);
     if (!rawKey) {
       res.status(401).json({
@@ -342,7 +370,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             'Missing UNO Data API key. Send Authorization: Bearer YOUR_API_KEY (generate one in UNO Data -> API Keys & Settings).',
         },
       });
-      return false;
+      return null;
     }
     const verified = await repo.verifyApiKey(rawKey);
     if (!verified) {
@@ -354,12 +382,33 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           message: 'Invalid or revoked UNO Data API key.',
         },
       });
-      return false;
+      return null;
     }
-    return true;
+    return verified;
   }
 
-  async function callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+  function assertToolPermission(key: VerifiedApiKey, toolName: string): void {
+    const required = TOOL_REQUIRED_PERMISSION[toolName];
+    if (!required) {
+      throw new Error(`Unknown tool: ${toolName}`);
+    }
+    if (!hasApiKeyPermission(key.scopes, required)) {
+      throw new McpPermissionError(
+        `API key lacks required scope "${required}" to invoke tool "${toolName}". Generate or update an API key with "${required}" (or "mcp:write") in UNO Data -> Settings.`
+      );
+    }
+  }
+
+  function getAuthorizedTools(key: VerifiedApiKey): McpToolDefinition[] {
+    return MCP_TOOLS.filter((tool) => {
+      const required = TOOL_REQUIRED_PERMISSION[tool.name];
+      return required ? hasApiKeyPermission(key.scopes, required) : false;
+    });
+  }
+
+  async function callTool(name: string, args: Record<string, unknown>, key: VerifiedApiKey): Promise<unknown> {
+    assertToolPermission(key, name);
+
     switch (name) {
       case 'list_accounts': {
         const sourceFilter = typeof args.source === 'string' ? args.source.trim().toLowerCase() : '';
@@ -370,12 +419,14 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         ]);
 
         const filteredConns = connections.filter((c) => {
+          if (!isRecordAllowedByKey(key, c)) return false;
           if (sourceFilter && c.connectorId.toLowerCase() !== sourceFilter) return false;
           if (clientFilter && !(c.clientName || '').toLowerCase().includes(clientFilter)) return false;
           return true;
         });
 
         const filteredSynced = syncedAccounts.filter((a) => {
+          if (!isRecordAllowedByKey(key, a)) return false;
           if (sourceFilter && a.source.toLowerCase() !== sourceFilter) return false;
           if (clientFilter && !(a.clientName || '').toLowerCase().includes(clientFilter)) return false;
           return true;
@@ -401,11 +452,17 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'get_overview': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
         const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
         const ov = await queryService.getOverview(datePreset, {
           sources: asStringArray(args.sources),
-          accounts: asStringArray(args.accounts),
-          clients: asStringArray(args.clients),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
           dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
           dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
         });
@@ -420,6 +477,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'query_metrics': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
         const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
         const groupBy = asStringArray(args.group_by);
         const fields = asStringArray(args.fields);
@@ -429,8 +492,8 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
         const res = await queryService.queryMetrics({
           sources: asStringArray(args.sources),
-          accounts: asStringArray(args.accounts),
-          clients: asStringArray(args.clients),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
           datePreset,
           dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
           dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
@@ -449,6 +512,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'query_breakdowns': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
         const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
         const dateFromInput = typeof args.date_from === 'string' ? args.date_from : undefined;
         const dateToInput = typeof args.date_to === 'string' ? args.date_to : undefined;
@@ -465,8 +534,8 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const res = await queryService.queryBreakdowns({
           breakdownTypes,
           sources: asStringArray(args.sources),
-          accounts: asStringArray(args.accounts),
-          clients: asStringArray(args.clients),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
           dateFrom,
           dateTo,
           groupBy,
@@ -486,7 +555,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           args.render_mode === 'ai_html' || args.render_mode === 'studio_widgets'
             ? args.render_mode
             : undefined;
-        const dashboards = await repo.listDashboards(mode);
+        const dashboards = (await repo.listDashboards(mode)).filter((d) => isDashboardAllowedByKey(key, d));
         return {
           count: dashboards.length,
           dashboards: dashboards.map((d) => ({
@@ -513,6 +582,9 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const bySlug = byId ? null : await repo.getDashboardBySlug(idOrSlug);
         const dash = byId || bySlug?.dashboard || null;
         if (!dash) throw new Error(`Dashboard not found: ${idOrSlug}`);
+        if (!isDashboardAllowedByKey(key, dash)) {
+          throw new McpPermissionError(`API key does not have access to dashboard "${dash.title}".`);
+        }
 
         const datePreset = typeof args.date_preset === 'string' ? args.date_preset : dash.defaultDatePreset;
         const summary = await executeAiSdkQuery(
@@ -556,11 +628,22 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const existingId = typeof args.dashboard_id === 'string' ? args.dashboard_id.trim() : '';
         const layoutMode: DashboardLayoutMode =
           args.layout_mode === 'portrait_letter' ? 'portrait_letter' : 'landscape_16_9';
-        const accountScope = asStringArray(args.account_scope);
-        const clientScope =
+        let accountScope = asStringArray(args.account_scope);
+        let clientScope =
           typeof args.client_scope === 'string' ? args.client_scope.trim() || null : undefined;
 
         if (existingId) {
+          const existingDash = await repo.getDashboardById(existingId);
+          if (!existingDash) throw new Error(`Dashboard not found: ${existingId}`);
+          if (!isDashboardAllowedByKey(key, existingDash)) {
+            throw new McpPermissionError(`API key cannot modify dashboard "${existingDash.title}" outside its allowed scope.`);
+          }
+          const nextClientScope = clientScope !== undefined ? clientScope : existingDash.clientScope;
+          const nextAccountScope = accountScope !== undefined ? accountScope : existingDash.accountScope;
+          if (!isDashboardAllowedByKey(key, { clientScope: nextClientScope, accountScope: nextAccountScope })) {
+            throw new McpPermissionError('Cannot set dashboard client_scope or account_scope outside this API key’s restrictions.');
+          }
+
           const updated = await repo.updateDashboard(existingId, {
             title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined,
             description: typeof args.description === 'string' ? args.description : undefined,
@@ -583,6 +666,21 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             studioUrl: `${config.appUrl}/ai-dashboards`,
             viewerUrl: `${config.appUrl}/d/${updated.slug}`,
           };
+        }
+
+        // Enforce key restrictions when creating a new dashboard
+        if (key.allowedClients.length > 0 && !clientScope) {
+          if (key.allowedClients.length === 1) {
+            clientScope = key.allowedClients[0];
+          } else {
+            throw new McpPermissionError('client_scope is required when creating a dashboard with a client-scoped API key.');
+          }
+        }
+        if (key.allowedAccounts.length > 0 && (!accountScope || accountScope.length === 0)) {
+          accountScope = [...key.allowedAccounts];
+        }
+        if (!isDashboardAllowedByKey(key, { clientScope: clientScope ?? null, accountScope: accountScope || [] })) {
+          throw new McpPermissionError('Cannot create a dashboard outside this API key’s client/account restrictions.');
         }
 
         const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'MCP AI Dashboard';
@@ -622,6 +720,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             : undefined;
 
         if (connectionId) {
+          const allConns = await repo.listConnections();
+          const target = allConns.find((c) => c.id === connectionId);
+          if (!target) throw new Error(`Connection not found: ${connectionId}`);
+          if (!isRecordAllowedByKey(key, target)) {
+            throw new McpPermissionError(`API key cannot trigger sync for connection "${target.name}" outside its allowed scope.`);
+          }
           const result = await syncEngine.syncConnection(connectionId, {
             trigger: 'manual',
             lookbackDays,
@@ -633,6 +737,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const clientFilter = typeof args.client === 'string' ? args.client.trim().toLowerCase() : '';
         const allConns = await repo.listConnections();
         const targets = allConns.filter((c) => {
+          if (!isRecordAllowedByKey(key, c)) return false;
           if (sourceFilter && c.connectorId.toLowerCase() !== sourceFilter) return false;
           if (clientFilter && !(c.clientName || '').toLowerCase().includes(clientFilter)) return false;
           return true;
@@ -682,7 +787,10 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     }
   }
 
-  async function handleRpcMessage(msg: JsonRpcRequest): Promise<Record<string, unknown> | null> {
+  async function handleRpcMessage(
+    msg: JsonRpcRequest,
+    key: VerifiedApiKey
+  ): Promise<Record<string, unknown> | null> {
     if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {
       return rpcError(msg?.id ?? null, -32600, 'Invalid JSON-RPC request');
     }
@@ -718,7 +826,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     }
 
     if (method === 'tools/list') {
-      return rpcOk(id, { tools: MCP_TOOLS });
+      return rpcOk(id, { tools: getAuthorizedTools(key) });
     }
 
     if (method === 'tools/call') {
@@ -730,12 +838,15 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         return rpcError(id, -32602, 'Missing required parameter: name');
       }
       try {
-        const result = await callTool(toolName, toolArgs);
+        const result = await callTool(toolName, toolArgs, key);
         return rpcOk(id, {
           content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
           structuredContent: result,
         });
       } catch (err) {
+        if (err instanceof McpPermissionError) {
+          return rpcError(id, -32003, err.message);
+        }
         const message = err instanceof Error ? err.message : String(err);
         return rpcOk(id, {
           isError: true,
@@ -745,13 +856,17 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     }
 
     if (method === 'resources/list') {
-      return rpcOk(id, { resources: MCP_RESOURCES });
+      const allowedResources = hasApiKeyPermission(key.scopes, 'metrics:read') ? MCP_RESOURCES : [];
+      return rpcOk(id, { resources: allowedResources });
     }
 
     if (method === 'resources/read') {
+      if (!hasApiKeyPermission(key.scopes, 'metrics:read')) {
+        return rpcError(id, -32003, 'API key lacks required scope "metrics:read" to read MCP resources.');
+      }
       const uri = typeof params.uri === 'string' ? params.uri : '';
       if (uri === 'uno://accounts') {
-        const data = await callTool('list_accounts', {});
+        const data = await callTool('list_accounts', {}, key);
         return rpcOk(id, {
           contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }],
         });
@@ -784,7 +899,8 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
   // Streamable HTTP POST /mcp (and /api/mcp)
   router.post('/', async (req, res) => {
-    if (!(await authenticate(req, res))) return;
+    const verifiedKey = await authenticate(req, res);
+    if (!verifiedKey) return;
 
     const body = req.body;
     if (Array.isArray(body)) {
@@ -793,7 +909,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
       const responses: Array<Record<string, unknown>> = [];
       for (const item of body) {
-        const out = await handleRpcMessage(item as JsonRpcRequest);
+        const out = await handleRpcMessage(item as JsonRpcRequest, verifiedKey);
         if (out) responses.push(out);
       }
       if (responses.length === 0) {
@@ -803,7 +919,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     }
 
     const msg = body as JsonRpcRequest;
-    const response = await handleRpcMessage(msg);
+    const response = await handleRpcMessage(msg, verifiedKey);
     if (!response) {
       return res.status(202).end();
     }
@@ -813,7 +929,8 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
   // Streamable HTTP GET: 405 for SSE stream requests (stateless mode), JSON server info otherwise
   router.get('/', async (req, res) => {
-    if (!(await authenticate(req, res))) return;
+    const verifiedKey = await authenticate(req, res);
+    if (!verifiedKey) return;
     const accept = String(req.headers.accept || '');
     if (accept.includes('text/event-stream')) {
       res.setHeader('Allow', 'POST, DELETE');
@@ -821,20 +938,23 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         rpcError(null, -32000, 'Method not allowed. UNO Data MCP runs in stateless Streamable HTTP mode. Use POST /mcp.')
       );
     }
+    const authorizedTools = getAuthorizedTools(verifiedKey);
     return res.json({
       ok: true,
       server: MCP_SERVER_INFO,
       protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
       transport: 'streamable-http',
       endpoint: `${config.appUrl}/mcp`,
-      toolCount: MCP_TOOLS.length,
-      tools: MCP_TOOLS.map((t) => t.name),
+      scopes: verifiedKey.scopes,
+      toolCount: authorizedTools.length,
+      tools: authorizedTools.map((t) => t.name),
     });
   });
 
   // Streamable HTTP DELETE: acknowledge session close cleanly
   router.delete('/', async (req, res) => {
-    if (!(await authenticate(req, res))) return;
+    const verifiedKey = await authenticate(req, res);
+    if (!verifiedKey) return;
     return res.status(204).end();
   });
 

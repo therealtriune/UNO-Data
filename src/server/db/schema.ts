@@ -326,10 +326,15 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_prefix TEXT NOT NULL,
   key_hash TEXT NOT NULL UNIQUE,
   scopes JSONB NOT NULL DEFAULT '["read"]'::jsonb,
+  allowed_clients JSONB NOT NULL DEFAULT '[]'::jsonb,
+  allowed_accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
   last_used_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   revoked_at TIMESTAMPTZ
 );
+
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS allowed_clients JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS allowed_accounts JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS oauth_states (
   state TEXT PRIMARY KEY,
@@ -418,10 +423,13 @@ CREATE TABLE IF NOT EXISTS dashboard_auth_codes (
   email TEXT NOT NULL,
   code_hash TEXT NOT NULL,
   magic_token_hash TEXT NOT NULL,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
   expires_at TIMESTAMPTZ NOT NULL,
   used_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE dashboard_auth_codes ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_dashboard_auth_codes_lookup ON dashboard_auth_codes (dashboard_id, email);
 

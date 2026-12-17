@@ -12,6 +12,10 @@ function resolveEncryptionKey(configuredKey?: string | null): Buffer {
     return crypto.createHash('sha256').update(configuredKey).digest();
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ENCRYPTION_KEY environment variable is required in production.');
+  }
+
   if (cachedKey) return cachedKey;
 
   const keyFile = path.resolve(process.cwd(), 'data/.dev-encryption-key');
@@ -29,7 +33,7 @@ function resolveEncryptionKey(configuredKey?: string | null): Buffer {
     cachedKey = generated;
     return cachedKey;
   } catch {
-    cachedKey = crypto.createHash('sha256').update('uno-data-ephemeral-dev-key').digest();
+    cachedKey = crypto.randomBytes(32);
     return cachedKey;
   }
 }
@@ -69,6 +73,33 @@ export function generateApiKey(): { rawKey: string; prefix: string; hash: string
 
 export function hashApiKey(rawKey: string): string {
   return crypto.createHash('sha256').update(rawKey).digest('hex');
+}
+
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+export function hashPasscode(passcode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 32).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPasscode(passcode: string, storedHash: string): boolean {
+  if (!passcode || !storedHash) return false;
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHex] = parts;
+    const derived = crypto.scryptSync(passcode, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  }
+  // Backwards compatibility for legacy SHA-256 passcode hashes
+  return timingSafeStringEqual(hashApiKey(passcode), storedHash);
 }
 
 export function signSessionToken(secret: string, expiresAtMs: number): string {

@@ -2,6 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import { isConnectorId } from '../../shared/connectors.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
+import {
+  enforceApiKeyDataScope,
+  hasApiKeyPermission,
+  type VerifiedApiKey,
+} from '../services/api-key-auth.js';
 import { QueryService, serializeToCsv, serializeToNdjson } from '../services/query-service.js';
 import { isAdminAuthenticated } from './auth.js';
 
@@ -32,23 +37,42 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
   const router = Router();
   const queryService = new QueryService(repo);
 
+  async function resolveCaller(
+    req: Request,
+    res: Response
+  ): Promise<{ mode: 'admin' } | { mode: 'api_key'; key: VerifiedApiKey } | null> {
+    const rawKey = extractApiKey(req);
+    if (rawKey) {
+      const verified = await repo.verifyApiKey(rawKey);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Invalid or revoked API key. Pass Authorization: Bearer YOUR_KEY or ?api_key=YOUR_KEY.',
+        });
+        return null;
+      }
+      if (!hasApiKeyPermission(verified.scopes, 'metrics:read')) {
+        res.status(403).json({
+          error: 'API key does not have permission to read metrics (requires "read" or "metrics:read" scope).',
+        });
+        return null;
+      }
+      return { mode: 'api_key', key: verified };
+    }
+
+    if (req.query.preview === '1' && isAdminAuthenticated(req, config)) {
+      return { mode: 'admin' };
+    }
+
+    res.status(401).json({
+      error: 'Invalid or missing API key. Pass ?api_key=YOUR_KEY or Authorization: Bearer YOUR_KEY.',
+    });
+    return null;
+  }
+
   async function handleQuery(req: Request, res: Response, forcedConnector?: string) {
     try {
-      const rawKey = extractApiKey(req);
-      let authorized = false;
-
-      if (rawKey) {
-        const verified = await repo.verifyApiKey(rawKey);
-        if (verified) authorized = true;
-      } else if (req.query.preview === '1' && isAdminAuthenticated(req, config)) {
-        authorized = true;
-      }
-
-      if (!authorized) {
-        return res.status(401).json({
-          error: 'Invalid or missing API key. Pass ?api_key=YOUR_KEY or Authorization: Bearer YOUR_KEY.',
-        });
-      }
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
 
       let sources: string[] | undefined;
       if (forcedConnector && forcedConnector !== 'all') {
@@ -60,10 +84,22 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         sources = splitCsvParam(req.query.source) || splitCsvParam(req.query.connector);
       }
 
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients);
+
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) {
+          return res.status(403).json({ error: scoped.error });
+        }
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      }
+
       const result = await queryService.queryMetrics({
         sources,
-        accounts: splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts),
-        clients: splitCsvParam(req.query.client) || splitCsvParam(req.query.clients),
+        accounts,
+        clients,
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : undefined,
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
@@ -108,27 +144,26 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
 
   async function handleBreakdowns(req: Request, res: Response) {
     try {
-      const rawKey = extractApiKey(req);
-      let authorized = false;
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
 
-      if (rawKey) {
-        const verified = await repo.verifyApiKey(rawKey);
-        if (verified) authorized = true;
-      } else if (req.query.preview === '1' && isAdminAuthenticated(req, config)) {
-        authorized = true;
-      }
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients);
 
-      if (!authorized) {
-        return res.status(401).json({
-          error: 'Invalid or missing API key. Pass ?api_key=YOUR_KEY or Authorization: Bearer YOUR_KEY.',
-        });
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) {
+          return res.status(403).json({ error: scoped.error });
+        }
+        clients = scoped.clients;
+        accounts = scoped.accounts;
       }
 
       const result = await queryService.queryBreakdowns({
         breakdownTypes: splitCsvParam(req.query.breakdown_type) || splitCsvParam(req.query.type),
         sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.connector),
-        accounts: splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts),
-        clients: splitCsvParam(req.query.client) || splitCsvParam(req.query.clients),
+        accounts,
+        clients,
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : undefined,
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,

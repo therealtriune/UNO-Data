@@ -23,6 +23,9 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/apps-script ./apps-script
+RUN mkdir -p /app/data && chown -R node:node /app
+
+USER node
 
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

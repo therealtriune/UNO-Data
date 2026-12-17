@@ -1,14 +1,16 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
+import { safeFetch, validatePublicUrlSyntax } from '../services/ssrf-guard.js';
 import { type ConnectorAdapter, generateDemoMetrics } from './base.js';
 
-function normalizeStoreUrl(input: string): string {
+export function normalizeStoreUrl(input: string): string {
   let raw = input.trim();
   if (!raw) return '';
   if (!/^https?:\/\//i.test(raw)) {
     raw = `https://${raw}`;
   }
   raw = raw.replace(/\/(wp-admin|wp-json)(\/.*)?$/i, '').replace(/\/+$/, '');
-  return raw;
+  const parsed = validatePublicUrlSyntax(raw, { requireHttps: false });
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
 }
 
 export function extractStoreHostname(input: string): string {
@@ -74,9 +76,10 @@ async function fetchWooOrdersPage(
       const encoded = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
       headers.Authorization = `Basic ${encoded}`;
     }
-    return fetch(`${baseEndpoint}?${reqParams.toString()}`, {
+    return safeFetch(`${baseEndpoint}?${reqParams.toString()}`, {
       headers,
-      signal: AbortSignal.timeout(30_000),
+      timeoutMs: 30_000,
+      maxRedirects: 3,
     });
   };
 
