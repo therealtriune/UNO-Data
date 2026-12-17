@@ -192,12 +192,17 @@ async function readChatImageFile(file: File): Promise<AiChatImageAttachment> {
   };
 }
 
+function resolveAiDashboardIdFromUrl(): string | null {
+  const m = window.location.pathname.match(/^\/(?:ai-dashboards|ai)\/([^/]+)\/?$/i);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [availableAccounts, setAvailableAccounts] = useState<AvailableAccount[]>([]);
   const [providers, setProviders] = useState<LlmProviderConfigSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(() => resolveAiDashboardIdFromUrl());
 
   // Launchpad & Modals
   const [showLlmModal, setShowLlmModal] = useState(false);
@@ -472,7 +477,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     }
   };
 
-  const openDashboard = (d: DashboardSummary, alreadyHydrated = false) => {
+  const openDashboard = (d: DashboardSummary, alreadyHydrated = false, updateUrl = true) => {
     setActiveId(d.id);
     setDraft(d);
     setCodeDraft(d.htmlCode || '');
@@ -488,6 +493,13 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setPendingTurn(null);
     setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
+
+    if (updateUrl) {
+      const targetPath = `/ai-dashboards/${encodeURIComponent(d.id)}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
 
     const needsHydration = !alreadyHydrated && !d.htmlCode;
     if (!alreadyHydrated) {
@@ -507,6 +519,59 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         });
     }
   };
+
+  const closeDashboard = (updateUrl = true) => {
+    setActiveId(null);
+    setDraft(null);
+    setLoadingDashboard(false);
+    if (updateUrl && window.location.pathname !== '/ai-dashboards') {
+      window.history.pushState({}, '', '/ai-dashboards');
+    }
+  };
+
+  // Hydrate open dashboard directly on browser refresh (/ai-dashboards/:id) or browser Forward/Back
+  useEffect(() => {
+    if (!activeId) return;
+    if (draft && draft.id === activeId) return;
+    let cancelled = false;
+    setLoadingDashboard(true);
+    void api
+      .getDashboard(activeId)
+      .then((res) => {
+        if (cancelled) return;
+        openDashboard(res.dashboard, true, false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setActiveId(null);
+        setDraft(null);
+        if (window.location.pathname !== '/ai-dashboards') {
+          window.history.replaceState({}, '', '/ai-dashboards');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDashboard(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const urlId = resolveAiDashboardIdFromUrl();
+      if (!urlId) {
+        setActiveId(null);
+        setDraft(null);
+        setLoadingDashboard(false);
+      } else if (urlId !== activeId) {
+        setActiveId(urlId);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeId]);
 
   const handleCreate = async (
     e?: React.FormEvent,
@@ -618,8 +683,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       await api.deleteDashboard(deletingDash.id);
       setDashboards((prev) => prev.filter((item) => item.id !== deletingDash.id));
       if (activeId === deletingDash.id) {
-        setActiveId(null);
-        setDraft(null);
+        closeDashboard(true);
       }
       onToast('AI dashboard deleted.', 'success');
       setDeletingDash(null);
@@ -993,6 +1057,18 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       : selectedProvider
       ? `${selectedProvider.label} · ${selectedProvider.model}`
       : 'Choose Model';
+
+  // Hydrating a deep-linked dashboard (/ai-dashboards/:id) right after browser refresh
+  if (activeId && !draft) {
+    return (
+      <div className="ai-studio-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: 'var(--ink-secondary)', fontSize: 13.5 }}>
+          <RefreshCw size={18} className="spin" />
+          <span>Loading report…</span>
+        </div>
+      </div>
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // LIST / GALLERY VIEW (Unified High-End SaaS Launchpad + Saved Reports)
@@ -1524,8 +1600,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             className="btn btn-ghost btn-sm"
             style={{ padding: '5px 8px' }}
             onClick={() => {
-              setActiveId(null);
-              setDraft(null);
+              closeDashboard(true);
               void loadAll();
             }}
             title="Back to AI Dashboards"

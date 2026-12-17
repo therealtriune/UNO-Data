@@ -57,10 +57,16 @@ function formatScopeLabel(clientScope: string | null, accountScope: string[] | u
   return clientScope;
 }
 
+function resolveStudioDashboardIdFromUrl(): string | null {
+  const m = window.location.pathname.match(/^\/dashboards\/([^/]+)\/?$/i);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(() => resolveStudioDashboardIdFromUrl());
+  const [loadingActive, setLoadingActive] = useState<boolean>(() => Boolean(resolveStudioDashboardIdFromUrl()));
 
   // Create modal state
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -202,7 +208,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openDashboard = (dash: DashboardSummary) => {
+  const openDashboard = (dash: DashboardSummary, updateUrl = true) => {
     const cloned: DashboardSummary = JSON.parse(JSON.stringify(dash));
     if (!Array.isArray(cloned.accountScope)) cloned.accountScope = [];
     setActiveId(dash.id);
@@ -212,7 +218,71 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setShowAccountPicker(false);
     setAccountSearch('');
     setDirty(false);
+    setLoadingActive(false);
+    if (updateUrl) {
+      const targetPath = `/dashboards/${encodeURIComponent(dash.id)}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
   };
+
+  const closeDashboard = (updateUrl = true) => {
+    setActiveId(null);
+    setDraft(null);
+    setLoadingActive(false);
+    if (updateUrl && window.location.pathname !== '/dashboards') {
+      window.history.pushState({}, '', '/dashboards');
+    }
+  };
+
+  // Hydrate dashboard directly if the page was refreshed on /dashboards/:id
+  useEffect(() => {
+    if (!activeId) {
+      setLoadingActive(false);
+      return;
+    }
+    if (draft && draft.id === activeId) {
+      setLoadingActive(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingActive(true);
+    void api
+      .getDashboard(activeId)
+      .then((res) => {
+        if (cancelled) return;
+        openDashboard(res.dashboard, false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setActiveId(null);
+        setDraft(null);
+        setLoadingActive(false);
+        if (window.location.pathname !== '/dashboards') {
+          window.history.replaceState({}, '', '/dashboards');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const urlId = resolveStudioDashboardIdFromUrl();
+      if (!urlId) {
+        setActiveId(null);
+        setDraft(null);
+        setLoadingActive(false);
+      } else if (urlId !== activeId) {
+        setActiveId(urlId);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeId]);
 
   const runQueries = async (targetDraft = draft, targetPreset = datePreset, from = customFrom, to = customTo) => {
     if (!targetDraft) return;
@@ -302,8 +372,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     try {
       await api.deleteDashboard(deletingDash.id);
       if (activeId === deletingDash.id) {
-        setActiveId(null);
-        setDraft(null);
+        closeDashboard(true);
       }
       setDeletingDash(null);
       await loadDashboards();
@@ -416,6 +485,17 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       ? `${customFrom} → ${customTo}`
       : DATE_PRESETS.find((p) => p.id === datePreset)?.label || datePreset;
 
+  if (activeId && !draft && loadingActive) {
+    return (
+      <div className="page-stack" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 360 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: 'var(--ink-secondary)', fontSize: 13.5 }}>
+          <RefreshCw size={18} className="spin" />
+          <span>Loading dashboard…</span>
+        </div>
+      </div>
+    );
+  }
+
   // ===========================================================================
   // STUDIO EDITOR VIEW
   // ===========================================================================
@@ -434,10 +514,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               <button
                 type="button"
                 className="studio-back-btn"
-                onClick={() => {
-                  setActiveId(null);
-                  setDraft(null);
-                }}
+                onClick={() => closeDashboard(true)}
                 title="Back to All Dashboards"
               >
                 <ArrowLeft size={14} />

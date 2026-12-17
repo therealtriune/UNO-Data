@@ -92,8 +92,10 @@ function resolveSharedSlug(): string | null {
 
 function resolveTabFromLocation(): TabId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
-  if (path === '/ai-dashboards' || path === '/ai') return 'ai_dashboards';
-  if (path === '/dashboards') return 'dashboards';
+  if (path === '/ai-dashboards' || path.startsWith('/ai-dashboards/') || path === '/ai' || path.startsWith('/ai/')) {
+    return 'ai_dashboards';
+  }
+  if (path === '/dashboards' || path.startsWith('/dashboards/')) return 'dashboards';
   if (path === '/sources') return 'sources';
   if (path === '/apiandexplore' || path === '/api-explorer' || path === '/api') return 'api';
   if (path === '/destinations') return 'destinations';
@@ -129,6 +131,7 @@ const AdminApp: React.FC = () => {
     const targetPath = TAB_PATHS[tab] || '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, []);
 
