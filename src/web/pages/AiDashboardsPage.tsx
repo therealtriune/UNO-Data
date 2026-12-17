@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUp,
   Calendar,
   Check,
   ChevronDown,
@@ -20,16 +21,16 @@ import {
   MessageSquare,
   Minimize2,
   Monitor,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  Send,
   Share2,
-  ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   Wand2,
@@ -228,9 +229,11 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [generating, setGenerating] = useState(false);
   const [generatingSeconds, setGeneratingSeconds] = useState(0);
   const [generatingStage, setGeneratingStage] = useState('');
+  const [pendingTurn, setPendingTurn] = useState<{ prompt: string; imageCount: number } | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
 
   // Brand URL extraction
+  const [showBrandDrawer, setShowBrandDrawer] = useState(false);
   const [brandUrlInput, setBrandUrlInput] = useState('');
   const [extractingBrand, setExtractingBrand] = useState(false);
   const [brandContext, setBrandContext] = useState<
@@ -479,8 +482,10 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setDirty(false);
     setRuntimeError(null);
     setBrandContext(null);
+    setShowBrandDrawer(false);
     setBrandUrlInput('');
     setChatImages([]);
+    setPendingTurn(null);
     setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
 
@@ -745,6 +750,13 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
     cancelRequestedRef.current = false;
     activeJobIdRef.current = null;
+    const optimisticPrompt =
+      errorToFix
+        ? `Fix runtime error: ${errorToFix.slice(0, 140)}`
+        : text || (attached.length > 0 ? 'Update the dashboard design to match the attached image(s).' : '');
+    setPendingTurn({ prompt: optimisticPrompt, imageCount: attached.length });
+    if (overridePrompt === undefined) setPromptInput('');
+    if (overrideImages === undefined) setChatImages([]);
     setGenerating(true);
     setGeneratingStage(activeDash.htmlCode?.trim() ? 'Preparing fast surgical edit…' : 'Starting AI generation…');
     try {
@@ -829,8 +841,6 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setDashboards((prev) => prev.map((d) => (d.id === finalDashboard!.id ? finalDashboard! : d)));
       setDirty(false);
       setRuntimeError(null);
-      if (overridePrompt === undefined) setPromptInput('');
-      if (overrideImages === undefined) setChatImages([]);
       const secs = finalDurationMs ? ` in ${(finalDurationMs / 1000).toFixed(1)}s` : '';
       if (finalMode === 'patch' && finalPatchCount > 0) {
         onToast(
@@ -842,10 +852,13 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Generation failed';
+      if (overridePrompt === undefined && text) setPromptInput(text);
+      if (overrideImages === undefined && attached.length > 0) setChatImages(attached);
       onToast(msg, msg === 'Generation cancelled.' ? 'success' : 'error');
     } finally {
       activeJobIdRef.current = null;
       cancelRequestedRef.current = false;
+      setPendingTurn(null);
       setGenerating(false);
       setGeneratingStage('');
     }
@@ -1509,18 +1522,23 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            style={{ padding: '5px 8px' }}
             onClick={() => {
               setActiveId(null);
               setDraft(null);
               void loadAll();
             }}
+            title="Back to AI Dashboards"
           >
             <ArrowLeft size={14} /> Back
           </button>
 
+          <span className="ai-toolbar-divider" />
+
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            style={{ padding: '5px 7px' }}
             onClick={() => setPanelCollapsed((c) => !c)}
             title={panelCollapsed ? 'Show AI Studio sidebar' : 'Expand canvas full-width'}
           >
@@ -1536,199 +1554,222 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             }}
             aria-label="Dashboard title"
           />
+
+          {dirty ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ fontSize: 11.5, padding: '4px 10px' }}
+              disabled={saving}
+              onClick={handleSaveMeta}
+            >
+              <Save size={12} /> {saving ? 'Saving…' : 'Save'}
+            </button>
+          ) : (
+            <span style={{ fontSize: 11.5, color: 'var(--ink-muted)', padding: '0 4px' }}>Saved</span>
+          )}
         </div>
 
         <div className="ai-studio-toolbar-right">
-          {/* Account Scope Picker */}
-          <div style={{ position: 'relative' }} ref={accountPickerRef}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowAccountPicker((v) => !v)}
-              title={draft.accountScope.length > 0 ? draft.accountScope.join(', ') : 'All Accounts'}
-            >
-              <Filter size={13} />
-              {draft.accountScope.length === 0
-                ? 'All Accounts'
-                : draft.accountScope.length === 1
-                ? draft.accountScope[0]
-                : `${draft.accountScope.length} Accounts`}
-              <ChevronDown size={12} />
-            </button>
-            {showAccountPicker && (
-              <div className="ai-popover-menu" style={{ width: 310, right: 0 }}>
-                <div style={{ padding: '6px 6px 8px' }}>
-                  <input
-                    className="input"
-                    style={{ padding: '6px 9px', fontSize: 12 }}
-                    placeholder="Search accounts or platforms..."
-                    value={accountSearch}
-                    onChange={(e) => setAccountSearch(e.target.value)}
-                    autoFocus
-                  />
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    padding: '0 6px 6px',
-                    borderBottom: '1px solid var(--border-subtle)',
-                    marginBottom: 4,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ fontSize: 11.5, padding: '4px 7px' }}
-                    onClick={() => {
-                      setDraft({ ...draft, accountScope: [] });
-                      setDirty(true);
-                      bumpFilters();
+          {/* Unified Data Scope & Date Capsule */}
+          <div className="ai-toolbar-capsule">
+            <div style={{ position: 'relative' }} ref={accountPickerRef}>
+              <button
+                type="button"
+                className="ai-toolbar-capsule-btn"
+                onClick={() => setShowAccountPicker((v) => !v)}
+                title={draft.accountScope.length > 0 ? draft.accountScope.join(', ') : 'All Accounts'}
+              >
+                <Filter size={12} style={{ color: 'var(--ink-muted)' }} />
+                <span>
+                  {draft.accountScope.length === 0
+                    ? 'All Accounts'
+                    : draft.accountScope.length === 1
+                    ? draft.accountScope[0]
+                    : `${draft.accountScope.length} Accounts`}
+                </span>
+                <ChevronDown size={11} style={{ color: 'var(--ink-muted)' }} />
+              </button>
+              {showAccountPicker && (
+                <div className="ai-popover-menu" style={{ width: 310, right: 0 }}>
+                  <div style={{ padding: '6px 6px 8px' }}>
+                    <input
+                      className="input"
+                      style={{ padding: '6px 9px', fontSize: 12 }}
+                      placeholder="Search accounts or platforms..."
+                      value={accountSearch}
+                      onChange={(e) => setAccountSearch(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      padding: '0 6px 6px',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      marginBottom: 4,
                     }}
                   >
-                    {draft.accountScope.length === 0 && <Check size={12} />}
-                    All Accounts
-                  </button>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    {accountSearchLower && filteredAccounts.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--coral-dark)' }}
-                        onClick={() => {
-                          const next = Array.from(
-                            new Set([...draft.accountScope, ...filteredAccounts.map((a) => a.accountName)])
-                          );
-                          setDraft({ ...draft, accountScope: next });
-                          setDirty(true);
-                          bumpFilters();
-                        }}
-                      >
-                        Select {filteredAccounts.length} matching
-                      </button>
-                    )}
-                    {draft.accountScope.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 11.5, padding: '4px 7px' }}
-                        onClick={() => {
-                          setDraft({ ...draft, accountScope: [] });
-                          setDirty(true);
-                          bumpFilters();
-                        }}
-                      >
-                        Clear
-                      </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 11.5, padding: '4px 7px' }}
+                      onClick={() => {
+                        setDraft({ ...draft, accountScope: [] });
+                        setDirty(true);
+                        bumpFilters();
+                      }}
+                    >
+                      {draft.accountScope.length === 0 && <Check size={12} />}
+                      All Accounts
+                    </button>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {accountSearchLower && filteredAccounts.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--coral-dark)' }}
+                          onClick={() => {
+                            const next = Array.from(
+                              new Set([...draft.accountScope, ...filteredAccounts.map((a) => a.accountName)])
+                            );
+                            setDraft({ ...draft, accountScope: next });
+                            setDirty(true);
+                            bumpFilters();
+                          }}
+                        >
+                          Select {filteredAccounts.length} matching
+                        </button>
+                      )}
+                      {draft.accountScope.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ fontSize: 11.5, padding: '4px 7px' }}
+                          onClick={() => {
+                            setDraft({ ...draft, accountScope: [] });
+                            setDirty(true);
+                            bumpFilters();
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ maxHeight: 240, overflowY: 'auto', padding: '0 4px 4px' }}>
+                    {filteredAccounts.length === 0 ? (
+                      <div style={{ padding: '12px 8px', fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
+                        No matching accounts
+                      </div>
+                    ) : (
+                      filteredAccounts.map((acc) => {
+                        const active = draft.accountScope.includes(acc.accountName);
+                        const shortPlatform = CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source;
+                        return (
+                          <label
+                            key={`${acc.source}-${acc.accountName}`}
+                            className={`ai-account-option ${active ? 'active' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() => {
+                                const next = toggleInList(draft.accountScope, acc.accountName);
+                                setDraft({ ...draft, accountScope: next });
+                                setDirty(true);
+                                bumpFilters();
+                              }}
+                            />
+                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {acc.accountName}
+                            </span>
+                            <span className="ai-account-source-tag">{shortPlatform}</span>
+                          </label>
+                        );
+                      })
                     )}
                   </div>
                 </div>
-                <div style={{ maxHeight: 240, overflowY: 'auto', padding: '0 4px 4px' }}>
-                  {filteredAccounts.length === 0 ? (
-                    <div style={{ padding: '12px 8px', fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
-                      No matching accounts
-                    </div>
-                  ) : (
-                    filteredAccounts.map((acc) => {
-                      const active = draft.accountScope.includes(acc.accountName);
-                      const shortPlatform = CONNECTOR_DEFINITIONS[acc.source]?.shortName || acc.source;
-                      return (
-                        <label
-                          key={`${acc.source}-${acc.accountName}`}
-                          className={`ai-account-option ${active ? 'active' : ''}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={active}
-                            onChange={() => {
-                              const next = toggleInList(draft.accountScope, acc.accountName);
-                              setDraft({ ...draft, accountScope: next });
-                              setDirty(true);
-                              bumpFilters();
-                            }}
-                          />
-                          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {acc.accountName}
-                          </span>
-                          <span className="ai-account-source-tag">{shortPlatform}</span>
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {/* Date Range Picker */}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Calendar size={13} style={{ color: 'var(--ink-muted)' }} />
-            <select
-              className="input"
-              style={{ padding: '5px 8px', fontSize: 12.5, width: 'auto' }}
-              value={datePreset}
-              onChange={(e) => {
-                const v = e.target.value;
-                setDatePreset(v);
-                if (v !== 'custom') {
-                  setDraft({ ...draft, defaultDatePreset: v as DatePreset });
-                  setDirty(true);
-                  bumpFilters();
-                }
+            <span className="ai-toolbar-divider" style={{ margin: '0 1px' }} />
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, paddingLeft: 6 }}>
+              <Calendar size={12} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+              <select
+                className="ai-toolbar-capsule-select"
+                value={datePreset}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setDatePreset(v);
+                  if (v !== 'custom') {
+                    setDraft({ ...draft, defaultDatePreset: v as DatePreset });
+                    setDirty(true);
+                    bumpFilters();
+                  }
+                }}
+              >
+                {DATE_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value="custom">Custom Range…</option>
+              </select>
+              {datePreset === 'custom' && (
+                <>
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ padding: '3px 6px', fontSize: 11.5, width: 120 }}
+                    value={customFrom}
+                    onChange={(e) => {
+                      setCustomFrom(e.target.value);
+                      bumpFilters();
+                    }}
+                  />
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ padding: '3px 6px', fontSize: 11.5, width: 120 }}
+                    value={customTo}
+                    onChange={(e) => {
+                      setCustomTo(e.target.value);
+                      bumpFilters();
+                    }}
+                  />
+                </>
+              )}
+            </div>
+
+            <span className="ai-toolbar-divider" style={{ margin: '0 1px' }} />
+
+            <button
+              type="button"
+              className="ai-toolbar-capsule-btn"
+              style={{ padding: '5px 7px' }}
+              onClick={() => {
+                bumpFilters();
+                frameRef.current?.notifyFiltersChanged();
               }}
+              title="Refresh live data"
             >
-              {DATE_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-              <option value="custom">Custom Range…</option>
-            </select>
-            {datePreset === 'custom' && (
-              <>
-                <input
-                  type="date"
-                  className="input"
-                  style={{ padding: '4px 6px', fontSize: 12, width: 128 }}
-                  value={customFrom}
-                  onChange={(e) => {
-                    setCustomFrom(e.target.value);
-                    bumpFilters();
-                  }}
-                />
-                <input
-                  type="date"
-                  className="input"
-                  style={{ padding: '4px 6px', fontSize: 12, width: 128 }}
-                  value={customTo}
-                  onChange={(e) => {
-                    setCustomTo(e.target.value);
-                    bumpFilters();
-                  }}
-                />
-              </>
-            )}
+              <RefreshCw size={12} className={frameLoading ? 'spin' : ''} style={{ color: 'var(--ink-muted)' }} />
+            </button>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              bumpFilters();
-              frameRef.current?.notifyFiltersChanged();
-            }}
-            title="Refresh live data"
-          >
-            <RefreshCw size={13} className={frameLoading ? 'spin' : ''} />
-          </button>
+          <span className="ai-toolbar-divider" />
 
           {/* Export PDF */}
           <div style={{ position: 'relative' }} ref={pdfMenuRef}>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-ghost btn-sm"
               disabled={!draft.htmlCode.trim()}
               onClick={() => setShowPdfMenu((v) => !v)}
             >
@@ -1762,36 +1803,28 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             )}
           </div>
 
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShareModalDash(draft)}>
-            <Share2 size={13} /> Share
-          </button>
-
           <button
             type="button"
-            className={`btn btn-sm ${presentMode ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn btn-sm ${presentMode ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setPresentMode((v) => !v)}
             title={presentMode ? 'Exit full-screen presentation (Esc)' : 'Present full-screen for live meetings'}
           >
             {presentMode ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-            {presentMode ? 'Exit Present' : 'Present'}
+            {presentMode ? 'Exit' : 'Present'}
           </button>
 
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            style={{ padding: '5px 7px' }}
             onClick={() => window.open(`/d/${draft.slug}`, '_blank', 'noopener')}
             title="Open live viewer URL"
           >
             <ExternalLink size={13} />
           </button>
 
-          <button
-            type="button"
-            className={`btn btn-sm ${dirty ? 'btn-primary' : 'btn-secondary'}`}
-            disabled={saving || !dirty}
-            onClick={handleSaveMeta}
-          >
-            <Save size={13} /> {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShareModalDash(draft)}>
+            <Share2 size={13} /> Share
           </button>
         </div>
       </div>
@@ -1800,118 +1833,126 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       <div className={`ai-studio-body ${panelCollapsed || presentMode ? 'collapsed' : ''}`}>
         {!panelCollapsed && !presentMode && (
           <aside className="ai-studio-sidebar">
-            {/* Mode Tabs */}
-            <div className="ai-studio-tabs">
-              <button
-                type="button"
-                className={`ai-studio-tab ${studioTab === 'chat' ? 'active' : ''}`}
-                onClick={() => setStudioTab('chat')}
-              >
-                <MessageSquare size={13} /> AI Chat
-              </button>
-              <button
-                type="button"
-                className={`ai-studio-tab ${studioTab === 'byo' ? 'active' : ''}`}
-                onClick={() => setStudioTab('byo')}
-              >
-                <ClipboardCopy size={13} /> BYO Chat
-              </button>
-              <button
-                type="button"
-                className={`ai-studio-tab ${studioTab === 'code' ? 'active' : ''}`}
-                onClick={() => {
-                  setCodeDraft(draft.htmlCode || '');
-                  setStudioTab('code');
-                }}
-              >
-                <Code2 size={13} /> Code ({draft.versions.length})
-              </button>
+            {/* Compact Header: Segmented Tabs + Collapsible Brand Match Toggle */}
+            <div className="ai-sidebar-header">
+              <div className="ai-segmented-tabs">
+                <button
+                  type="button"
+                  className={`ai-studio-tab ${studioTab === 'chat' ? 'active' : ''}`}
+                  onClick={() => setStudioTab('chat')}
+                >
+                  <MessageSquare size={12} /> Chat
+                </button>
+                <button
+                  type="button"
+                  className={`ai-studio-tab ${studioTab === 'byo' ? 'active' : ''}`}
+                  onClick={() => setStudioTab('byo')}
+                >
+                  <ClipboardCopy size={12} /> External
+                </button>
+                <button
+                  type="button"
+                  className={`ai-studio-tab ${studioTab === 'code' ? 'active' : ''}`}
+                  onClick={() => {
+                    setCodeDraft(draft.htmlCode || '');
+                    setStudioTab('code');
+                  }}
+                >
+                  <Code2 size={12} /> Code{draft.versions.length > 0 ? ` (${draft.versions.length})` : ''}
+                </button>
+              </div>
+
+              {studioTab !== 'code' && (
+                <button
+                  type="button"
+                  className={`ai-brand-toggle-btn${showBrandDrawer || brandContext ? ' active' : ''}`}
+                  onClick={() => setShowBrandDrawer((v) => !v)}
+                  title={brandContext ? `Brand matched: ${brandContext.brandName || brandContext.sourceUrl}` : 'Match brand colors & logo from URL or image'}
+                >
+                  <Palette size={14} />
+                  {brandContext && (
+                    <span
+                      className="ai-brand-toggle-dot"
+                      style={{ background: brandContext.accentPrimary || '#FA6F61' }}
+                    />
+                  )}
+                </button>
+              )}
             </div>
 
-            {/* Brand Website / Channel / Logo Extractor Strip (shared across Chat & BYO) */}
-            {studioTab !== 'code' && (
-              <div className="ai-brand-strip">
-                <div style={{ display: 'flex', gap: 5 }}>
-                  <input
-                    className="input"
-                    style={{ fontSize: 12, padding: '6px 9px', flex: 1, minWidth: 0 }}
-                    placeholder="Website or YouTube channel URL…"
-                    value={brandUrlInput}
-                    onChange={(e) => setBrandUrlInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleExtractBrand();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={extractingBrand || !brandUrlInput.trim()}
-                    onClick={handleExtractBrand}
-                  >
-                    <Globe size={12} /> {extractingBrand ? '…' : 'Pull'}
-                  </button>
-                  <label
-                    className="btn btn-secondary btn-sm"
-                    style={{ cursor: extractingBrand ? 'wait' : 'pointer', margin: 0, padding: '6px 8px' }}
-                    title="Upload a client logo or profile pic (PNG, JPG, SVG) to extract brand colors and apply the logo"
-                  >
-                    <Upload size={12} />
+            {/* Collapsible Brand Match Drawer (shown on demand or when a brand is active) */}
+            {studioTab !== 'code' && (showBrandDrawer || brandContext) && (
+              <div className="ai-brand-drawer">
+                {showBrandDrawer && (
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/svg+xml"
-                      style={{ display: 'none' }}
-                      disabled={extractingBrand}
-                      onChange={handleExtractBrandFromImage}
+                      className="input"
+                      style={{ fontSize: 12, padding: '6px 9px', flex: 1, minWidth: 0, background: 'var(--bg-surface)' }}
+                      placeholder="Website or YouTube channel URL…"
+                      value={brandUrlInput}
+                      onChange={(e) => setBrandUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleExtractBrand();
+                        }
+                      }}
                     />
-                  </label>
-                </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={extractingBrand || !brandUrlInput.trim()}
+                      onClick={handleExtractBrand}
+                    >
+                      <Globe size={12} /> {extractingBrand ? '…' : 'Pull'}
+                    </button>
+                    <label
+                      className="btn btn-secondary btn-sm"
+                      style={{ cursor: extractingBrand ? 'wait' : 'pointer', margin: 0, padding: '6px 8px' }}
+                      title="Upload a client logo or profile pic (PNG, JPG, SVG)"
+                    >
+                      <Upload size={12} />
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/svg+xml"
+                        style={{ display: 'none' }}
+                        disabled={extractingBrand}
+                        onChange={handleExtractBrandFromImage}
+                      />
+                    </label>
+                  </div>
+                )}
                 {brandContext && (
                   <div
                     style={{
-                      marginTop: 6,
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 6,
+                      gap: 7,
                       fontSize: 11.5,
                       background: 'var(--bg-surface)',
-                      padding: '6px 8px',
-                      borderRadius: 8,
+                      padding: '8px 10px',
+                      borderRadius: 10,
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                         {brandContext.logoUrl && (
-                          <span
-                            style={{
-                              padding: '2px 5px',
-                              borderRadius: 5,
-                              background: '#ffffff',
-                              border: '1px solid var(--border-subtle)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <img
-                              src={brandContext.logoUrl}
-                              alt={brandContext.brandName || 'Brand logo'}
-                              style={{ maxHeight: 16, maxWidth: 54, objectFit: 'contain', display: 'block' }}
-                            />
-                          </span>
+                          <img
+                            src={brandContext.logoUrl}
+                            alt={brandContext.brandName || 'Brand logo'}
+                            style={{ maxHeight: 18, maxWidth: 60, objectFit: 'contain', display: 'block', flexShrink: 0 }}
+                          />
                         )}
                         {brandContext.headerBg && (
                           <span
                             title={`Header: ${brandContext.headerBg}`}
                             style={{
-                              width: 12,
-                              height: 12,
+                              width: 11,
+                              height: 11,
                               borderRadius: 99,
                               background: brandContext.headerBg,
-                              border: '1px solid rgba(0,0,0,0.18)',
+                              border: '1px solid rgba(0,0,0,0.16)',
                               flexShrink: 0,
                             }}
                           />
@@ -1919,22 +1960,22 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                         <span
                           title={`Primary: ${brandContext.accentPrimary || ''}`}
                           style={{
-                            width: 12,
-                            height: 12,
+                            width: 11,
+                            height: 11,
                             borderRadius: 99,
                             background: brandContext.accentPrimary || '#FA6F61',
-                            border: '1px solid rgba(0,0,0,0.15)',
+                            border: '1px solid rgba(0,0,0,0.14)',
                             flexShrink: 0,
                           }}
                         />
                         <span
                           title={`Secondary: ${brandContext.accentSecondary || ''}`}
                           style={{
-                            width: 12,
-                            height: 12,
+                            width: 11,
+                            height: 11,
                             borderRadius: 99,
                             background: brandContext.accentSecondary || '#1F6B5C',
-                            border: '1px solid rgba(0,0,0,0.15)',
+                            border: '1px solid rgba(0,0,0,0.14)',
                             flexShrink: 0,
                           }}
                         />
@@ -1960,7 +2001,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                           style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '4px 8px' }}
                           disabled={saving || generating}
                           onClick={handleApplyBrandInstant}
-                          title="Apply colors, fonts, and bare logo immediately in 0 seconds (no AI tokens)"
+                          title="Apply colors, fonts, and bare logo immediately in 0 seconds"
                         >
                           <Zap size={12} /> {saving ? 'Applying…' : 'Apply Instant (0s)'}
                         </button>
@@ -1988,125 +2029,115 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </div>
             )}
 
-            {/* TAB 1: BUILT-IN ENCRYPTED API KEY CHAT */}
+            {/* TAB 1: BUILT-IN AI DESIGNER CHAT */}
             {studioTab === 'chat' && (
               <div className="ai-chat-pane">
-                {/* Model Selector Bar */}
-                <div className="ai-model-bar">
-                  {providers.length > 0 ? (
-                    <select
-                      className="input"
-                      style={{ fontSize: 12, padding: '6px 8px', flex: 1 }}
-                      value={selectedProviderId}
-                      onChange={(e) => setSelectedProviderId(e.target.value)}
-                    >
-                      {providers.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label} · {p.model}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ flex: 1, justifyContent: 'center' }}
-                      onClick={() => setShowLlmModal(true)}
-                    >
-                      <KeyRound size={13} /> Connect LLM API Key (Encrypted)
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setShowLlmModal(true)}
-                    title="Manage server-encrypted LLM API keys"
-                  >
-                    <KeyRound size={13} />
-                  </button>
-                </div>
-
                 {/* Chat Thread */}
                 <div className="ai-chat-messages" ref={chatScrollRef}>
-                  {draft.chatHistory.length === 0 ? (
-                    <div className="ai-chat-empty">
-                      <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                        Describe the exact report design you want.{' '}
-                        {selectedProvider
-                          ? `Using ${selectedProvider.label} (${selectedProvider.model}).`
-                          : 'Connect an API key above, or switch to the BYO Chat tab to use your own external AI chat.'}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {draft.chatHistory.length === 0 && !pendingTurn && !generating ? (
+                    <div className="ai-chat-welcome">
+                      <div className="ai-chat-welcome-icon">
+                        <Sparkles size={18} />
+                      </div>
+                      <div>
+                        <h4>Design with AI</h4>
+                        <p>
+                          Describe any layout, visual style, or metrics, or paste a screenshot or logo below.
+                        </p>
+                      </div>
+                      <div className="ai-idea-pills">
                         {PROMPT_IDEAS.map((sp) => (
                           <button
                             key={sp.title}
                             type="button"
-                            className="ai-starter-chip"
+                            className="ai-idea-pill"
                             disabled={generating}
-                            onClick={() => {
-                              setPromptInput(sp.prompt);
-                            }}
+                            onClick={() => setPromptInput(sp.prompt)}
+                            title={sp.prompt}
                           >
-                            <strong>{sp.title}</strong>
-                            <span>{sp.prompt}</span>
+                            <Sparkles size={11} style={{ color: 'var(--coral-dark)' }} />
+                            <span>{sp.title}</span>
                           </button>
                         ))}
                       </div>
                     </div>
                   ) : (
-                    draft.chatHistory.map((m) => {
-                      const matchingVer = m.versionId
-                        ? draft.versions.find((v) => v.id === m.versionId)
-                        : undefined;
-                      return (
-                        <div key={m.id} className={`ai-chat-bubble ${m.role}`}>
-                          <div className="ai-chat-bubble-meta">
-                            <span>{m.role === 'user' ? 'You' : m.providerLabel || 'AI Designer'}</span>
-                            <span>{formatRelativeTime(m.createdAt)}</span>
+                    <>
+                      {draft.chatHistory.map((m) => {
+                        const matchingVer = m.versionId
+                          ? draft.versions.find((v) => v.id === m.versionId)
+                          : undefined;
+                        return (
+                          <div key={m.id} className={`ai-chat-bubble ${m.role}`}>
+                            <div className="ai-chat-bubble-meta">
+                              <span>{m.role === 'user' ? 'You' : m.providerLabel || 'AI Designer'}</span>
+                              <span>{formatRelativeTime(m.createdAt)}</span>
+                            </div>
+                            <div className="ai-chat-bubble-body">{m.content}</div>
+                            {m.imageCount && m.imageCount > 0 && (
+                              <div>
+                                <span className="ai-chat-img-pill">
+                                  <ImagePlus size={11} /> {m.imageCount} image{m.imageCount === 1 ? '' : 's'} attached
+                                </span>
+                              </div>
+                            )}
+                            {matchingVer && (
+                              <div style={{ marginTop: 7, display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ fontSize: 11, padding: '2px 7px', color: 'var(--ink-muted)' }}
+                                  onClick={() => handleRestoreVersion(matchingVer)}
+                                >
+                                  <RotateCcw size={11} /> Restore version
+                                </button>
+                              </div>
+                            )}
                           </div>
-                          <div className="ai-chat-bubble-body">{m.content}</div>
-                          {m.imageCount && m.imageCount > 0 && (
+                        );
+                      })}
+                      {pendingTurn && (
+                        <div className="ai-chat-bubble user">
+                          <div className="ai-chat-bubble-meta">
+                            <span>You</span>
+                            <span>Just now</span>
+                          </div>
+                          <div className="ai-chat-bubble-body">{pendingTurn.prompt}</div>
+                          {pendingTurn.imageCount > 0 && (
                             <div>
                               <span className="ai-chat-img-pill">
-                                <ImagePlus size={11} /> {m.imageCount} image{m.imageCount === 1 ? '' : 's'} attached
+                                <ImagePlus size={11} /> {pendingTurn.imageCount} image{pendingTurn.imageCount === 1 ? '' : 's'} attached
                               </span>
                             </div>
                           )}
-                          {matchingVer && (
-                            <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end' }}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                style={{ fontSize: 11, padding: '2px 7px' }}
-                                onClick={() => handleRestoreVersion(matchingVer)}
-                              >
-                                <RotateCcw size={11} /> Restore version
-                              </button>
-                            </div>
-                          )}
                         </div>
-                      );
-                    })
+                      )}
+                    </>
                   )}
                   {generating && (
-                    <div className="ai-chat-bubble assistant">
-                      <div className="ai-chat-bubble-meta">
-                        <span>{selectedProvider ? selectedProvider.label : 'AI'}</span>
+                    <div className="ai-chat-live-card">
+                      <div className="ai-chat-bubble-meta" style={{ marginBottom: 0 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: 'var(--ink-primary)' }}>
+                          <span className="ai-live-pulse-dot" />
+                          <span>{selectedProvider ? selectedProvider.label : 'AI Designer'}</span>
+                        </span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                           <span className="tabular">{generatingSeconds}s</span>
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            style={{ fontSize: 10.5, padding: '1px 6px', height: 'auto', color: 'var(--coral-dark)' }}
+                            style={{ fontSize: 11, padding: '1px 6px', height: 'auto', color: 'var(--coral-dark)' }}
                             onClick={handleCancelGeneration}
                           >
-                            Cancel
+                            Stop
                           </button>
                         </span>
                       </div>
-                      <div className="ai-chat-bubble-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <RefreshCw size={13} className="spin" />
-                        <span>{generatingStage || 'Building live HTML & Chart.js wired to your UNO Data SDK…'}</span>
+                      <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                        {generatingStage || 'Designing custom report wired to live UNO Data…'}
+                      </div>
+                      <div className="ai-shimmer-track">
+                        <div className="ai-shimmer-bar" />
                       </div>
                     </div>
                   )}
@@ -2122,7 +2153,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      style={{ marginTop: 6, width: '100%', justifyContent: 'center' }}
+                      style={{ marginTop: 7, width: '100%', justifyContent: 'center' }}
                       disabled={generating}
                       onClick={() =>
                         handleGenerate(
@@ -2136,91 +2167,145 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   </div>
                 )}
 
-                {/* Prompt Composer */}
-                <div
-                  className={`ai-chat-composer${chatDragOver ? ' drag-over' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!chatDragOver) setChatDragOver(true);
-                  }}
-                  onDragLeave={(e) => {
-                    if (e.currentTarget === e.target) setChatDragOver(false);
-                  }}
-                  onDrop={(e) => handleImageDrop(e, 'chat')}
-                >
-                  {chatImages.length > 0 && (
-                    <div className="ai-chat-attachments">
-                      {chatImages.map((img, idx) => (
-                        <div
-                          key={`${img.name || 'img'}-${idx}`}
-                          className="ai-chat-attachment-thumb"
-                          title={img.name || `Image ${idx + 1}`}
-                        >
-                          <img src={img.dataUrl} alt={img.name || `Attached image ${idx + 1}`} />
-                          <button
-                            type="button"
-                            className="ai-chat-attachment-remove"
-                            aria-label="Remove attached image"
-                            disabled={generating}
-                            onClick={() => setChatImages((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <X size={11} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <textarea
-                    className="input"
-                    rows={3}
-                    placeholder={
-                      draft.htmlCode
-                        ? 'Ask for design or data edits, or paste/drop a screenshot or logo (e.g. "Match this layout" or "Add this logo")…'
-                        : 'Describe your dream dashboard layout, or paste/drop a mockup screenshot or logo…'
-                    }
-                    value={promptInput}
-                    disabled={generating}
-                    onChange={(e) => setPromptInput(e.target.value)}
-                    onPaste={(e) => handleImagePaste(e, 'chat')}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleGenerate();
-                      }
+                {/* Unified Floating AI Composer Card */}
+                <div className="ai-composer-shell">
+                  <div
+                    className={`ai-composer-card${chatDragOver ? ' drag-over' : ''}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!chatDragOver) setChatDragOver(true);
                     }}
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 8 }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <label
-                        className={`ai-chat-attach-btn${generating || chatImages.length >= MAX_CHAT_IMAGES ? ' disabled' : ''}`}
-                        title="Upload screenshots, mockups, or logos (PNG, JPG, WebP, GIF, up to 4)"
-                      >
-                        <ImagePlus size={13} />
-                        <span>{chatImages.length > 0 ? `${chatImages.length}/${MAX_CHAT_IMAGES}` : 'Image'}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/gif"
-                          multiple
-                          disabled={generating || chatImages.length >= MAX_CHAT_IMAGES}
-                          style={{ display: 'none' }}
-                          onChange={(e) => {
-                            void addImageFiles(e.target.files, 'chat');
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
-                      <span style={{ fontSize: 11, color: 'var(--ink-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        Paste or drop images
-                      </span>
+                    onDragLeave={(e) => {
+                      if (e.currentTarget === e.target) setChatDragOver(false);
+                    }}
+                    onDrop={(e) => handleImageDrop(e, 'chat')}
+                  >
+                    {chatImages.length > 0 && (
+                      <div className="ai-chat-attachments">
+                        {chatImages.map((img, idx) => (
+                          <div
+                            key={`${img.name || 'img'}-${idx}`}
+                            className="ai-chat-attachment-thumb"
+                            title={img.name || `Image ${idx + 1}`}
+                          >
+                            <img src={img.dataUrl} alt={img.name || `Attached image ${idx + 1}`} />
+                            <button
+                              type="button"
+                              className="ai-chat-attachment-remove"
+                              aria-label="Remove attached image"
+                              disabled={generating}
+                              onClick={() => setChatImages((prev) => prev.filter((_, i) => i !== idx))}
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <textarea
+                      className="ai-composer-textarea"
+                      rows={2}
+                      placeholder={
+                        draft.htmlCode
+                          ? 'Ask for edits, or paste/drop a screenshot or logo…'
+                          : 'Describe your report, or paste/drop a mockup or logo…'
+                      }
+                      value={promptInput}
+                      disabled={generating}
+                      onChange={(e) => setPromptInput(e.target.value)}
+                      onPaste={(e) => handleImagePaste(e, 'chat')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleGenerate();
+                        }
+                      }}
+                    />
+
+                    <div className="ai-composer-footer">
+                      <div className="ai-composer-tools">
+                        <label
+                          className={`ai-composer-icon-btn${chatImages.length > 0 ? ' active' : ''}${
+                            generating || chatImages.length >= MAX_CHAT_IMAGES ? ' disabled' : ''
+                          }`}
+                          title="Upload screenshots, mockups, or logos (PNG, JPG, WebP, GIF, up to 4)"
+                        >
+                          <ImagePlus size={14} />
+                          {chatImages.length > 0 && <span>{chatImages.length}</span>}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            multiple
+                            disabled={generating || chatImages.length >= MAX_CHAT_IMAGES}
+                            style={{ display: 'none' }}
+                            onChange={(e) => {
+                              void addImageFiles(e.target.files, 'chat');
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+
+                        <div className="ai-composer-model-wrap">
+                          {providers.length > 0 ? (
+                            <select
+                              className="ai-composer-model-select"
+                              value={selectedProviderId}
+                              onChange={(e) => setSelectedProviderId(e.target.value)}
+                              title="Select AI model"
+                              aria-label="Select AI model"
+                            >
+                              {providers.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.model} · {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <button
+                              type="button"
+                              className="ai-composer-icon-btn"
+                              style={{ color: 'var(--coral-dark)' }}
+                              onClick={() => setShowLlmModal(true)}
+                            >
+                              <KeyRound size={12} /> Connect AI
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="ai-composer-icon-btn"
+                          onClick={() => setShowLlmModal(true)}
+                          title="Manage connected AI models"
+                        >
+                          <KeyRound size={13} />
+                        </button>
+                      </div>
+
+                      {generating ? (
+                        <button
+                          type="button"
+                          className="ai-composer-stop-btn"
+                          onClick={handleCancelGeneration}
+                          title="Stop generating"
+                          aria-label="Stop generating"
+                        >
+                          <Square size={12} fill="currentColor" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ai-composer-send-btn"
+                          disabled={!promptInput.trim() && chatImages.length === 0}
+                          onClick={() => handleGenerate()}
+                          title={draft.htmlCode ? 'Send edit (Enter)' : 'Build report (Enter)'}
+                          aria-label={draft.htmlCode ? 'Send edit' : 'Build report'}
+                        >
+                          <ArrowUp size={16} strokeWidth={2.25} />
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={generating || (!promptInput.trim() && chatImages.length === 0)}
-                      onClick={() => handleGenerate()}
-                    >
-                      <Send size={13} /> {generating ? 'Designing…' : draft.htmlCode ? 'Update' : 'Generate'}
-                    </button>
                   </div>
                 </div>
               </div>
@@ -2374,32 +2459,14 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           </aside>
         )}
 
-        {/* Right Live Sandboxed Canvas */}
+        {/* Right Full-Bleed Live Preview Canvas */}
         <section className="ai-studio-canvas">
-          <div className="ai-canvas-statusbar">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <ShieldCheck size={13} style={{ color: 'var(--teal)' }} />
-              Sandboxed Live Preview
-              {draft.accountScope.length > 0 && (
-                <span className="pill" style={{ fontSize: 10.5 }}>
-                  Scoped: {draft.accountScope.join(', ')}
-                </span>
-              )}
-              {draft.clientScope && (
-                <span className="pill" style={{ fontSize: 10.5 }}>
-                  Client: {draft.clientScope}
-                </span>
-              )}
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--ink-muted)' }}>
-              {frameLoading && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--teal)' }}>
-                  <RefreshCw size={12} className="spin" /> Querying live Postgres data…
-                </span>
-              )}
-              <span>Layout: {draft.layoutMode === 'portrait_letter' ? 'Portrait Letter' : '16:9 Landscape'}</span>
-            </span>
-          </div>
+          {frameLoading && (
+            <div className="ai-canvas-sync-pill">
+              <RefreshCw size={12} className="spin" />
+              <span>Syncing live data…</span>
+            </div>
+          )}
 
           {runtimeError && (
             <div
@@ -2409,7 +2476,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 justifyContent: 'space-between',
                 gap: 10,
                 flexWrap: 'wrap',
-                padding: '8px 14px',
+                padding: '9px 16px',
                 background: '#FEF2F2',
                 borderBottom: '1px solid #FECACA',
                 color: '#991B1B',
@@ -2462,7 +2529,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           <div className="ai-canvas-stage">
             {loadingDashboard ? (
               <div className="ai-canvas-empty">
-                <RefreshCw size={24} className="spin" style={{ color: 'var(--teal)', marginBottom: 12 }} />
+                <RefreshCw size={22} className="spin" style={{ color: 'var(--teal)', marginBottom: 12 }} />
                 <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>Loading saved report…</div>
               </div>
             ) : draft.htmlCode.trim() ? (
@@ -2477,28 +2544,39 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               />
             ) : generating ? (
               <div className="ai-canvas-empty">
-                <div
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: 16,
-                    background: 'var(--blush)',
-                    color: 'var(--coral-dark)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginBottom: 14,
-                  }}
-                >
-                  <RefreshCw size={24} className="spin" />
+                <div className="ai-canvas-progress-card">
+                  <div className="ai-wireframe-preview" aria-hidden="true">
+                    <div className="ai-wireframe-block" style={{ height: 14, width: '48%' }} />
+                    <div className="ai-wireframe-kpis">
+                      <div className="ai-wireframe-block" style={{ height: 42 }} />
+                      <div className="ai-wireframe-block" style={{ height: 42 }} />
+                      <div className="ai-wireframe-block" style={{ height: 42 }} />
+                    </div>
+                    <div className="ai-wireframe-block" style={{ height: 78 }} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: '0 0 5px', fontSize: 17, fontWeight: 600, letterSpacing: '-0.015em' }}>
+                      Designing your custom report
+                    </h3>
+                    <p style={{ margin: 0, color: 'var(--ink-muted)', fontSize: 13 }}>
+                      {generatingStage || 'Crafting layout, visuals, and live UNO Data queries…'}
+                      <span className="tabular" style={{ marginLeft: 6, opacity: 0.8 }}>
+                        ({generatingSeconds}s)
+                      </span>
+                    </p>
+                  </div>
+                  <div className="ai-shimmer-track">
+                    <div className="ai-shimmer-bar" />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ color: 'var(--ink-muted)' }}
+                    onClick={handleCancelGeneration}
+                  >
+                    Stop generating
+                  </button>
                 </div>
-                <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Designing Your Custom Report</h3>
-                <p style={{ maxWidth: 460, margin: '0 auto 14px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
-                  {generatingStage || 'Crafting layout, visuals, and live UNO Data queries…'} ({generatingSeconds}s)
-                </p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleCancelGeneration}>
-                  Cancel
-                </button>
               </div>
             ) : (
               <div className="ai-canvas-empty">
