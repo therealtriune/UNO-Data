@@ -21,7 +21,7 @@ export async function sendResendEmail(
     return {
       sent: false,
       provider: 'none',
-      warning: 'RESEND_API_KEY is not configured in Railway yet — share link copied/available manually.',
+      warning: 'Email delivery is not configured in UNO Data yet. Share link is available manually.',
     };
   }
 

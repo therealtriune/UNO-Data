@@ -24,6 +24,11 @@ export interface DashboardTheme {
   fontFamily: DashboardFontFamily;
   borderRadius: number; // px: 6 | 12 | 20
   cardStyle: DashboardCardStyle;
+  headerBg?: string;
+  headerText?: string;
+  customFontHeading?: string;
+  customFontBody?: string;
+  googleFontsUrl?: string;
   logoUrl?: string; // data URI or HTTPS URL
   brandName?: string;
   headerEyebrow?: string;

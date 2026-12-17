@@ -46,10 +46,10 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   ai_dashboards: {
     title: 'AI Dashboards',
-    subtitle: 'Design unlimited bespoke live dashboards using your own LLM (ChatGPT, Claude, Gemini, Perplexity, OpenRouter)',
+    subtitle: 'Design unlimited bespoke live UNO Data reports powered by your connected AI models',
   },
   dashboards: {
-    title: 'UNO Data Studio (Legacy)',
+    title: 'UNO Data Studio',
     subtitle: 'Build custom white-label reports, share securely to any email, and export 16:9 or Portrait PDFs',
   },
   sources: {
@@ -58,19 +58,19 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   api: {
     title: 'API & Query Explorer',
-    subtitle: 'Unified /api/v1/all REST, CSV, and Google Sheets IMPORTDATA query builder',
+    subtitle: 'Unified UNO Data /api/v1/all REST, CSV, and spreadsheet query builder',
   },
   destinations: {
     title: 'Destinations',
-    subtitle: 'Push blended datasets to Google Sheets, PostgreSQL, BigQuery, and Looker Studio',
+    subtitle: 'Push blended UNO Data datasets to spreadsheets, SQL databases, cloud warehouses, and BI views',
   },
   schedules: {
     title: 'Schedules & Sync Runs',
-    subtitle: 'Automated cron jobs and execution audit logs',
+    subtitle: 'Automated UNO Data cron jobs and execution audit logs',
   },
   settings: {
     title: 'API Keys & Settings',
-    subtitle: 'Manage API keys, OAuth developer callbacks, and infrastructure health',
+    subtitle: 'Manage UNO Data API keys, MCP access, OAuth callbacks, and workspace health',
   },
 };
 
@@ -428,7 +428,7 @@ const AdminApp: React.FC = () => {
                 </div>
                 <ul>
                   <li>Reads campaign spend, impressions, clicks, sessions, conversions, and attributed revenue.</li>
-                  <li>Syncs blended reports to Looker Studio, Google Sheets, PostgreSQL, and BigQuery.</li>
+                  <li>Syncs blended reports to UNO Data dashboards, spreadsheets, SQL databases, and cloud warehouses.</li>
                   <li>Encrypts all OAuth tokens at rest with AES-256-GCM; never sells or shares data with third parties.</li>
                 </ul>
               </div>
@@ -570,7 +570,7 @@ const AdminApp: React.FC = () => {
           <div className="driver-pill">
             <span>
               <span className="status-dot" />
-              {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'PGlite (Local)'}
+              {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'UNO Data Local'}
             </span>
             <Database size={13} />
           </div>

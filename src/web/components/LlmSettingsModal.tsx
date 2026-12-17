@@ -258,7 +258,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
               LLM Models &amp; Encrypted API Keys
             </h3>
             <p className="panel-sub" style={{ marginTop: 4 }}>
-              Connect Anthropic (Claude), OpenAI (ChatGPT), Google Gemini, OpenRouter, or Perplexity — with live model discovery directly from each provider.
+              Connect your preferred AI provider API key with live model discovery for UNO Data AI Dashboards.
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -284,9 +284,9 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
             <ShieldCheck size={18} style={{ color: 'var(--teal)', flexShrink: 0, marginTop: 2 }} />
             <div>
               <strong>Server-side AES-256-GCM Encryption &amp; Zero-Data-Leakage Architecture:</strong>{' '}
-              Your LLM keys are encrypted on the server inside PostgreSQL — never stored in browser{' '}
-              <code>localStorage</code> and never sent back to the client. When generating dashboards, the LLM only
-              receives schema metadata (metric/dimension IDs), never your raw Google Ads/GA4 numbers.
+              Your AI model keys are encrypted on the server inside UNO Data, never stored in browser{' '}
+              <code>localStorage</code> and never sent back to the client. When generating dashboards, the model only
+              receives schema metadata (metric/dimension IDs), never your raw account numbers.
             </div>
           </div>
 
@@ -306,7 +306,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                 }}
               >
                 No API keys saved yet. Add a provider below, or use the <strong>BYO Chat</strong> tab in the
-                studio to paste HTML directly from ChatGPT, Claude, Gemini, or Perplexity without an API key.
+                UNO Data studio to paste HTML directly from an external AI chat without an API key.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

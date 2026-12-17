@@ -325,8 +325,8 @@ export const OverviewPage: React.FC<Props> = ({
             </h2>
             <p>
               Connect live Meta Ads, Google Ads, Microsoft Ads, GA4, Google Search Console, TikTok, LinkedIn, Shopify,
-              WooCommerce, Stripe, Klaviyo, HubSpot, and Salesforce accounts — or load our Sandbox Demo Stack to test the
-              Unified API, Granular Breakdowns, Google Sheets formulas, and Looker Studio views immediately.
+              WooCommerce, Stripe, Klaviyo, HubSpot, and Salesforce accounts, or load our Sandbox Demo Stack to test
+              UNO Data dashboards, Unified API, and Granular Breakdowns immediately.
             </p>
           </div>
           <div className="flex-row">

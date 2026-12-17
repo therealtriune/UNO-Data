@@ -137,16 +137,17 @@ const InlineEditableText: React.FC<InlineEditProps> = ({
   );
 };
 
-export function fontStackFor(family: DashboardTheme['fontFamily']): string {
+export function fontStackFor(family: DashboardTheme['fontFamily'], customFont?: string): string {
+  const prefix = customFont ? `'${customFont.replace(/'/g, '')}', ` : '';
   switch (family) {
     case 'editorial':
-      return "Georgia, 'Times New Roman', serif";
+      return `${prefix}Georgia, 'Times New Roman', serif`;
     case 'geometric':
-      return "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      return `${prefix}'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
     case 'mono':
-      return "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
+      return `${prefix}'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace`;
     default:
-      return "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      return `${prefix}'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
   }
 }
 
@@ -201,12 +202,48 @@ export const DashboardCanvas: React.FC<Props> = ({
 }) => {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
 
-  const fontStack = fontStackFor(theme.fontFamily);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [theme.logoUrl]);
+
+  // Dynamically load extracted Google Fonts when a website brand theme provides one
+  useEffect(() => {
+    const gfUrl = theme.googleFontsUrl?.trim();
+    if (!gfUrl || !gfUrl.startsWith('https://fonts.googleapis.com/')) return;
+    const linkId = 'uno-studio-brand-gfonts';
+    let linkEl = document.getElementById(linkId) as HTMLLinkElement | null;
+    if (!linkEl) {
+      linkEl = document.createElement('link');
+      linkEl.id = linkId;
+      linkEl.rel = 'stylesheet';
+      document.head.appendChild(linkEl);
+    }
+    if (linkEl.href !== gfUrl) {
+      linkEl.href = gfUrl;
+    }
+  }, [theme.googleFontsUrl]);
+
+  const fontStack = fontStackFor(theme.fontFamily, theme.customFontBody);
+  const headingFontStack = fontStackFor(theme.fontFamily, theme.customFontHeading || theme.customFontBody);
   const activePage = pages.find((p) => p.id === activePageId) || pages[0];
 
   const defaultEyebrow = [theme.brandName?.trim(), clientScope].filter(Boolean).join(' · ');
   const resolvedEyebrow = theme.headerEyebrow !== undefined ? theme.headerEyebrow.trim() : defaultEyebrow;
+
+  const hasBrandBanner = Boolean(theme.headerBg);
+  const hdrPrimaryColor = hasBrandBanner ? theme.headerText || '#FFFFFF' : theme.textPrimary;
+  const hdrMutedColor = hasBrandBanner
+    ? theme.headerText === '#111827'
+      ? 'rgba(17, 24, 39, 0.72)'
+      : 'rgba(255, 255, 255, 0.78)'
+    : theme.textMuted;
+  const hdrEyebrowColor = hasBrandBanner
+    ? theme.headerText === '#111827'
+      ? theme.accentPrimary
+      : theme.accentSecondary
+    : theme.accentPrimary;
 
   const renderPageSheet = (page: DashboardPage, pageIndex: number, isPrintAll: boolean) => {
     const canEditInline = Boolean(editable && !isPrintAll);
@@ -228,16 +265,42 @@ export const DashboardCanvas: React.FC<Props> = ({
       >
         {theme.showHeader !== false && (
           <header
-            className="studio-sheet-header"
-            style={{ borderBottom: `1px solid ${theme.borderColor}` }}
+            className={`studio-sheet-header${hasBrandBanner ? ' has-brand-banner' : ''}`}
+            style={
+              hasBrandBanner
+                ? {
+                    background: theme.headerBg,
+                    color: hdrPrimaryColor,
+                    borderBottom: `3px solid ${theme.accentSecondary}`,
+                  }
+                : { borderBottom: `1px solid ${theme.borderColor}` }
+            }
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>
-              {theme.logoUrl && (
-                <img
-                  src={theme.logoUrl}
-                  alt={theme.brandName || title}
-                  style={{ maxHeight: 38, maxWidth: 140, objectFit: 'contain', borderRadius: 6 }}
-                />
+              {theme.logoUrl && !logoFailed && (
+                <div
+                  className="studio-sheet-logo-wrap"
+                  style={
+                    hasBrandBanner
+                      ? {
+                          background: 'rgba(255, 255, 255, 0.94)',
+                          padding: '5px 10px',
+                          borderRadius: Math.min(theme.borderRadius, 10),
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }
+                      : { display: 'inline-flex', alignItems: 'center', flexShrink: 0 }
+                  }
+                >
+                  <img
+                    src={theme.logoUrl}
+                    alt={theme.brandName || title}
+                    onError={() => setLogoFailed(true)}
+                    style={{ maxHeight: 38, maxWidth: 160, width: 'auto', objectFit: 'contain', display: 'block' }}
+                  />
+                </div>
               )}
               <div style={{ minWidth: 0, flex: 1 }}>
                 {(resolvedEyebrow || (canEditInline && onUpdateEyebrow)) && (
@@ -254,7 +317,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                         fontWeight: 700,
                         textTransform: 'uppercase',
                         letterSpacing: '0.1em',
-                        color: theme.accentPrimary,
+                        color: hdrEyebrowColor,
                       }}
                     />
                   </div>
@@ -265,7 +328,8 @@ export const DashboardCanvas: React.FC<Props> = ({
                     fontSize: 22,
                     fontWeight: 700,
                     letterSpacing: '-0.02em',
-                    color: theme.textPrimary,
+                    fontFamily: headingFontStack,
+                    color: hdrPrimaryColor,
                     display: 'flex',
                     alignItems: 'baseline',
                     flexWrap: 'wrap',
@@ -284,12 +348,18 @@ export const DashboardCanvas: React.FC<Props> = ({
                       fontSize: 22,
                       fontWeight: 700,
                       letterSpacing: '-0.02em',
-                      color: theme.textPrimary,
+                      fontFamily: headingFontStack,
+                      color: hdrPrimaryColor,
                     }}
                   />
                   {(pages.length > 1 || page.title.trim()) && (page.title.trim() || (canEditInline && onUpdatePageHeader)) && (
                     <>
-                      <span style={{ color: theme.borderColor, fontWeight: 400 }} aria-hidden="true">|</span>
+                      <span
+                        style={{ color: hasBrandBanner ? hdrMutedColor : theme.borderColor, fontWeight: 400 }}
+                        aria-hidden="true"
+                      >
+                        |
+                      </span>
                       <InlineEditableText
                         value={page.title}
                         placeholder="+ Add section title"
@@ -299,7 +369,8 @@ export const DashboardCanvas: React.FC<Props> = ({
                         inputMinWidth={150}
                         style={{
                           fontWeight: 500,
-                          color: theme.textMuted,
+                          fontFamily: headingFontStack,
+                          color: hdrMutedColor,
                           fontSize: 18,
                         }}
                       />
@@ -317,7 +388,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                       inputMinWidth={240}
                       style={{
                         fontSize: 12.5,
-                        color: theme.textMuted,
+                        color: hdrMutedColor,
                       }}
                     />
                   </div>
@@ -333,15 +404,15 @@ export const DashboardCanvas: React.FC<Props> = ({
                   fontWeight: 600,
                   padding: '5px 10px',
                   borderRadius: 999,
-                  background: theme.cardBg,
-                  border: `1px solid ${theme.borderColor}`,
-                  color: theme.textPrimary,
+                  background: hasBrandBanner ? 'rgba(255, 255, 255, 0.16)' : theme.cardBg,
+                  border: hasBrandBanner ? '1px solid rgba(255, 255, 255, 0.28)' : `1px solid ${theme.borderColor}`,
+                  color: hdrPrimaryColor,
                 }}
               >
                 {dateLabel}
               </div>
               {pages.length > 1 && (
-                <div style={{ fontSize: 11, color: theme.textMuted, marginTop: 4 }}>
+                <div style={{ fontSize: 11, color: hdrMutedColor, marginTop: 4 }}>
                   Page {pageIndex + 1} of {pages.length}
                 </div>
               )}

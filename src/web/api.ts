@@ -219,7 +219,13 @@ export const api = {
         mode: 'light' | 'dark';
         detectedColors: string[];
         fontFamily: import('../shared/dashboards').DashboardFontFamily;
+        headingFont: string | null;
+        bodyFont: string | null;
+        googleFontsUrl: string | null;
+        headerBg: string | null;
+        headerText: string | null;
         logoUrl: string | null;
+        logoOriginalUrl: string | null;
         stylesheetsScanned: number;
       };
     }>('/api/dashboards/extract-theme', {

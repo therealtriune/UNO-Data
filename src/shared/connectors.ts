@@ -80,7 +80,7 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     oauthEnvVars: ['MICROSOFT_ADS_CLIENT_ID', 'MICROSOFT_ADS_CLIENT_SECRET', 'MICROSOFT_ADS_DEVELOPER_TOKEN'],
     manualFields: [
       { key: 'refreshToken', label: 'Microsoft OAuth Refresh Token', placeholder: 'M.C5...', secret: true, required: true },
-      { key: 'developerToken', label: 'Developer Token (Optional if set in Railway)', placeholder: 'BBD37VB98', secret: true, required: false },
+      { key: 'developerToken', label: 'Developer Token (Optional if configured in UNO Data)', placeholder: 'BBD37VB98', secret: true, required: false },
       { key: 'customerId', label: 'Customer ID (CID)', placeholder: 'e.g. 142098765', required: true },
       { key: 'accountId', label: 'Account ID (AID)', placeholder: 'e.g. 180945123', required: true },
     ],

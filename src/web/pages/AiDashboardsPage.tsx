@@ -184,7 +184,15 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   // Brand URL extraction
   const [brandUrlInput, setBrandUrlInput] = useState('');
   const [extractingBrand, setExtractingBrand] = useState(false);
-  const [brandContext, setBrandContext] = useState<(Partial<DashboardTheme> & { sourceUrl?: string }) | null>(null);
+  const [brandContext, setBrandContext] = useState<
+    (Partial<DashboardTheme> & {
+      sourceUrl?: string;
+      mode?: 'light' | 'dark';
+      logoOriginalUrl?: string | null;
+      headingFont?: string | null;
+      bodyFont?: string | null;
+    }) | null
+  >(null);
 
   // BYO Chat (Copy Prompt / Paste HTML)
   const [byoGoal, setByoGoal] = useState('');
@@ -488,13 +496,38 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setExtractingBrand(true);
     try {
       const res = await api.extractDashboardTheme(brandUrlInput.trim());
-      setBrandContext({
+      const nextBrand = {
         ...res.theme,
         brandName: res.meta.brandName || res.theme.brandName,
-        logoUrl: res.meta.logoUrl || res.theme.logoUrl,
+        logoUrl: res.theme.logoUrl || res.meta.logoUrl || undefined,
+        logoOriginalUrl: res.meta.logoOriginalUrl,
+        headingFont: res.meta.headingFont,
+        bodyFont: res.meta.bodyFont,
+        googleFontsUrl: res.meta.googleFontsUrl || undefined,
+        headerBg: res.meta.headerBg || undefined,
+        headerText: res.meta.headerText || undefined,
+        mode: res.meta.mode,
         sourceUrl: res.meta.url,
-      });
-      onToast(`Brand theme extracted from ${res.meta.brandName || res.meta.url}!`, 'success');
+      };
+      setBrandContext(nextBrand);
+      if (draft) {
+        try {
+          const updated = await api.updateDashboard(draft.id, {
+            theme: {
+              ...res.theme,
+              logoUrl: res.theme.logoUrl || res.meta.logoUrl || draft.theme?.logoUrl,
+            },
+          });
+          setDraft(updated.dashboard);
+          setDashboards((prev) => prev.map((d) => (d.id === updated.dashboard.id ? updated.dashboard : d)));
+        } catch {
+          // Non-fatal if theme save fails; brandContext is still ready for generation
+        }
+      }
+      onToast(
+        `Matched ${res.meta.brandName || res.meta.url}${res.meta.logoUrl ? ' (logo & theme ready)' : ' (theme ready)'}!`,
+        'success'
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to extract website theme', 'error');
     } finally {
@@ -568,7 +601,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       });
       await navigator.clipboard.writeText(res.prompt);
       setByoCopied(true);
-      onToast('Copied! Paste into ChatGPT, Claude, Gemini, or Perplexity.', 'success');
+      onToast('Prompt copied! Paste it into your external AI chat.', 'success');
       setTimeout(() => setByoCopied(false), 3000);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to build prompt', 'error');
@@ -581,7 +614,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     if (!draft) return;
     const cleaned = extractPastedHtml(rawHtml);
     if (!cleaned || cleaned.length < 20) {
-      onToast('Paste the full HTML output from your LLM first.', 'error');
+      onToast('Paste the full HTML output from your AI assistant first.', 'error');
       return;
     }
     setSaving(true);
@@ -707,7 +740,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   <KeyRound size={12} /> Manage saved keys
                 </button>
               ) : (
-                <span className="ai-launchpad-hint">Use any connected API key or your own chat tab</span>
+                <span className="ai-launchpad-hint">Use any connected API key or your own external chat tab</span>
               )}
             </div>
             <div className="ai-model-selector-grid">
@@ -751,7 +784,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   )}
                 </div>
                 <div className="ai-model-tile-meta">
-                  <span>ChatGPT, Claude, Gemini or Perplexity tab</span>
+                  <span>Use any external AI chat tab</span>
                   <span>No API key</span>
                 </div>
               </button>
@@ -767,7 +800,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   </span>
                 </div>
                 <div className="ai-model-tile-meta">
-                  <span>Claude, OpenAI, Gemini, OpenRouter</span>
+                  <span>Add an encrypted API key</span>
                 </div>
               </button>
             </div>
@@ -1489,50 +1522,102 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     style={{
                       marginTop: 6,
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
+                      flexDirection: 'column',
+                      gap: 6,
                       fontSize: 11.5,
                       background: 'var(--bg-surface)',
-                      padding: '5px 8px',
+                      padding: '6px 8px',
                       borderRadius: 8,
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                      <span
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: 99,
-                          background: brandContext.accentPrimary || '#FA6F61',
-                          border: '1px solid rgba(0,0,0,0.15)',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: 99,
-                          background: brandContext.accentSecondary || '#1F6B5C',
-                          border: '1px solid rgba(0,0,0,0.15)',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {brandContext.brandName || brandContext.sourceUrl}
-                      </strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 5px' }}
-                      onClick={() => setBrandContext(null)}
-                      title="Clear brand theme"
-                    >
-                      <X size={12} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        {brandContext.logoUrl && (
+                          <span
+                            style={{
+                              padding: '2px 5px',
+                              borderRadius: 5,
+                              background: '#ffffff',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <img
+                              src={brandContext.logoUrl}
+                              alt={brandContext.brandName || 'Brand logo'}
+                              style={{ maxHeight: 16, maxWidth: 54, objectFit: 'contain', display: 'block' }}
+                            />
+                          </span>
+                        )}
+                        {brandContext.headerBg && (
+                          <span
+                            title={`Header: ${brandContext.headerBg}`}
+                            style={{
+                              width: 12,
+                              height: 12,
+                              borderRadius: 99,
+                              background: brandContext.headerBg,
+                              border: '1px solid rgba(0,0,0,0.18)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                        <span
+                          title={`Primary: ${brandContext.accentPrimary || ''}`}
+                          style={{
+                            width: 12,
+                            height: 12,
+                            borderRadius: 99,
+                            background: brandContext.accentPrimary || '#FA6F61',
+                            border: '1px solid rgba(0,0,0,0.15)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          title={`Secondary: ${brandContext.accentSecondary || ''}`}
+                          style={{
+                            width: 12,
+                            height: 12,
+                            borderRadius: 99,
+                            background: brandContext.accentSecondary || '#1F6B5C',
+                            border: '1px solid rgba(0,0,0,0.15)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {brandContext.brandName || brandContext.sourceUrl}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 5px', flexShrink: 0 }}
+                        onClick={() => setBrandContext(null)}
+                        title="Clear brand theme"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                    {draft.htmlCode && draft.htmlCode.trim() && providers.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ width: '100%', justifyContent: 'center', fontSize: 11.5, padding: '4px 8px' }}
+                        disabled={generating}
+                        onClick={() =>
+                          void handleGenerate(
+                            `Restyle this entire report to faithfully match the extracted brand design system from ${
+                              brandContext.brandName || brandContext.sourceUrl
+                            }: apply the exact page background, card surfaces, header banner, primary & secondary accent colors, 6-color chart palette, typography/Google Fonts, border radius, and embed the client logo prominently in the top report header. Preserve all live data queries and interactive controls.`
+                          )
+                        }
+                      >
+                        <Wand2 size={12} /> {generating ? 'Applying Brand…' : 'Apply Brand & Logo to Report'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1584,7 +1669,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                         Describe the exact report design you want.{' '}
                         {selectedProvider
                           ? `Using ${selectedProvider.label} (${selectedProvider.model}).`
-                          : 'Connect an API key above, or switch to the BYO Chat tab to use your existing ChatGPT / Claude / Gemini / Perplexity subscription.'}
+                          : 'Connect an API key above, or switch to the BYO Chat tab to use your own external AI chat.'}
                       </p>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                         {STARTER_PROMPTS.map((sp) => (
@@ -1704,7 +1789,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </div>
             )}
 
-            {/* TAB 2: BRING YOUR OWN CHAT (ZERO API KEY — ChatGPT / Claude / Gemini / Perplexity Web Tabs) */}
+            {/* TAB 2: BRING YOUR OWN CHAT (ZERO API KEY) */}
             {studioTab === 'byo' && (
               <div className="ai-byo-pane">
                 <div className="ai-byo-step">
@@ -1712,7 +1797,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   <div style={{ flex: 1 }}>
                     <strong>Copy UNO Data Builder Prompt</strong>
                     <p style={{ margin: '3px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
-                      Use your existing ChatGPT, Claude, Gemini, or Perplexity web subscription — no API key needed.
+                      Use your own external AI chat tab with zero API key required.
                     </p>
                     <textarea
                       className="input"
@@ -1729,7 +1814,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                           checked={byoIncludeCurrent}
                           onChange={(e) => setByoIncludeCurrent(e.target.checked)}
                         />
-                        Include current HTML so the LLM edits my existing design
+                        Include current HTML so the AI edits my existing design
                       </label>
                     )}
                     <button
@@ -1743,8 +1828,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                       {byoCopying
                         ? 'Building Prompt…'
                         : byoCopied
-                        ? 'Copied! Paste into ChatGPT / Claude / Gemini'
-                        : 'Copy Prompt for Your LLM Chat'}
+                        ? 'Copied! Paste into your AI chat'
+                        : 'Copy Prompt for External AI Chat'}
                     </button>
                   </div>
                 </div>
@@ -1752,16 +1837,16 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <div className="ai-byo-step">
                   <div className="ai-byo-step-num">2</div>
                   <div style={{ flex: 1 }}>
-                    <strong>Paste the LLM's HTML Reply</strong>
+                    <strong>Paste the HTML Reply</strong>
                     <p style={{ margin: '3px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
-                      Paste the entire reply (or <code>```html</code> block) below — UNO Data automatically wires it to
-                      live Postgres data.
+                      Paste the entire reply (or <code>```html</code> block) below and UNO Data automatically wires it to
+                      live data.
                     </p>
                     <textarea
                       className="input mono"
                       rows={8}
                       style={{ fontSize: 11.5 }}
-                      placeholder="Paste <!DOCTYPE html>... or the full ```html response from ChatGPT / Claude / Gemini / Perplexity here…"
+                      placeholder="Paste <!DOCTYPE html>... or the full ```html response from your AI chat here…"
                       value={byoPastedHtml}
                       onChange={(e) => setByoPastedHtml(e.target.value)}
                     />
@@ -1915,8 +2000,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Blank AI Canvas Ready</h3>
                 <p style={{ maxWidth: 480, margin: '0 auto 20px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
                   Pick a starter prompt on the left, describe your own custom design in <strong>AI Chat</strong>, or use{' '}
-                  <strong>BYO Chat</strong> to design in ChatGPT, Claude, Gemini, or Perplexity and paste the result
-                  straight here.
+                  <strong>BYO Chat</strong> to design in an external AI chat and paste the result straight into UNO Data.
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                   {providers.length > 0 ? (
@@ -1934,7 +2018,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                         <KeyRound size={14} /> Add Encrypted LLM Key
                       </button>
                       <button type="button" className="btn btn-secondary" onClick={() => setStudioTab('byo')}>
-                        <ClipboardCopy size={14} /> Use ChatGPT / Claude / Gemini (No Key)
+                        <ClipboardCopy size={14} /> Use External AI Chat (No Key)
                       </button>
                     </>
                   )}

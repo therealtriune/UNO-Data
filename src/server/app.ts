@@ -66,10 +66,10 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 <p>UNO Data does not access Gmail, Google Drive, Google Photos, Contacts, Calendar, or any personally identifiable end-user website visitor records.</p>
 
 <h2>2. How We Use Google User Data</h2>
-<p>Raw and aggregated Google user data is used exclusively to provide user-facing marketing reporting features inside UNO Data: normalizing cross-channel performance metrics, displaying charts and tables in the authenticated workspace, and syncing user-authorized reports to the user's own BI tools or spreadsheets (such as Looker Studio, Google Sheets, PostgreSQL, or BigQuery). Google user data is never used for targeted advertising, ad retargeting, creditworthiness/lending, or any purpose unrelated to providing the user-facing analytics service.</p>
+<p>Raw and aggregated Google user data is used exclusively to provide user-facing marketing reporting features inside UNO Data: normalizing cross-channel performance metrics, displaying charts and tables in the authenticated workspace, and syncing user-authorized reports to the user's own dashboards, spreadsheets, or databases. Google user data is never used for targeted advertising, ad retargeting, creditworthiness/lending, or any purpose unrelated to providing the user-facing analytics service.</p>
 
 <h2>3. Data Sharing &amp; Transfer</h2>
-<p>UNO Data does <strong>not</strong> sell, rent, trade, or transfer raw or aggregated Google user data to third parties, data brokers, or advertising networks. Data is stored only on our managed cloud hosting infrastructure (Railway PostgreSQL) strictly to operate the application, and is exported only to destinations explicitly configured and owned by the authorized user (such as their own Looker Studio reports, Google Sheets, or warehouse).</p>
+<p>UNO Data does <strong>not</strong> sell, rent, trade, or transfer raw or aggregated Google user data to third parties, data brokers, or advertising networks. Data is stored only on UNO Data managed cloud PostgreSQL infrastructure strictly to operate the application, and is exported only to destinations explicitly configured and owned by the authorized user (such as their own BI reports, spreadsheets, or warehouse).</p>
 
 <h2>4. Limited Use &amp; AI/ML Policy</h2>
 <div class="box">

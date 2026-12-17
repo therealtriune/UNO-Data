@@ -2315,6 +2315,12 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.studio-sheet-header.has-brand-banner {
+  margin: -24px -26px 4px;
+  padding: 20px 26px 18px;
+  border-radius: 15px 15px 0 0;
+}
+
 .studio-inline-edit {
   display: inline-flex;
   align-items: center;

@@ -624,7 +624,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       return res.json({
         ok: true,
         sent: false,
-        warning: 'Email delivery (RESEND_API_KEY) is not configured yet in Railway.',
+        warning: 'Email delivery is not configured yet in UNO Data.',
         devCode: process.env.NODE_ENV === 'production' ? undefined : code,
       });
     } catch (err) {

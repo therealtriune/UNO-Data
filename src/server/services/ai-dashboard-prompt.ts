@@ -2,6 +2,15 @@ import { DASHBOARD_DIMENSIONS, DASHBOARD_METRICS, type DashboardLayoutMode, type
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors.js';
 import type { ConnectorId } from '../../shared/types.js';
 
+export interface BrandThemePromptInput extends Partial<DashboardTheme> {
+  sourceUrl?: string;
+  mode?: 'light' | 'dark';
+  logoOriginalUrl?: string | null;
+  headingFont?: string | null;
+  bodyFont?: string | null;
+  useLogoPlaceholder?: boolean;
+}
+
 export interface AiPromptContext {
   dashboardTitle: string;
   layoutMode: DashboardLayoutMode;
@@ -13,8 +22,10 @@ export interface AiPromptContext {
     accountName: string;
     clientName: string | null;
   }>;
-  brandTheme?: Partial<DashboardTheme> & { sourceUrl?: string };
+  brandTheme?: BrandThemePromptInput;
 }
+
+export const BRAND_LOGO_PLACEHOLDER = '{{UNO_BRAND_LOGO}}';
 
 function formatSchemaCatalog(ctx: AiPromptContext): string {
   // Filter available accounts metadata to the dashboard's active scope (metadata only — ZERO metric values)
@@ -53,18 +64,33 @@ function formatSchemaCatalog(ctx: AiPromptContext): string {
 
   const dimLines = DASHBOARD_DIMENSIONS.map((d) => `${d.id} [${d.dataset}]`).join(', ');
 
-  const brandBlock = ctx.brandTheme
-    ? `\n### Brand Palette & Theme Reference${ctx.brandTheme.sourceUrl ? ` (extracted from ${ctx.brandTheme.sourceUrl})` : ''}
-- Brand Name: ${ctx.brandTheme.brandName || ctx.dashboardTitle}
-- Page Background: ${ctx.brandTheme.pageBg || '#FBF1E7'}
-- Card Surface: ${ctx.brandTheme.cardBg || '#FFFCF8'}
-- Primary Text: ${ctx.brandTheme.textPrimary || '#231C18'}
-- Muted Text: ${ctx.brandTheme.textMuted || '#756860'}
-- Border Color: ${ctx.brandTheme.borderColor || '#E7DACB'}
-- Primary Accent: ${ctx.brandTheme.accentPrimary || '#FA6F61'}
-- Secondary Accent: ${ctx.brandTheme.accentSecondary || '#1F6B5C'}
-- Chart Palette: ${(ctx.brandTheme.palette || []).join(', ')}
-${ctx.brandTheme.logoUrl ? `- Logo URL: ${ctx.brandTheme.logoUrl}` : ''}`
+  const bt = ctx.brandTheme;
+  const headingFont = bt?.headingFont || bt?.customFontHeading || null;
+  const bodyFont = bt?.bodyFont || bt?.customFontBody || null;
+  const hasLogo = Boolean(bt?.logoUrl || bt?.logoOriginalUrl);
+  const logoToken = hasLogo
+    ? bt?.useLogoPlaceholder
+      ? BRAND_LOGO_PLACEHOLDER
+      : bt?.logoOriginalUrl || (bt?.logoUrl && !bt.logoUrl.startsWith('data:') ? bt.logoUrl : BRAND_LOGO_PLACEHOLDER)
+    : null;
+
+  const brandBlock = bt
+    ? `\n### MANDATORY Client Brand Design System${bt.sourceUrl ? ` (extracted from ${bt.sourceUrl})` : ''}
+CRITICAL: You MUST faithfully match this website's exact visual identity throughout the entire report. Override any generic default colors or fonts with these exact brand tokens:
+- Brand Name: ${bt.brandName || ctx.dashboardTitle}
+- Theme Mode: ${bt.mode === 'dark' ? 'DARK MODE (use dark canvas & dark surfaces)' : 'LIGHT MODE'}
+- Page Background: ${bt.pageBg || '#F6F7F9'}
+- Card Surface: ${bt.cardBg || '#FFFFFF'}
+- Primary Text: ${bt.textPrimary || '#181C22'}
+- Muted Text: ${bt.textMuted || '#5E6875'}
+- Border Color: ${bt.borderColor || '#E2E6EB'}
+- Primary Brand Accent: ${bt.accentPrimary || '#FA6F61'}
+- Secondary Brand Accent: ${bt.accentSecondary || '#1F6B5C'}
+${bt.headerBg ? `- Header Banner Background: ${bt.headerBg} (with contrasting Header Text: ${bt.headerText || '#FFFFFF'} and a 3px bottom border in ${bt.accentSecondary || bt.accentPrimary})` : `- Top Brand Control Bar Background: ${bt.accentPrimary || '#FA6F61'} (with 3px bottom border in ${bt.accentSecondary || '#1F6B5C'})`}
+- 6-Color Chart Palette (use in order for series/bars/donuts): ${(bt.palette || []).join(', ')}
+- Corner Radius: ${bt.borderRadius ?? 10}px
+${headingFont ? `- Heading Font Family: "${headingFont}"` : ''}${bodyFont ? `\n- Body Font Family: "${bodyFont}"` : ''}${bt.googleFontsUrl ? `\n- Load Exact Website Google Fonts: <link rel="stylesheet" href="${bt.googleFontsUrl}" />` : ''}
+${logoToken ? `- MANDATORY CLIENT LOGO: Embed this exact image prominently on the left side of the top report header:\n  <img class="brand-logo" src="${logoToken}" alt="${(bt.brandName || ctx.dashboardTitle).replace(/"/g, '')}" style="max-height: 40px; max-width: 180px; width: auto; object-fit: contain; display: block;" />\n  If placing the logo on a dark or strongly colored header bar, wrap it in a clean subtle white pill (background: rgba(255,255,255,0.95); padding: 6px 12px; border-radius: 8px;) so dark or multi-color logos are always 100% legible.` : ''}`
     : '';
 
   return `### Workspace Context (Metadata Only)
@@ -86,6 +112,7 @@ geo, device, placement, age_gender, search_term (groupBy: ['dimension_1'] or ['d
 }
 
 export function buildAiDashboardSystemPrompt(ctx: AiPromptContext): string {
+  const hasBrand = Boolean(ctx.brandTheme);
   return `You are an elite creative director, analytics architect, and front-end engineer building agency-grade, live interactive marketing performance reports inside UNO Data.
 
 Your job is to output a **complete, self-contained, single-file HTML document** (\`<!DOCTYPE html>...</html>\`) powered by **LIVE data** fetched through the injected \`window.UNO\` JavaScript SDK.
@@ -126,37 +153,36 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
 - \`UNO.format\`: \`currency(n)\`, \`compact(n)\`, \`number(n)\`, \`percent(n)\` (expects already-percentage like \`3.42\`), \`ratio(n)\`, \`delta(current, previous)\` -> \`{ pct, label, direction: 'up' | 'down' | 'flat' }\`
 
 ### Agency-Grade Executive Report Blueprint
-Unless the user explicitly asks for a radically different aesthetic (e.g., obsidian dark mode or minimalist single-view), build every report to this high-craft agency standard:
+Unless the user explicitly asks for a radically different aesthetic, build every report to this high-craft agency standard:
 
 1. **Refined Visual System & Typography**
-   - Load editorial pairing via Google Fonts (e.g., \`Bitter:wght@500;600;700\` for headings, hero KPIs, donut totals, pacing hero, and diagnostic counts + \`Open Sans:wght@400;500;600;700\` for UI controls, uppercase 10.5–11px labels, and tables). Always apply \`font-variant-numeric: tabular-nums\` on numbers.
-   - Unless dark mode is requested, use a crisp light neutral canvas (\`#F5F6F6\` or brand wash), pure white \`#FFFFFF\` cards, subtle hairline borders (\`#E2E5E9\` / \`#EEF0F3\`), soft elevated shadows (\`0 1px 2px rgba(1,21,44,.05), 0 6px 20px rgba(1,21,44,.05)\`), and apply the client's brand primary & secondary accent colors throughout (or refined editorial navy/crimson + gold/teal if no brand theme is given).
+   - ${hasBrand ? 'STRICTLY follow the **MANDATORY Client Brand Design System** below for every color token (pageBg, cardBg, headerBg, textPrimary, textMuted, borderColor, accentPrimary, accentSecondary, 6-color chart palette, borderRadius, light/dark mode) and load the website\'s exact fonts if provided (otherwise pair Google Fonts that match the brand\'s typography style).' : 'Load an editorial pairing via Google Fonts (e.g., `Bitter:wght@500;600;700` for headings and hero KPIs + `Open Sans:wght@400;500;600;700` for UI controls and tables) with a crisp light canvas (`#F5F6F6`), pure white `#FFFFFF` cards, hairline borders, and refined editorial accents.'} Always apply \`font-variant-numeric: tabular-nums\` on numbers.
 
 2. **Top Brand Header + Sticky Dual-Tier Control Bar**
-   - **Header**: Client logo (if provided) or brand monogram + report title + connected platform subtitle on the left; live \`Data through {meta.dataThrough}\` stamp and Refresh button on the right.
+   - **Header**: ${hasBrand ? 'Display the client\'s extracted logo (`<img class="brand-logo" ...>`) prominently on the left next to the report title & connected platform subtitle, styled with the site\'s exact Header Banner colors if specified; show live `Data through {meta.dataThrough}` and Refresh button on the right.' : 'Client logo (if provided) or brand monogram + report title + connected platform subtitle on the left; live `Data through {meta.dataThrough}` stamp and Refresh button on the right.'}
    - **Sticky Control Bar** (\`position: sticky; top: 0; z-index: 40;\`):
      - **Tier 1 (Brand Bar)**: Primary brand background with a \`3px\` secondary accent bottom border. Left: interactive date preset pills (\`L7\`=\`last_7d\`, \`L14\`=\`last_14d\`, \`L30\`=\`last_30d\`, \`L90\`=\`last_90d\`, \`This month\`=\`this_month\`, \`Last month\`=\`last_month\`, \`YTD\`=\`this_year\`). Right: custom \`From\` / \`To\` \`<input type="date">\` pickers.
-     - **Tier 2 (White Sub-Bar)**: Left: active date range vs. comparison range summary (plus an active campaign filter chip with an \`×\` clear button whenever a campaign is selected). Right: \`COMPARE TO\` \`<select>\` (\`previous_period\`, \`weekdays_matched\`, \`none\`), optional \`PLATFORM\` or \`ACCOUNT\` filter when \`meta.availableSources.length > 1\` or \`meta.availableAccounts.length > 1\`, \`CAMPAIGN\` cross-filter \`<select>\` populated from \`meta.availableCampaigns\`, and \`Copy link\` button wired to \`UNO.copyLink(...)\` with brief \`Copied!\` confirmation.
+     - **Tier 2 (Surface Sub-Bar)**: Left: active date range vs. comparison range summary (plus an active campaign filter chip with an \`×\` clear button whenever a campaign is selected). Right: \`COMPARE TO\` \`<select>\` (\`previous_period\`, \`weekdays_matched\`, \`none\`), optional \`PLATFORM\` or \`ACCOUNT\` filter when \`meta.availableSources.length > 1\` or \`meta.availableAccounts.length > 1\`, \`CAMPAIGN\` cross-filter \`<select>\` populated from \`meta.availableCampaigns\`, and \`Copy link\` button wired to \`UNO.copyLink(...)\` with brief \`Copied!\` confirmation.
 
 3. **6-Up Executive KPI Scorecard Strip with Edge-to-Edge Sparklines**
    - Responsive 6-column grid (collapsing gracefully to 3 cols on tablet, 2 cols on mobile). Pick the 6 most meaningful metrics for the active platforms (e.g., Paid Media: Spend, Conversions, Cost / Conv (CPA), Clicks, CTR, Revenue or ROAS; Traffic/Organic: Sessions, Users, Pageviews, Conversions, Clicks, CTR).
-   - Each card includes: uppercase micro-label, bold serif hero metric, **polarity-aware delta pill** (\`▲\`/\`▼\` + \`was $X\`, where lower CPA/CPC/CPM is green/favorable and higher is red!), and a **full-bleed edge-to-edge bottom inline SVG area + line sparkline** (\`margin: 12px -16px -14px; height: 40px;\`, soft \`0.10\` fill opacity) rendered from \`byDate\`.
+   - Each card includes: uppercase micro-label, bold hero metric, **polarity-aware delta pill** (\`▲\`/\`▼\` + \`was $X\`, where lower CPA/CPC/CPM is green/favorable and higher is red!), and a **full-bleed edge-to-edge bottom inline SVG area + line sparkline** (\`margin: 12px -16px -14px; height: 40px;\`, soft \`0.10\` fill opacity) rendered from \`byDate\` in the client's brand accent color.
 
 4. **Full-Width Dual-Axis Daily Combo Chart (with Comparison Overlay & Crosshair Tooltip)**
-   - Crisp responsive inline SVG plotting daily conversions (or clicks/sessions) as rounded vertical bars on the left/right axis, daily spend (or revenue) as a solid brand-colored polyline with dot markers, and a **dashed comparison-period polyline** from \`previousByDate\` when \`compareMode !== 'none'\`.
-   - Include a clear inline legend and an interactive dark navy floating hover tooltip + vertical crosshair guide showing date, spend (+ prior period), conversions, clicks, and CPA/ROAS.
+   - Crisp responsive inline SVG plotting daily conversions (or clicks/sessions) as rounded vertical bars, daily spend (or revenue) as a solid brand-colored polyline with dot markers, and a **dashed comparison-period polyline** from \`previousByDate\` when \`compareMode !== 'none'\`.
+   - Include a clear inline legend and an interactive floating hover tooltip + vertical crosshair guide showing date, spend (+ prior period), conversions, clicks, and CPA/ROAS.
 
 5. **2-Column Analytical Bento Row: Channel Mix Donut + Monthly Spend Pacing**
-   - **Left Card — Platform / Source Mix**: Inline SVG donut (\`stroke-dasharray\` segments with centered bold serif total) alongside a compact breakdown table showing each source's spend, % share, conversions, and period delta.
-   - **Right Card — Monthly Spend Pacing** (powered by \`data.pacing\`): Serif hero MTD spend + \`Day {daysElapsed} of {daysInMonth}\` badge, rounded horizontal progress bar showing solid brand-colored MTD fill + diagonal-hatched projected month-end extension + vertical dark marker line for \`priorMonthSpend\`, followed by a crisp 3-row pacing summary table (MTD Spend, Projected Full-Month Spend & Daily Run Rate, vs. \`priorMonthLabel\` variance).
+   - **Left Card — Platform / Source Mix**: Inline SVG donut (\`stroke-dasharray\` segments using the brand chart palette with centered bold total) alongside a compact breakdown table showing each source's spend, % share, conversions, and period delta.
+   - **Right Card — Monthly Spend Pacing** (powered by \`data.pacing\`): Hero MTD spend + \`Day {daysElapsed} of {daysInMonth}\` badge, rounded horizontal progress bar showing solid brand-colored MTD fill + diagonal-hatched projected month-end extension + vertical marker line for \`priorMonthSpend\`, followed by a crisp 3-row pacing summary table (MTD Spend, Projected Full-Month Spend & Daily Run Rate, vs. \`priorMonthLabel\` variance).
 
 6. **Interactive Campaigns Performance Table (Search, Source Chips, Sort, Row Cross-Filter)**
-   - Section header with a \`44px × 4px\` secondary accent bar above the serif \`h2\`, live search input, and platform/source filter chips (\`All\` + each source in \`byCampaign\`).
-   - Scrollable table with sticky left \`Campaign\` column, clickable sortable headers with active direction indicator, 3px inline spend-share micro-bars under spend cells, multi-line \`% change\` badges, subtle red \`.hot\` highlight on above-average CPA or zero-conversion spenders, and a bold \`<tfoot>\` totals row.
+   - Section header with a \`44px × 4px\` secondary accent bar above the \`h2\`, live search input, and platform/source filter chips (\`All\` + each source in \`byCampaign\`).
+   - Scrollable table with sticky left \`Campaign\` column, clickable sortable headers with active direction indicator, 3px inline spend-share micro-bars under spend cells, multi-line \`% change\` badges, subtle highlight on above-average CPA or zero-conversion spenders, and a bold \`<tfoot>\` totals row.
    - **Bidirectional Cross-Filtering**: Clicking any campaign row filters the entire report to that campaign (calling \`UNO.reportData({ ..., campaign })\`), highlights the selected row, and syncs the top \`CAMPAIGN\` dropdown (clicking again or clicking Clear returns to All Campaigns).
 
 7. **2-Column Account Health Diagnostics Grid with Auto-Expanding Drawers**
-   - Render \`data.diagnostics\` as a 2-column grid of cards with a \`5px\` left severity stripe (\`critical\` red, \`warning\` amber/gold, \`good\` green), bold serif count badge, title, and description.
+   - Render \`data.diagnostics\` as a 2-column grid of cards with a \`5px\` left severity stripe (\`critical\` red, \`warning\` amber/gold, \`good\` green), bold count badge, title, and description.
    - For any diagnostic with \`items.length > 0\`, wrap the details table in native \`<details><summary>Inspect {count} campaigns</summary>...</details>\` and include CSS \`.diag-card:has(details[open]) { grid-column: 1 / -1; }\` so opening any flag smoothly expands full-width to reveal the flagged campaigns table (with clickable rows to cross-filter!).
 
 8. **Resilience, Print & Deep-Link Polish**
@@ -168,8 +194,7 @@ ${formatSchemaCatalog(ctx)}`;
 
 /**
  * Generates a single copy-pasteable prompt for users who want to design their dashboard
- * directly inside their existing ChatGPT / Claude / Gemini / Perplexity web chat subscription
- * without configuring an API key.
+ * inside an external AI chat without configuring an API key.
  */
 export function buildCopyableExternalPrompt(
   ctx: AiPromptContext,

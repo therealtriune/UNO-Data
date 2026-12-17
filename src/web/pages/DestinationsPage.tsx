@@ -25,8 +25,8 @@ const DEST_CARDS: Array<{
   },
   {
     type: 'postgres',
-    title: 'PostgreSQL / Supabase',
-    desc: 'Idempotent composite-key upserts into your own Postgres, Supabase, Neon, or Railway database.',
+    title: 'PostgreSQL Database',
+    desc: 'Idempotent composite-key upserts into your PostgreSQL database.',
     icon: <Database size={18} />,
   },
   {
@@ -37,8 +37,8 @@ const DEST_CARDS: Array<{
   },
   {
     type: 'looker_studio',
-    title: 'Looker Studio Connector',
-    desc: 'Connect natively via PostgreSQL (recommended, zero OAuth blocks) or via Apps Script Community Connector.',
+    title: 'External BI Connector',
+    desc: 'Connect natively via PostgreSQL (recommended, zero OAuth blocks) or via Apps Script Connector.',
     icon: <BarChart3 size={18} />,
   },
 ];
@@ -247,24 +247,24 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
             <div className="empty-state">
               <h3>No warehouse or sheet destinations yet</h3>
               <p>
-                Add a Google Sheet, PostgreSQL database, or BigQuery table above — or connect Looker Studio directly to
-                your UNO Data PostgreSQL view below.
+                Add a Google Sheet, PostgreSQL database, or BigQuery table above, or connect any SQL-compatible BI tool
+                directly to your UNO Data PostgreSQL views below.
               </p>
             </div>
           )}
         </div>
       </section>
 
-      {/* Looker Studio Direct PostgreSQL (Recommended) */}
+      {/* UNO Data Direct PostgreSQL Views */}
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <div className="flex-row" style={{ gap: 8 }}>
-              <h2 className="panel-title">Looker Studio — Direct PostgreSQL View</h2>
+              <h2 className="panel-title">UNO Data Direct PostgreSQL Views</h2>
               <span className="badge badge-ok">Recommended</span>
             </div>
             <p className="panel-desc">
-              Use Google&apos;s built-in <strong>PostgreSQL</strong> connector in Looker Studio with your Railway Public TCP Proxy credentials. Works across external org emails with zero OAuth blocks and exposes all 54 columns including <span className="mono">client_name</span>.
+              Connect any SQL-compatible BI tool using your UNO Data <strong>PostgreSQL</strong> database credentials. Works across external org emails with zero OAuth blocks and exposes all 54 columns including <span className="mono">client_name</span>.
             </p>
           </div>
           <button
@@ -302,7 +302,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
           <div style={{ marginTop: 14 }}>
             <div className="flex-between" style={{ marginBottom: 6 }}>
               <span className="field-label">
-                Granular Breakdowns View — Geo, Device, Placement, Age/Gender &amp; Search Terms
+                Granular Breakdowns View: Geo, Device, Placement, Age/Gender &amp; Search Terms
               </span>
               <button
                 type="button"
@@ -318,13 +318,13 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
         </div>
       </section>
 
-      {/* Looker Studio Community Connector Export */}
+      {/* External BI Community Connector Export */}
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Looker Studio Community Connector (Apps Script Alternative)</h2>
+            <h2 className="panel-title">UNO Data Apps Script Connector (Alternative)</h2>
             <p className="panel-desc">
-              Optional Apps Script connector pulling live from <span className="mono">/api/v1/all</span> via API key.
+              Optional Apps Script connector pulling live from <span className="mono">/api/v1/all</span> via UNO Data API key.
             </p>
           </div>
           <button
@@ -368,7 +368,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
               ? lookerTab === 'code'
                 ? lookerBundle.codeGs
                 : lookerBundle.manifestJson
-              : 'Loading Looker Studio connector files…'}
+              : 'Loading UNO Data connector files…'}
           </div>
         </div>
       </section>

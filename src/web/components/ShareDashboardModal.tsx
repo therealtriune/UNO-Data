@@ -220,7 +220,7 @@ export const ShareDashboardModal: React.FC<Props> = ({
               </label>
               <span className={`badge ${emailConfigured ? 'badge-ok' : 'badge-warn'}`} style={{ fontSize: 11 }}>
                 <Mail size={11} />
-                {emailConfigured ? `Resend Ready (${fromEmail})` : 'Add RESEND_API_KEY in Railway to email invites'}
+                {emailConfigured ? `Email Ready (${fromEmail})` : 'Configure email key in UNO Data to send invites'}
               </span>
             </div>
 

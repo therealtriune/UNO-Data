@@ -12,8 +12,10 @@ import type { AppConfig } from '../config.js';
 import { createId } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
 import {
+  BRAND_LOGO_PLACEHOLDER,
   buildAiDashboardSystemPrompt,
   buildCopyableExternalPrompt,
+  type BrandThemePromptInput,
 } from '../services/ai-dashboard-prompt.js';
 import {
   discoverProviderModels,
@@ -24,6 +26,32 @@ import {
   type LlmChatInputMessage,
 } from '../services/llm-client.js';
 import { extractThemeFromWebsite } from '../services/theme-scraper.js';
+
+function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?: string): string {
+  if (!logoUrl) return html;
+  const safeAlt = (brandName || 'Client Logo').replace(/"/g, '&quot;');
+  let out = html;
+
+  // Replace all occurrences of the placeholder token (or URL-encoded variant)
+  if (out.includes(BRAND_LOGO_PLACEHOLDER) || out.includes(encodeURIComponent(BRAND_LOGO_PLACEHOLDER))) {
+    out = out.split(BRAND_LOGO_PLACEHOLDER).join(logoUrl);
+    out = out.split(encodeURIComponent(BRAND_LOGO_PLACEHOLDER)).join(logoUrl);
+    return out;
+  }
+
+  // If the LLM already embedded this exact logo URL or a brand-logo <img>, leave it intact
+  if (out.includes(logoUrl) || /<img\b[^>]*class\s*=\s*["'][^"']*brand-logo[^"']*["']/i.test(out)) {
+    return out;
+  }
+
+  // Fallback: deterministically inject the verified logo into the report's top <header>
+  const logoTag = `<div class="uno-injected-logo" style="display:inline-flex;align-items:center;background:rgba(255,255,255,0.95);padding:5px 10px;border-radius:8px;flex-shrink:0;margin-right:12px;"><img class="brand-logo" src="${logoUrl}" alt="${safeAlt}" style="max-height:38px;max-width:170px;width:auto;object-fit:contain;display:block;" /></div>`;
+  const headerOpenRe = /(<header\b[^>]*>)/i;
+  if (headerOpenRe.test(out)) {
+    return out.replace(headerOpenRe, `$1${logoTag}`);
+  }
+  return out;
+}
 
 function detectWebsiteUrlInPrompt(text: string): string | null {
   const explicit = text.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s),.;"']*)?/i);
@@ -237,7 +265,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
           clientScope: dashboard.clientScope,
           accountScope: dashboard.accountScope,
           availableAccounts,
-          brandTheme: d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined,
+          brandTheme: d.brandTheme as BrandThemePromptInput | undefined,
         },
         d.prompt || '',
         d.includeCurrentHtml ? dashboard.htmlCode : undefined
@@ -268,14 +296,14 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       if (!provider) {
         return res.status(400).json({
           error:
-            'No LLM provider configured yet. Add an API key in "LLM Models" (stored encrypted on the server) or use the "Bring Your Own Chat" tab to paste HTML from ChatGPT, Claude, Gemini, or Perplexity.',
+            'No AI model provider configured yet. Add an encrypted API key in "LLM Models" or use the "BYO Chat" tab to paste HTML from an external AI chat.',
         });
       }
 
       const availableAccounts = await repo.listSyncedAccounts();
 
       // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
-      let resolvedBrandTheme = d.brandTheme as (Partial<DashboardTheme> & { sourceUrl?: string }) | undefined;
+      let resolvedBrandTheme = d.brandTheme as BrandThemePromptInput | undefined;
       if (!resolvedBrandTheme) {
         const detectedUrl = detectWebsiteUrlInPrompt(d.prompt);
         if (detectedUrl) {
@@ -284,7 +312,14 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
             resolvedBrandTheme = {
               ...scraped.theme,
               brandName: scraped.meta.brandName || scraped.theme.brandName,
-              logoUrl: scraped.meta.logoUrl || scraped.theme.logoUrl,
+              logoUrl: scraped.theme.logoUrl || scraped.meta.logoUrl || undefined,
+              logoOriginalUrl: scraped.meta.logoOriginalUrl,
+              headingFont: scraped.meta.headingFont,
+              bodyFont: scraped.meta.bodyFont,
+              googleFontsUrl: scraped.meta.googleFontsUrl || undefined,
+              headerBg: scraped.meta.headerBg || undefined,
+              headerText: scraped.meta.headerText || undefined,
+              mode: scraped.meta.mode,
               sourceUrl: scraped.meta.url,
             };
           } catch {
@@ -293,13 +328,23 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         }
       }
 
+      // If no brand theme was passed in this turn, fall back to any logo/theme already saved on the dashboard
+      const activeLogoUrl = resolvedBrandTheme?.logoUrl || dashboard.theme?.logoUrl || null;
+      const promptBrandTheme: BrandThemePromptInput | undefined = resolvedBrandTheme
+        ? {
+            ...resolvedBrandTheme,
+            logoUrl: activeLogoUrl || undefined,
+            useLogoPlaceholder: Boolean(activeLogoUrl),
+          }
+        : undefined;
+
       const systemPrompt = buildAiDashboardSystemPrompt({
         dashboardTitle: dashboard.title,
         layoutMode: dashboard.layoutMode,
         clientScope: dashboard.clientScope,
         accountScope: dashboard.accountScope,
         availableAccounts,
-        brandTheme: resolvedBrandTheme,
+        brandTheme: promptBrandTheme,
       });
 
       const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
@@ -310,7 +355,11 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         /<\/script>/i.test(rawBaseHtml) &&
         /\bUNO\s*\./.test(rawBaseHtml) &&
         !/```html/i.test(rawBaseHtml);
-      const baseHtml = hasValidLiveScript ? rawBaseHtml : '';
+      // Replace any huge inlined data-URI logo with placeholder before sending baseHtml back to the LLM to save tokens
+      let baseHtml = hasValidLiveScript ? rawBaseHtml : '';
+      if (baseHtml && activeLogoUrl && activeLogoUrl.startsWith('data:') && baseHtml.includes(activeLogoUrl)) {
+        baseHtml = baseHtml.split(activeLogoUrl).join(BRAND_LOGO_PLACEHOLDER);
+      }
 
       // Build compact conversational context (recent turns + current HTML source)
       const messages: LlmChatInputMessage[] = [];
@@ -342,6 +391,12 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const extracted = extractHtmlFromLlmResponse(completion.text, {
         truncated: completion.truncated,
       });
+      const finalHtmlCode = applyBrandLogoToHtml(
+        extracted.htmlCode,
+        activeLogoUrl,
+        resolvedBrandTheme?.brandName || dashboard.title
+      );
+
       const nowIso = new Date().toISOString();
       const versionId = createId('ver');
       const presetName = LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider;
@@ -354,7 +409,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         id: versionId,
         prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
         summary: extracted.summary,
-        htmlCode: extracted.htmlCode,
+        htmlCode: finalHtmlCode,
         model: completion.model,
         providerLabel: providerDisplay,
         createdAt: nowIso,
@@ -380,11 +435,30 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         },
       ].slice(-MAX_CHAT_HISTORY);
 
+      const nextTheme: DashboardTheme | undefined = resolvedBrandTheme
+        ? {
+            ...dashboard.theme,
+            ...(resolvedBrandTheme.pageBg ? { pageBg: resolvedBrandTheme.pageBg } : {}),
+            ...(resolvedBrandTheme.cardBg ? { cardBg: resolvedBrandTheme.cardBg } : {}),
+            ...(resolvedBrandTheme.textPrimary ? { textPrimary: resolvedBrandTheme.textPrimary } : {}),
+            ...(resolvedBrandTheme.textMuted ? { textMuted: resolvedBrandTheme.textMuted } : {}),
+            ...(resolvedBrandTheme.borderColor ? { borderColor: resolvedBrandTheme.borderColor } : {}),
+            ...(resolvedBrandTheme.accentPrimary ? { accentPrimary: resolvedBrandTheme.accentPrimary } : {}),
+            ...(resolvedBrandTheme.accentSecondary ? { accentSecondary: resolvedBrandTheme.accentSecondary } : {}),
+            ...(resolvedBrandTheme.palette ? { palette: resolvedBrandTheme.palette } : {}),
+            ...(resolvedBrandTheme.headerBg ? { headerBg: resolvedBrandTheme.headerBg } : {}),
+            ...(resolvedBrandTheme.headerText ? { headerText: resolvedBrandTheme.headerText } : {}),
+            ...(resolvedBrandTheme.googleFontsUrl ? { googleFontsUrl: resolvedBrandTheme.googleFontsUrl } : {}),
+            ...(activeLogoUrl ? { logoUrl: activeLogoUrl } : {}),
+          }
+        : undefined;
+
       const updated = await repo.updateDashboard(dashboard.id, {
         renderMode: 'ai_html',
-        htmlCode: extracted.htmlCode,
+        htmlCode: finalHtmlCode,
         chatHistory: nextChat,
         versions: nextVersions,
+        ...(nextTheme ? { theme: nextTheme } : {}),
       });
 
       return res.json({

@@ -365,7 +365,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               <span className="field-help">Shown in your Sources list.</span>
             </div>
             <div className="field-group">
-              <label className="field-label">Account Name (API / Sheets / Looker)</label>
+              <label className="field-label">Account Name (UNO Data &amp; API)</label>
               <input
                 className="input"
                 placeholder="e.g. Keck Medicine USC"
@@ -391,7 +391,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                   <option key={c} value={c} />
                 ))}
               </datalist>
-              <span className="field-help">Group Meta, LinkedIn, GA4 &amp; Google Ads into one client filter + Looker client_name column.</span>
+              <span className="field-help">Group connected channels into one UNO Data client filter and client_name column.</span>
             </div>
             <div className="field-group">
               <label className="field-label">Default Sync Lookback (Days)</label>

@@ -72,7 +72,7 @@ export const SchedulesPage: React.FC<Props> = ({
           <div>
             <h2 className="panel-title">Automated Sync Schedules ({schedules.length})</h2>
             <p className="panel-desc">
-              Runs automatically in the embedded Node scheduler or via dedicated Railway worker (<span className="mono">npm run worker</span>).
+              Runs automatically in the UNO Data scheduler or dedicated background worker (<span className="mono">npm run worker</span>).
             </p>
           </div>
           <button type="button" id="btn-new-schedule" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>

@@ -35,6 +35,9 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
     mode: 'light' | 'dark';
     detectedColors: string[];
     fontFamily: DashboardFontFamily;
+    headingFont?: string | null;
+    bodyFont?: string | null;
+    headerBg?: string | null;
     logoUrl: string | null;
   } | null>(null);
 
@@ -51,13 +54,15 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
       const res = await api.extractDashboardTheme(siteUrl.trim());
       setPreviousTheme(theme);
       setScrapedMeta(res.meta);
-      // Apply scraped palette, surfaces, font & corner radius without autopopulating Logo, Header Brand Name, or Footer Text
+      // Apply scraped palette, surfaces, header banner, typography, corner radius, AND detected site logo
+      // (still keeps Header Brand Name and Footer Text empty unless user entered them)
       onChangeTheme({
         ...res.theme,
-        logoUrl: theme.logoUrl,
+        logoUrl: res.theme.logoUrl || res.meta.logoUrl || theme.logoUrl,
         brandName: theme.brandName || '',
         footerText: theme.footerText || '',
         headerSubtitle: theme.headerSubtitle,
+        headerEyebrow: theme.headerEyebrow,
       });
     } catch (err) {
       setScrapeError(err instanceof Error ? err.message : 'Could not extract theme from that website.');
@@ -141,7 +146,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
             <div className="flex-row" style={{ gap: 6 }}>
               <Globe size={14} style={{ color: 'var(--coral)' }} />
               <label className="field-label" style={{ margin: 0 }}>
-                Match Theme from Website URL
+                Match Theme &amp; Logo from Website URL
               </label>
             </div>
             <form onSubmit={(e) => void handleScrapeTheme(e)} style={{ display: 'flex', gap: 6 }}>
@@ -164,7 +169,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
               </button>
             </form>
             <span className="field-help" style={{ margin: 0 }}>
-              Extracts brand colors, chart palette, light/dark surface, typography, and corner style directly from any public website.
+              Extracts the site&apos;s logo, brand colors, header banner, light/dark surface, typography, and corner style and applies them straight to this report.
             </span>
 
             {scrapeError && (
@@ -188,21 +193,43 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
-                  padding: '8px 10px',
+                  padding: '9px 10px',
                   borderRadius: 8,
                   background: 'var(--warm-white)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
                 <div className="flex-between" style={{ gap: 8 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>
-                    Matched {scrapedMeta.brandName} ({scrapedMeta.mode === 'dark' ? 'Dark' : 'Light'} · {scrapedMeta.fontFamily})
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    {scrapedMeta.logoUrl && (
+                      <div
+                        style={{
+                          padding: '3px 6px',
+                          borderRadius: 6,
+                          background: '#ffffff',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <img
+                          src={scrapedMeta.logoUrl}
+                          alt={scrapedMeta.brandName}
+                          style={{ maxHeight: 20, maxWidth: 68, objectFit: 'contain', display: 'block' }}
+                        />
+                      </div>
+                    )}
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Matched {scrapedMeta.brandName} ({scrapedMeta.mode === 'dark' ? 'Dark' : 'Light'}
+                      {scrapedMeta.headingFont ? ` · ${scrapedMeta.headingFont}` : ` · ${scrapedMeta.fontFamily}`})
+                    </div>
                   </div>
                   {previousTheme && (
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 7px', fontSize: 11.5 }}
+                      style={{ padding: '2px 7px', fontSize: 11.5, flexShrink: 0 }}
                       onClick={() => {
                         onChangeTheme(previousTheme);
                         setPreviousTheme(null);
@@ -214,6 +241,18 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                   )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                  {scrapedMeta.headerBg && (
+                    <span
+                      title={`Header Banner: ${scrapedMeta.headerBg}`}
+                      style={{
+                        width: 24,
+                        height: 14,
+                        borderRadius: 4,
+                        background: scrapedMeta.headerBg,
+                        border: '1px solid rgba(128,128,128,0.35)',
+                      }}
+                    />
+                  )}
                   {scrapedMeta.detectedColors.map((hex, i) => (
                     <span
                       key={`${hex}-${i}`}
@@ -228,14 +267,9 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                     />
                   ))}
                   {scrapedMeta.logoUrl && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11 }}
-                      onClick={() => update({ logoUrl: scrapedMeta.logoUrl || '' })}
-                    >
-                      Use Detected Logo
-                    </button>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--teal)', fontWeight: 600 }}>
+                      Logo applied
+                    </span>
                   )}
                 </div>
               </div>
@@ -320,6 +354,35 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                   <span>{label}</span>
                 </label>
               ))}
+              <label className="studio-color-row" style={{ gridColumn: '1 / -1', justifyContent: 'space-between' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <input
+                    type="color"
+                    value={theme.headerBg || theme.accentPrimary}
+                    onChange={(e) =>
+                      update({
+                        headerBg: e.target.value,
+                        headerText: theme.headerText || '#FFFFFF',
+                        presetId: 'custom',
+                      })
+                    }
+                  />
+                  <span>Header Banner {theme.headerBg ? '' : '(Off)'}</span>
+                </span>
+                {theme.headerBg && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: '2px 7px', fontSize: 11 }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      update({ headerBg: undefined, headerText: undefined, presetId: 'custom' });
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </label>
             </div>
           </div>
 

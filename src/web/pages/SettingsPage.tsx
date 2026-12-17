@@ -148,8 +148,8 @@ export const SettingsPage: React.FC<Props> = ({
           <div>
             <h2 className="panel-title">UNO Data API Keys</h2>
             <p className="panel-desc">
-              Authenticate <span className="mono">/api/v1/all</span>, MCP clients (<span className="mono">/mcp</span>),
-              Google Sheets <span className="mono">=IMPORTDATA()</span>, and BI tools. Stored as SHA-256 hashes.
+              Authenticate <span className="mono">/api/v1/all</span>, UNO Data MCP clients (<span className="mono">/mcp</span>),
+              spreadsheets, and external BI tools. Stored as SHA-256 hashes.
             </p>
           </div>
           <form onSubmit={handleCreateKey} className="flex-row">
@@ -157,7 +157,7 @@ export const SettingsPage: React.FC<Props> = ({
               id="input-new-api-key-name"
               className="input"
               style={{ width: 220 }}
-              placeholder="e.g. Claude MCP Key"
+              placeholder="e.g. UNO Data MCP Key"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               required
@@ -321,7 +321,7 @@ export const SettingsPage: React.FC<Props> = ({
           <div>
             <h2 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Terminal size={16} style={{ color: 'var(--accent-primary)' }} />
-              MCP Server (Claude, ChatGPT, Cursor &amp; AI Agents)
+              UNO Data MCP Server
             </h2>
             <p className="panel-desc">
               Connect any MCP-compatible assistant directly to your live UNO Data accounts, metrics, breakdowns,
@@ -371,14 +371,14 @@ export const SettingsPage: React.FC<Props> = ({
                 className={`btn btn-sm ${mcpTab === 'json' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setMcpTab('json')}
               >
-                Claude Desktop / Cursor JSON
+                MCP JSON Config
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${mcpTab === 'claude_code' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setMcpTab('claude_code')}
               >
-                Claude Code CLI
+                CLI Command
               </button>
               <button
                 type="button"
@@ -417,7 +417,7 @@ export const SettingsPage: React.FC<Props> = ({
           <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
             {latestRawKey
               ? 'Your newly generated API key above is pre-filled into this config snippet.'
-              : 'Generate an API key above (e.g. "Claude MCP") and replace YOUR_UNO_DATA_API_KEY in the snippet.'}{' '}
+              : 'Generate an API key above (e.g. "UNO Data MCP") and replace YOUR_UNO_DATA_API_KEY in the snippet.'}{' '}
             Available tools: <span className="mono">list_accounts</span>, <span className="mono">get_overview</span>,{' '}
             <span className="mono">query_metrics</span>, <span className="mono">query_breakdowns</span>,{' '}
             <span className="mono">list_dashboards</span>, <span className="mono">get_dashboard_summary</span>,{' '}
@@ -427,12 +427,12 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Railway / Production Readiness */}
+      {/* UNO Data Production Readiness */}
       <section className="panel">
         <div className="panel-header">
           <div>
             <h2 className="panel-title">Infrastructure &amp; Security Health</h2>
-            <p className="panel-desc">Verify production environment settings and failure alerting on Railway.</p>
+            <p className="panel-desc">Verify UNO Data production environment settings and failure alerting.</p>
           </div>
         </div>
         <div className="panel-body">
@@ -440,12 +440,12 @@ export const SettingsPage: React.FC<Props> = ({
             <div className="kpi-card">
               <div className="kpi-label">Database Engine</div>
               <div className="kpi-value" style={{ fontSize: 17 }}>
-                {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'Local PGlite'}
+                {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'UNO Data Local'}
               </div>
               <div className="kpi-meta">
                 {systemStatus?.databaseDriver === 'postgres'
                   ? 'Connected via DATABASE_URL'
-                  : 'Set DATABASE_URL on Railway'}
+                  : 'Set DATABASE_URL in UNO Data environment'}
               </div>
             </div>
             <div className="kpi-card">
@@ -461,7 +461,7 @@ export const SettingsPage: React.FC<Props> = ({
                   </span>
                 )}
               </div>
-              <div className="kpi-meta">Set ENCRYPTION_KEY in prod</div>
+              <div className="kpi-meta">Set ENCRYPTION_KEY in UNO Data</div>
             </div>
             <div className="kpi-card">
               <div className="kpi-label">Dashboard Auth</div>
@@ -483,7 +483,7 @@ export const SettingsPage: React.FC<Props> = ({
                   <span style={{ color: 'var(--ink-muted)' }}>Optional</span>
                 )}
               </div>
-              <div className="kpi-meta">Set SYNC_ALERT_WEBHOOK_URL (Slack/Discord)</div>
+              <div className="kpi-meta">Set SYNC_ALERT_WEBHOOK_URL for webhook alerts</div>
             </div>
           </div>
         </div>
@@ -495,7 +495,7 @@ export const SettingsPage: React.FC<Props> = ({
           <div>
             <h2 className="panel-title">OAuth Developer App Setup</h2>
             <p className="panel-desc">
-              Register these exact Redirect URIs in each platform&apos;s developer portal and add the matching env vars to Railway.
+              Register these exact Redirect URIs in each platform&apos;s developer portal and add the matching env vars in UNO Data.
             </p>
           </div>
         </div>
@@ -568,7 +568,7 @@ export const SettingsPage: React.FC<Props> = ({
           description={
             revokingPermanent
               ? `Permanently delete "${revokingKey.name}" from the table? This cannot be undone.`
-              : `Revoke "${revokingKey.name}" (${revokingKey.keyPrefix}••••••)? Any MCP client, Google Sheets =IMPORTDATA() formula, or external script using this key will immediately stop authenticating.`
+              : `Revoke "${revokingKey.name}" (${revokingKey.keyPrefix}••••••)? Any MCP client, spreadsheet formula, or external script using this key will immediately stop authenticating.`
           }
           confirmLabel={revokingPermanent ? 'Delete Permanently' : 'Revoke Key'}
           busy={revokingBusy}

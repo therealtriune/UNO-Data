@@ -139,7 +139,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
     const sqlWhere = whereParts.length > 0 ? `\nWHERE ${whereParts.join(' AND ')}` : '';
     const viewName = datasetMode === 'breakdowns' ? 'uno_looker_breakdowns' : 'uno_looker_metrics';
 
-    return `-- Looker Studio Direct PostgreSQL Custom Query (Recommended)\nSELECT * FROM ${viewName}${sqlWhere};${
+    return `-- UNO Data Direct PostgreSQL Custom Query (Recommended)\nSELECT * FROM ${viewName}${sqlWhere};${
       datasetMode === 'metrics'
         ? `\n\n-- Or Apps Script Connector\nBase URL: ${baseOrigin}\nAPI Key: ${keyPlaceholder}\nPlatform Filter: ${connector}`
         : ''
@@ -522,7 +522,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                   className={`tab-btn ${snippetTab === 'looker' ? 'active' : ''}`}
                   onClick={() => setSnippetTab('looker')}
                 >
-                  Looker Studio SQL
+                  Direct PostgreSQL SQL
                 </button>
               </div>
               <button type="button" id="btn-copy-snippet" className="btn btn-secondary btn-sm" onClick={() => void copySnippet()}>

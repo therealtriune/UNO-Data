@@ -177,7 +177,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                   </span>
                 </div>
                 <div style={{ color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <span>Railway env vars:</span>
+                  <span>UNO Data env vars:</span>
                   {connector.oauthEnvVars.map((envName) => {
                     const isMissing = oauthInfo?.missingEnvVars
                       ? oauthInfo.missingEnvVars.includes(envName)
@@ -307,8 +307,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
                 Connect <strong>{connector.name}</strong> in Sandbox Demo Mode to populate 90 days of realistic multi-campaign
-                daily data. Use this to test your Unified REST API endpoints, Google Sheets formulas, Looker Studio connector,
-                and warehouse pushes before plugging in live production credentials.
+                daily data. Use this to test UNO Data dashboards, Unified REST API endpoints, and warehouse pushes before
+                plugging in live production credentials.
               </p>
               <button
                 type="button"
