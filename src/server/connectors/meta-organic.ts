@@ -549,7 +549,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             'fields',
             'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count'
           );
-          mediaUrl.searchParams.set('limit', '35');
+          mediaUrl.searchParams.set('limit', '100');
           mediaUrl.searchParams.set('access_token', pageToken);
           const mediaRes = await fetchJsonWithRetry<{
             data?: Array<{
@@ -566,7 +566,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             }>;
           }>(mediaUrl.toString(), {}, 0, 15_000);
 
-          const items = (mediaRes.data || []).slice(0, 25);
+          const items = (mediaRes.data || []).slice(0, 100);
           await mapWithConcurrency(items, 6, async (item) => {
             let views = 0;
             let reach = 0;
@@ -691,7 +691,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             try {
               const postsUrl = new URL(ep.path);
               postsUrl.searchParams.set('fields', ep.fields);
-              postsUrl.searchParams.set('limit', '25');
+              postsUrl.searchParams.set('limit', '100');
               postsUrl.searchParams.set('access_token', pageToken);
               const postsRes = await fetchJsonWithRetry<{ data?: FbPostItem[] }>(
                 postsUrl.toString(),
@@ -700,7 +700,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
                 15_000
               );
               if (Array.isArray(postsRes.data)) {
-                fbPosts = postsRes.data.slice(0, 25);
+                fbPosts = postsRes.data.slice(0, 100);
                 break;
               }
             } catch {

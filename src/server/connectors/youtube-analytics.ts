@@ -359,7 +359,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
           }
         })(),
 
-        // 4. Individual Video & Shorts Performance (top 50 videos in date range + batch title hydration)
+        // 4. Individual Video & Shorts Performance (top 200 videos in date range + chunked batch title hydration)
         (async () => {
           try {
             const vidParams = new URLSearchParams({
@@ -369,7 +369,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
               dimensions: 'video',
               metrics: 'views,estimatedMinutesWatched,likes,comments,shares,subscribersGained',
               sort: '-views',
-              maxResults: '50',
+              maxResults: '200',
             });
             const vidRes = await fetchJsonWithRetry<YtReportResponse>(
               `https://youtubeanalytics.googleapis.com/v2/reports?${vidParams.toString()}`,
@@ -381,61 +381,69 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
             const vIdx = (name: string) => vCols.indexOf(name);
             const vidRows = vidRes.rows || [];
 
-            // Batch-fetch titles, thumbnails, and durations via YouTube Data API v3
+            // Batch-fetch titles, thumbnails, and durations via YouTube Data API v3 (50 IDs max per request)
             const videoMeta = new Map<string, { title: string; isShort: boolean; thumbnailUrl: string }>();
             const videoIds = vidRows
               .map((r) => String(r[vIdx('video')] || '').trim())
               .filter(Boolean)
-              .slice(0, 50);
+              .slice(0, 200);
 
             if (videoIds.length > 0) {
-              try {
-                const metaRes = await fetchJsonWithRetry<{
-                  items?: Array<{
-                    id: string;
-                    snippet?: {
-                      title?: string;
-                      thumbnails?: {
-                        medium?: { url?: string };
-                        high?: { url?: string };
-                        standard?: { url?: string };
-                        default?: { url?: string };
-                      };
-                    };
-                    contentDetails?: { duration?: string };
-                  }>;
-                }>(
-                  `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(
-                    videoIds.join(',')
-                  )}`,
-                  { headers: { Authorization: `Bearer ${accessToken}` } },
-                  2,
-                  15_000
-                );
-                for (const item of metaRes.items || []) {
-                  const title = (item.snippet?.title || item.id).trim().slice(0, 140);
-                  const thumbs = item.snippet?.thumbnails;
-                  const thumbnailUrl =
-                    thumbs?.medium?.url ||
-                    thumbs?.high?.url ||
-                    thumbs?.standard?.url ||
-                    thumbs?.default?.url ||
-                    `https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`;
-                  // Parse ISO-8601 duration (e.g. PT58S, PT1M2S) to detect YouTube Shorts (<= 65s)
-                  const dur = item.contentDetails?.duration || '';
-                  const dm = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(dur);
-                  const totalSec = dm
-                    ? Number(dm[1] || 0) * 3600 + Number(dm[2] || 0) * 60 + Number(dm[3] || 0)
-                    : 0;
-                  const isShort = (totalSec > 0 && totalSec <= 65) || /#shorts?\b/i.test(title);
-                  videoMeta.set(item.id, { title, isShort, thumbnailUrl });
-                }
-              } catch (metaErr) {
-                console.warn(
-                  '[youtube_analytics] Video title lookup skipped:',
-                  metaErr instanceof Error ? metaErr.message : String(metaErr)
-                );
+              const idChunks: string[][] = [];
+              for (let i = 0; i < videoIds.length; i += 50) {
+                idChunks.push(videoIds.slice(i, i + 50));
               }
+              await Promise.allSettled(
+                idChunks.map(async (chunk) => {
+                  try {
+                    const metaRes = await fetchJsonWithRetry<{
+                      items?: Array<{
+                        id: string;
+                        snippet?: {
+                          title?: string;
+                          thumbnails?: {
+                            medium?: { url?: string };
+                            high?: { url?: string };
+                            standard?: { url?: string };
+                            default?: { url?: string };
+                          };
+                        };
+                        contentDetails?: { duration?: string };
+                      }>;
+                    }>(
+                      `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(
+                        chunk.join(',')
+                      )}`,
+                      { headers: { Authorization: `Bearer ${accessToken}` } },
+                      2,
+                      15_000
+                    );
+                    for (const item of metaRes.items || []) {
+                      const title = (item.snippet?.title || item.id).trim().slice(0, 140);
+                      const thumbs = item.snippet?.thumbnails;
+                      const thumbnailUrl =
+                        thumbs?.medium?.url ||
+                        thumbs?.high?.url ||
+                        thumbs?.standard?.url ||
+                        thumbs?.default?.url ||
+                        `https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`;
+                      // Parse ISO-8601 duration (e.g. PT58S, PT1M2S) to detect YouTube Shorts (<= 65s)
+                      const dur = item.contentDetails?.duration || '';
+                      const dm = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(dur);
+                      const totalSec = dm
+                        ? Number(dm[1] || 0) * 3600 + Number(dm[2] || 0) * 60 + Number(dm[3] || 0)
+                        : 0;
+                      const isShort = (totalSec > 0 && totalSec <= 65) || /#shorts?\b/i.test(title);
+                      videoMeta.set(item.id, { title, isShort, thumbnailUrl });
+                    }
+                  } catch (metaErr) {
+                    console.warn(
+                      '[youtube_analytics] Video title lookup skipped:',
+                      metaErr instanceof Error ? metaErr.message : String(metaErr)
+                    );
+                  }
+                })
+              );
             }
 
             for (const r of vidRows) {

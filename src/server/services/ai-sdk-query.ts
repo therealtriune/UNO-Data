@@ -561,31 +561,47 @@ async function executeReportData(
       dateFrom,
       dateTo,
       groupBy: ['source', 'campaign', 'dimension_1', 'dimension_2'],
-      limit: 250,
+      limit: 1500,
     });
     contentRows = contentBdRes.rows;
   } catch (err) {
     console.warn('[ai-sdk-query] Content breakdown skipped:', err instanceof Error ? err.message : String(err));
   }
 
-  // Keep up to 50 items per channel so a high-volume source (e.g. YouTube) never crowds out Instagram or Facebook
-  const perChannelCount = new Map<string, number>();
-  const balancedContentRows: Array<Record<string, unknown>> = [];
-  for (const r of contentRows) {
-    const src = String(r.source || '');
-    const fmt = String(r.campaign || '');
-    const bucket =
-      src === 'youtube_analytics'
-        ? 'youtube'
-        : /facebook/i.test(fmt)
-        ? 'facebook'
-        : /instagram/i.test(fmt)
-        ? 'instagram'
-        : src || 'other';
-    const count = perChannelCount.get(bucket) || 0;
-    if (count >= 50) continue;
-    perChannelCount.set(bucket, count + 1);
-    balancedContentRows.push(r);
+  // Up to 1,000 posts total, round-robin balanced across channels so no single channel can crowd out another
+  const MAX_BY_CONTENT = 1000;
+  let balancedContentRows: Array<Record<string, unknown>> = contentRows;
+  if (contentRows.length > MAX_BY_CONTENT) {
+    const buckets = new Map<string, Array<Record<string, unknown>>>();
+    for (const r of contentRows) {
+      const src = String(r.source || '');
+      const fmt = String(r.campaign || '');
+      const key =
+        src === 'youtube_analytics'
+          ? 'youtube'
+          : /facebook/i.test(fmt)
+          ? 'facebook'
+          : /instagram/i.test(fmt)
+          ? 'instagram'
+          : src || 'other';
+      const list = buckets.get(key);
+      if (list) list.push(r);
+      else buckets.set(key, [r]);
+    }
+    const channelLists = Array.from(buckets.values());
+    const indices = channelLists.map(() => 0);
+    const picked: Array<Record<string, unknown>> = [];
+    while (picked.length < MAX_BY_CONTENT) {
+      let progressed = false;
+      for (let i = 0; i < channelLists.length && picked.length < MAX_BY_CONTENT; i++) {
+        if (indices[i] < channelLists[i].length) {
+          picked.push(channelLists[i][indices[i]++]);
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+    balancedContentRows = picked;
   }
 
   const byContent = balancedContentRows.map((r) => {
@@ -725,7 +741,7 @@ export async function executeAiSdkQuery(
   }
 
   if (req.action === 'breakdowns') {
-    const limit = Math.min(200, Math.max(1, Number(req.limit || 25)));
+    const limit = Math.min(1000, Math.max(1, Number(req.limit || 25)));
     const breakdownTypes = req.breakdownType?.trim() ? [req.breakdownType.trim()] : undefined;
     const groupBy =
       Array.isArray(req.groupBy) && req.groupBy.length > 0 ? req.groupBy.map((g) => String(g).trim()) : ['dimension_1'];
@@ -738,7 +754,7 @@ export async function executeAiSdkQuery(
       dateFrom,
       dateTo,
       groupBy,
-      limit: Math.min(500, limit * 3),
+      limit: Math.min(1500, limit * 3),
     });
 
     const sorted = sortRows(res.rows, req.sortBy, req.sortDir || 'desc', groupBy).slice(0, limit);
@@ -750,7 +766,7 @@ export async function executeAiSdkQuery(
   }
 
   // Default: action === 'query'
-  const limit = Math.min(500, Math.max(1, Number(req.limit || 100)));
+  const limit = Math.min(1000, Math.max(1, Number(req.limit || 100)));
   const groupBy = Array.isArray(req.groupBy)
     ? req.groupBy.map((g) => String(g).trim()).filter(Boolean)
     : undefined;
@@ -769,7 +785,7 @@ export async function executeAiSdkQuery(
     dateTo: dateToInput,
     fields: requestedFields && requestedFields.length > 0 ? requestedFields : undefined,
     groupBy: groupBy && groupBy.length > 0 ? groupBy : undefined,
-    limit: Math.min(1000, limit * 3),
+    limit: Math.min(2000, limit * 3),
   });
 
   const sorted = sortRows(res.rows, req.sortBy, req.sortDir || 'desc', groupBy).slice(0, limit);

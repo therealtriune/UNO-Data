@@ -492,16 +492,30 @@ export const api = {
       currentHtml?: string;
       brandTheme?: Record<string, unknown>;
       runtimeError?: string;
+      async?: boolean;
     }
   ) =>
     request<{
-      dashboard: import('../shared/dashboards').DashboardSummary;
-      version: import('../shared/ai-dashboards').AiDashboardVersion;
+      jobId?: string;
+      status?: 'running' | 'done' | 'error';
+      stage?: string;
+      dashboard?: import('../shared/dashboards').DashboardSummary;
+      version?: import('../shared/ai-dashboards').AiDashboardVersion;
       usage?: { inputTokens?: number; outputTokens?: number };
     }>(`/api/ai/dashboards/${encodeURIComponent(dashboardId)}/generate`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  getAiGenerationJob: (jobId: string) =>
+    request<{
+      jobId: string;
+      status: 'running' | 'done' | 'error';
+      stage: string;
+      dashboard?: import('../shared/dashboards').DashboardSummary;
+      version?: import('../shared/ai-dashboards').AiDashboardVersion;
+      usage?: { inputTokens?: number; outputTokens?: number };
+      error?: string;
+    }>(`/api/ai/jobs/${encodeURIComponent(jobId)}`),
 
   previewWindsorQuery: async (queryPath: string) => {
     const res = await fetch(queryPath);

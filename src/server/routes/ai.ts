@@ -57,8 +57,8 @@ function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?:
     return out;
   }
 
-  // Fallback: deterministically inject the verified logo into the report's top <header>
-  const logoTag = `<div class="uno-injected-logo" style="display:inline-flex;align-items:center;background:rgba(255,255,255,0.95);padding:5px 10px;border-radius:8px;flex-shrink:0;margin-right:12px;"><img class="brand-logo" src="${logoUrl}" alt="${safeAlt}" style="max-height:38px;max-width:170px;width:auto;object-fit:contain;display:block;" /></div>`;
+  // Fallback: deterministically inject the verified logo cleanly into the report's top <header>
+  const logoTag = `<div class="uno-injected-logo" style="display:inline-flex;align-items:center;flex-shrink:0;margin-right:12px;"><img class="brand-logo" src="${logoUrl}" alt="${safeAlt}" style="max-height:42px;max-width:170px;width:auto;object-fit:contain;display:block;" /></div>`;
   const headerOpenRe = /(<header\b[^>]*>)/i;
   if (headerOpenRe.test(out)) {
     return out.replace(headerOpenRe, `$1${logoTag}`);
@@ -108,9 +108,10 @@ const updateProviderSchema = z.object({
 const generateSchema = z.object({
   prompt: z.string().min(1).max(8000),
   providerId: z.string().optional(),
-  currentHtml: z.string().max(350_000).optional(),
+  currentHtml: z.string().max(2_000_000).optional(),
   brandTheme: z.record(z.unknown()).optional(),
   runtimeError: z.string().max(2000).optional(),
+  async: z.boolean().optional(),
 });
 
 const promptPackSchema = z.object({
@@ -122,9 +123,37 @@ const promptPackSchema = z.object({
 
 const MAX_STORED_VERSIONS = 20;
 const MAX_CHAT_HISTORY = 40;
+const JOB_TTL_MS = 30 * 60 * 1000;
+
+interface AiGenerationJob {
+  id: string;
+  dashboardId: string;
+  status: 'running' | 'done' | 'error';
+  stage: string;
+  startedAt: number;
+  finishedAt?: number;
+  dashboard?: unknown;
+  version?: AiDashboardVersion;
+  usage?: { inputTokens?: number; outputTokens?: number };
+  error?: string;
+}
 
 export function createAiRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
+  const generationJobs = new Map<string, AiGenerationJob>();
+
+  const pruneExpiredJobs = () => {
+    const now = Date.now();
+    for (const [id, job] of generationJobs) {
+      if (now - (job.finishedAt ?? job.startedAt) > JOB_TTL_MS) {
+        generationJobs.delete(id);
+      }
+    }
+    if (generationJobs.size > 200) {
+      const oldest = generationJobs.keys().next().value;
+      if (oldest) generationJobs.delete(oldest);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // OAuth Flows: Sign in with ChatGPT (Plan Usage) & OpenRouter 1-Click PKCE
@@ -425,6 +454,26 @@ try {
     }
   });
 
+  // GET /api/ai/jobs/:jobId — polls an async background AI generation job so long LLM responses never hit HTTP 502 proxy timeouts
+  router.get('/jobs/:jobId', (req, res) => {
+    pruneExpiredJobs();
+    const job = generationJobs.get(req.params.jobId);
+    if (!job) {
+      return res.status(404).json({
+        error: 'Generation job not found (the server may have just deployed or restarted). Please click Update to run again.',
+      });
+    }
+    return res.json({
+      jobId: job.id,
+      status: job.status,
+      stage: job.stage,
+      dashboard: job.dashboard,
+      version: job.version,
+      usage: job.usage,
+      error: job.error,
+    });
+  });
+
   // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider (API key or OAuth) to generate/edit HTML dashboard
   router.post('/dashboards/:id/generate', async (req, res) => {
     try {
@@ -437,222 +486,270 @@ try {
       const dashboard = await repo.getDashboardById(req.params.id);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
-      let provider = d.providerId
+      const initialProvider = d.providerId
         ? await repo.getLlmProviderWithSecret(d.providerId)
         : await repo.getDefaultLlmProviderWithSecret();
 
-      if (!provider) {
+      if (!initialProvider) {
         return res.status(400).json({
           error:
             'No AI model connected yet. Sign in with ChatGPT via OAuth, add an encrypted API key in "Connect Model", or use the "External Chat" tab.',
         });
       }
 
-      if (provider.authMode === 'oauth_chatgpt') {
-        provider = await ensureFreshChatGptProvider(repo, provider);
-      }
+      const executeGeneration = async (onStage: (stage: string) => void) => {
+        let provider = initialProvider;
+        if (provider.authMode === 'oauth_chatgpt') {
+          onStage('Verifying ChatGPT session…');
+          provider = await ensureFreshChatGptProvider(repo, provider);
+        }
 
-      const availableAccounts = await repo.listSyncedAccounts();
+        const availableAccounts = await repo.listSyncedAccounts();
 
-      // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
-      let resolvedBrandTheme = d.brandTheme as BrandThemePromptInput | undefined;
-      if (!resolvedBrandTheme) {
-        const detectedUrl = detectWebsiteUrlInPrompt(d.prompt);
-        if (detectedUrl) {
-          try {
-            const scraped = await extractThemeFromWebsite(detectedUrl);
-            resolvedBrandTheme = {
-              ...scraped.theme,
-              brandName: scraped.meta.brandName || scraped.theme.brandName,
-              logoUrl: scraped.theme.logoUrl || scraped.meta.logoUrl || undefined,
-              logoOriginalUrl: scraped.meta.logoOriginalUrl,
-              headingFont: scraped.meta.headingFont,
-              bodyFont: scraped.meta.bodyFont,
-              googleFontsUrl: scraped.meta.googleFontsUrl || undefined,
-              headerBg: scraped.meta.headerBg || undefined,
-              headerText: scraped.meta.headerText || undefined,
-              mode: scraped.meta.mode,
-              sourceUrl: scraped.meta.url,
-            };
-          } catch {
-            // Non-fatal: continue generating even if target site blocks scraping
+        // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
+        let resolvedBrandTheme = d.brandTheme as BrandThemePromptInput | undefined;
+        if (!resolvedBrandTheme) {
+          const detectedUrl = detectWebsiteUrlInPrompt(d.prompt);
+          if (detectedUrl) {
+            onStage(`Extracting brand theme from ${detectedUrl}…`);
+            try {
+              const scraped = await extractThemeFromWebsite(detectedUrl);
+              resolvedBrandTheme = {
+                ...scraped.theme,
+                brandName: scraped.meta.brandName || scraped.theme.brandName,
+                logoUrl: scraped.theme.logoUrl || scraped.meta.logoUrl || undefined,
+                logoOriginalUrl: scraped.meta.logoOriginalUrl,
+                headingFont: scraped.meta.headingFont,
+                bodyFont: scraped.meta.bodyFont,
+                googleFontsUrl: scraped.meta.googleFontsUrl || undefined,
+                headerBg: scraped.meta.headerBg || undefined,
+                headerText: scraped.meta.headerText || undefined,
+                mode: scraped.meta.mode,
+                sourceUrl: scraped.meta.url,
+              };
+            } catch {
+              // Non-fatal: continue generating even if target site blocks scraping
+            }
           }
         }
-      }
 
-      // If no brand theme was passed in this turn, fall back to any logo/theme already saved on the dashboard
-      const activeLogoUrl = resolvedBrandTheme?.logoUrl || dashboard.theme?.logoUrl || null;
-      const promptBrandTheme: BrandThemePromptInput | undefined = resolvedBrandTheme
-        ? {
-            ...resolvedBrandTheme,
-            logoUrl: activeLogoUrl || undefined,
-            useLogoPlaceholder: Boolean(activeLogoUrl),
+        // If no brand theme was passed in this turn, fall back to any logo/theme already saved on the dashboard
+        const activeLogoUrl = resolvedBrandTheme?.logoUrl || dashboard.theme?.logoUrl || null;
+        const promptBrandTheme: BrandThemePromptInput | undefined = resolvedBrandTheme
+          ? {
+              ...resolvedBrandTheme,
+              logoUrl: activeLogoUrl || undefined,
+              useLogoPlaceholder: Boolean(activeLogoUrl),
+            }
+          : undefined;
+
+        const systemPrompt = buildAiDashboardSystemPrompt({
+          dashboardTitle: dashboard.title,
+          layoutMode: dashboard.layoutMode,
+          clientScope: dashboard.clientScope,
+          accountScope: dashboard.accountScope,
+          availableAccounts,
+          brandTheme: promptBrandTheme,
+        });
+
+        const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
+        // Only reuse baseHtml if it is a complete, live-wired HTML document (prevents carrying forward a truncated skeleton!)
+        const hasValidLiveScript =
+          rawBaseHtml.length > 0 &&
+          /<script\b/i.test(rawBaseHtml) &&
+          /<\/script>/i.test(rawBaseHtml) &&
+          /\bUNO\s*\./.test(rawBaseHtml) &&
+          !/```html/i.test(rawBaseHtml);
+        // Replace ALL huge inlined data:image/... base64 URIs with compact placeholders before sending baseHtml to the LLM
+        const strippedInline = hasValidLiveScript
+          ? stripInlineDataImages(rawBaseHtml, activeLogoUrl, BRAND_LOGO_PLACEHOLDER)
+          : { html: '', replacements: [] as Array<[string, string]> };
+        const baseHtml = strippedInline.html;
+
+        // Build compact conversational context (recent turns + current HTML source)
+        const messages: LlmChatInputMessage[] = [];
+        const recentChat = (dashboard.chatHistory || []).slice(-4);
+        for (const msg of recentChat) {
+          if (msg.role === 'user' || msg.role === 'assistant') {
+            messages.push({ role: msg.role, content: msg.content });
           }
-        : undefined;
-
-      const systemPrompt = buildAiDashboardSystemPrompt({
-        dashboardTitle: dashboard.title,
-        layoutMode: dashboard.layoutMode,
-        clientScope: dashboard.clientScope,
-        accountScope: dashboard.accountScope,
-        availableAccounts,
-        brandTheme: promptBrandTheme,
-      });
-
-      const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
-      // Only reuse baseHtml if it is a complete, live-wired HTML document (prevents carrying forward a truncated skeleton!)
-      const hasValidLiveScript =
-        rawBaseHtml.length > 0 &&
-        /<script\b/i.test(rawBaseHtml) &&
-        /<\/script>/i.test(rawBaseHtml) &&
-        /\bUNO\s*\./.test(rawBaseHtml) &&
-        !/```html/i.test(rawBaseHtml);
-      // Replace ALL huge inlined data:image/... base64 URIs with compact placeholders before sending baseHtml to the LLM
-      const strippedInline = hasValidLiveScript
-        ? stripInlineDataImages(rawBaseHtml, activeLogoUrl, BRAND_LOGO_PLACEHOLDER)
-        : { html: '', replacements: [] as Array<[string, string]> };
-      const baseHtml = strippedInline.html;
-
-      // Build compact conversational context (recent turns + current HTML source)
-      const messages: LlmChatInputMessage[] = [];
-      const recentChat = (dashboard.chatHistory || []).slice(-4);
-      for (const msg of recentChat) {
-        if (msg.role === 'user' || msg.role === 'assistant') {
-          messages.push({ role: msg.role, content: msg.content });
         }
-      }
 
-      let userTurn = d.prompt.trim();
-      if (d.runtimeError) {
-        userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
-      }
-      if (baseHtml) {
-        userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise (no verbose comments or redundant boilerplate), preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and make sure the document finishes completely through </script></body></html>.`;
-      }
+        let userTurn = d.prompt.trim();
+        if (d.runtimeError) {
+          userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
+        }
+        if (baseHtml) {
+          userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise (no verbose comments or redundant boilerplate), preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and make sure the document finishes completely through </script></body></html>.`;
+        }
 
-      messages.push({ role: 'user', content: userTurn });
+        messages.push({ role: 'user', content: userTurn });
 
-      const completion = await generateLlmCompletion(provider, {
-        systemPrompt,
-        messages,
-        maxTokens: 24000,
-        temperature: 0.35,
-        appUrl: config.appUrl,
-      });
-
-      let combinedText = completion.text;
-      let finalModel = completion.model;
-      let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
-
-      // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
-      for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
-        const tailSnippet = combinedText.slice(-300);
-        const contMessages: LlmChatInputMessage[] = [
-          ...messages,
-          { role: 'assistant', content: combinedText },
-          {
-            role: 'user',
-            content: `Your previous reply stopped early right after:\n\`\`\`\n${tailSnippet}\n\`\`\`\nContinue seamlessly from the exact next character without repeating any prior text or opening a new code fence. Finish the remaining HTML, </script>, </body>, </html>, and closing \`\`\`.`,
-          },
-        ];
-        const nextPart = await generateLlmCompletion(provider, {
+        onStage(`Designing report with ${provider.model}…`);
+        const completion = await generateLlmCompletion(provider, {
           systemPrompt,
-          messages: contMessages,
+          messages,
           maxTokens: 24000,
-          temperature: 0.2,
+          temperature: 0.35,
           appUrl: config.appUrl,
         });
-        finalModel = nextPart.model || finalModel;
-        combinedText = stitchContinuationText(combinedText, nextPart.text);
-        stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
-      }
 
-      const extracted = extractHtmlFromLlmResponse(combinedText, {
-        truncated: stillTruncated,
-      });
-      const restoredInlineHtml = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
-      const finalHtmlCode = applyBrandLogoToHtml(
-        restoredInlineHtml,
-        activeLogoUrl,
-        resolvedBrandTheme?.brandName || dashboard.title
-      );
+        let combinedText = completion.text;
+        let finalModel = completion.model;
+        let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
 
-      const syntaxErr = findInlineScriptSyntaxError(finalHtmlCode);
-      if (syntaxErr) {
-        throw new Error(
-          `The model generated a JavaScript syntax error (${syntaxErr}), so your previous report was kept intact. Please try again.`
+        // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
+        for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
+          onStage(`Finishing full report HTML (continuation ${cont + 1}/2)…`);
+          const tailSnippet = combinedText.slice(-300);
+          const contMessages: LlmChatInputMessage[] = [
+            ...messages,
+            { role: 'assistant', content: combinedText },
+            {
+              role: 'user',
+              content: `Your previous reply stopped early right after:\n\`\`\`\n${tailSnippet}\n\`\`\`\nContinue seamlessly from the exact next character without repeating any prior text or opening a new code fence. Finish the remaining HTML, </script>, </body>, </html>, and closing \`\`\`.`,
+            },
+          ];
+          const nextPart = await generateLlmCompletion(provider, {
+            systemPrompt,
+            messages: contMessages,
+            maxTokens: 24000,
+            temperature: 0.2,
+            appUrl: config.appUrl,
+          });
+          finalModel = nextPart.model || finalModel;
+          combinedText = stitchContinuationText(combinedText, nextPart.text);
+          stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
+        }
+
+        onStage('Validating script & saving live report…');
+        const extracted = extractHtmlFromLlmResponse(combinedText, {
+          truncated: stillTruncated,
+        });
+        const restoredInlineHtml = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
+        const finalHtmlCode = applyBrandLogoToHtml(
+          restoredInlineHtml,
+          activeLogoUrl,
+          resolvedBrandTheme?.brandName || dashboard.title
         );
-      }
 
-      const nowIso = new Date().toISOString();
-      const versionId = createId('ver');
-      const presetName = LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider;
-      const providerDisplay =
-        provider.label.toLowerCase() === presetName.toLowerCase()
-          ? `${provider.label} · ${finalModel}`
-          : `${provider.label} (${finalModel})`;
+        const syntaxErr = findInlineScriptSyntaxError(finalHtmlCode);
+        if (syntaxErr) {
+          throw new Error(
+            `The model generated a JavaScript syntax error (${syntaxErr}), so your previous report was kept intact. Please try again.`
+          );
+        }
 
-      const newVersion: AiDashboardVersion = {
-        id: versionId,
-        prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
-        summary: extracted.summary,
-        htmlCode: finalHtmlCode,
-        model: finalModel,
-        providerLabel: providerDisplay,
-        createdAt: nowIso,
-      };
+        const nowIso = new Date().toISOString();
+        const versionId = createId('ver');
+        const presetName = LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider;
+        const providerDisplay =
+          provider.label.toLowerCase() === presetName.toLowerCase()
+            ? `${provider.label} · ${finalModel}`
+            : `${provider.label} (${finalModel})`;
 
-      const nextVersions = [newVersion, ...(dashboard.versions || [])].slice(0, MAX_STORED_VERSIONS);
-      const nextChat: AiChatMessage[] = [
-        ...(dashboard.chatHistory || []),
-        {
-          id: createId('msg'),
-          role: 'user' as const,
-          content: d.runtimeError ? `Fix runtime error: ${d.runtimeError.slice(0, 180)}` : d.prompt.trim(),
-          createdAt: nowIso,
-        },
-        {
-          id: createId('msg'),
-          role: 'assistant' as const,
-          content: extracted.summary,
-          createdAt: nowIso,
+        const newVersion: AiDashboardVersion = {
+          id: versionId,
+          prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
+          summary: extracted.summary,
+          htmlCode: finalHtmlCode,
           model: finalModel,
           providerLabel: providerDisplay,
-          versionId,
-        },
-      ].slice(-MAX_CHAT_HISTORY);
+          createdAt: nowIso,
+        };
 
-      const nextTheme: DashboardTheme | undefined = resolvedBrandTheme
-        ? {
-            ...dashboard.theme,
-            ...(resolvedBrandTheme.pageBg ? { pageBg: resolvedBrandTheme.pageBg } : {}),
-            ...(resolvedBrandTheme.cardBg ? { cardBg: resolvedBrandTheme.cardBg } : {}),
-            ...(resolvedBrandTheme.textPrimary ? { textPrimary: resolvedBrandTheme.textPrimary } : {}),
-            ...(resolvedBrandTheme.textMuted ? { textMuted: resolvedBrandTheme.textMuted } : {}),
-            ...(resolvedBrandTheme.borderColor ? { borderColor: resolvedBrandTheme.borderColor } : {}),
-            ...(resolvedBrandTheme.accentPrimary ? { accentPrimary: resolvedBrandTheme.accentPrimary } : {}),
-            ...(resolvedBrandTheme.accentSecondary ? { accentSecondary: resolvedBrandTheme.accentSecondary } : {}),
-            ...(resolvedBrandTheme.palette ? { palette: resolvedBrandTheme.palette } : {}),
-            ...(resolvedBrandTheme.headerBg ? { headerBg: resolvedBrandTheme.headerBg } : {}),
-            ...(resolvedBrandTheme.headerText ? { headerText: resolvedBrandTheme.headerText } : {}),
-            ...(resolvedBrandTheme.googleFontsUrl ? { googleFontsUrl: resolvedBrandTheme.googleFontsUrl } : {}),
-            ...(activeLogoUrl ? { logoUrl: activeLogoUrl } : {}),
-          }
-        : undefined;
+        const nextVersions = [newVersion, ...(dashboard.versions || [])].slice(0, MAX_STORED_VERSIONS);
+        const nextChat: AiChatMessage[] = [
+          ...(dashboard.chatHistory || []),
+          {
+            id: createId('msg'),
+            role: 'user' as const,
+            content: d.runtimeError ? `Fix runtime error: ${d.runtimeError.slice(0, 180)}` : d.prompt.trim(),
+            createdAt: nowIso,
+          },
+          {
+            id: createId('msg'),
+            role: 'assistant' as const,
+            content: extracted.summary,
+            createdAt: nowIso,
+            model: finalModel,
+            providerLabel: providerDisplay,
+            versionId,
+          },
+        ].slice(-MAX_CHAT_HISTORY);
 
-      const updated = await repo.updateDashboard(dashboard.id, {
-        renderMode: 'ai_html',
-        htmlCode: finalHtmlCode,
-        chatHistory: nextChat,
-        versions: nextVersions,
-        ...(nextTheme ? { theme: nextTheme } : {}),
-      });
+        const nextTheme: DashboardTheme | undefined = resolvedBrandTheme
+          ? {
+              ...dashboard.theme,
+              ...(resolvedBrandTheme.pageBg ? { pageBg: resolvedBrandTheme.pageBg } : {}),
+              ...(resolvedBrandTheme.cardBg ? { cardBg: resolvedBrandTheme.cardBg } : {}),
+              ...(resolvedBrandTheme.textPrimary ? { textPrimary: resolvedBrandTheme.textPrimary } : {}),
+              ...(resolvedBrandTheme.textMuted ? { textMuted: resolvedBrandTheme.textMuted } : {}),
+              ...(resolvedBrandTheme.borderColor ? { borderColor: resolvedBrandTheme.borderColor } : {}),
+              ...(resolvedBrandTheme.accentPrimary ? { accentPrimary: resolvedBrandTheme.accentPrimary } : {}),
+              ...(resolvedBrandTheme.accentSecondary ? { accentSecondary: resolvedBrandTheme.accentSecondary } : {}),
+              ...(resolvedBrandTheme.palette ? { palette: resolvedBrandTheme.palette } : {}),
+              ...(resolvedBrandTheme.headerBg ? { headerBg: resolvedBrandTheme.headerBg } : {}),
+              ...(resolvedBrandTheme.headerText ? { headerText: resolvedBrandTheme.headerText } : {}),
+              ...(resolvedBrandTheme.googleFontsUrl ? { googleFontsUrl: resolvedBrandTheme.googleFontsUrl } : {}),
+              ...(activeLogoUrl ? { logoUrl: activeLogoUrl } : {}),
+            }
+          : undefined;
 
-      return res.json({
-        dashboard: updated,
-        version: newVersion,
-        usage: completion.usage,
-      });
+        const updated = await repo.updateDashboard(dashboard.id, {
+          renderMode: 'ai_html',
+          htmlCode: finalHtmlCode,
+          chatHistory: nextChat,
+          versions: nextVersions,
+          ...(nextTheme ? { theme: nextTheme } : {}),
+        });
+
+        return {
+          dashboard: updated,
+          version: newVersion,
+          usage: completion.usage,
+        };
+      };
+
+      if (d.async === true) {
+        pruneExpiredJobs();
+        const jobId = createId('aijob');
+        const job: AiGenerationJob = {
+          id: jobId,
+          dashboardId: dashboard.id,
+          status: 'running',
+          stage: `Starting generation with ${initialProvider.model}…`,
+          startedAt: Date.now(),
+        };
+        generationJobs.set(jobId, job);
+
+        void executeGeneration((stage) => {
+          job.stage = stage;
+        })
+          .then((result) => {
+            job.status = 'done';
+            job.stage = 'Completed';
+            job.dashboard = result.dashboard;
+            job.version = result.version;
+            job.usage = result.usage;
+            job.finishedAt = Date.now();
+          })
+          .catch((err) => {
+            job.status = 'error';
+            job.stage = 'Failed';
+            job.error = err instanceof Error ? err.message : String(err);
+            job.finishedAt = Date.now();
+          });
+
+        return res.status(202).json({
+          jobId,
+          status: 'running',
+          stage: job.stage,
+        });
+      }
+
+      const result = await executeGeneration(() => {});
+      return res.json(result);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
     }

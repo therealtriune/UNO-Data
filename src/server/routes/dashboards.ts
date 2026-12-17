@@ -173,9 +173,9 @@ const optLimit = z.preprocess(
     if (v === null || v === undefined || v === '') return undefined;
     const n = Number(v);
     if (!Number.isFinite(n)) return undefined;
-    return Math.min(500, Math.max(1, Math.round(n)));
+    return Math.min(1000, Math.max(1, Math.round(n)));
   },
-  z.number().int().min(1).max(500).optional()
+  z.number().int().min(1).max(1000).optional()
 );
 
 const sdkQuerySchema = z

@@ -180,6 +180,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [promptInput, setPromptInput] = useState('');
   const [generating, setGenerating] = useState(false);
   const [generatingSeconds, setGeneratingSeconds] = useState(0);
+  const [generatingStage, setGeneratingStage] = useState('');
   const [loadingDashboard, setLoadingDashboard] = useState(false);
 
   // Brand URL extraction
@@ -585,6 +586,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       selectedProviderId && selectedProviderId !== BYO_CHAT_SENTINEL ? selectedProviderId : undefined;
 
     setGenerating(true);
+    setGeneratingStage('Starting AI generation…');
     try {
       // Save any pending scope/title changes first so prompt context matches
       if (dirty && !targetDashboard) {
@@ -597,17 +599,55 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         });
       }
 
-      const res = await api.generateAiDashboard(activeDash.id, {
+      const startRes = await api.generateAiDashboard(activeDash.id, {
         prompt: text,
         providerId: effectiveProviderId,
         currentHtml: activeDash.htmlCode || undefined,
         brandTheme: brandContext ? (brandContext as Record<string, unknown>) : undefined,
         runtimeError: errorToFix,
+        async: true,
       });
 
-      setDraft(res.dashboard);
-      setCodeDraft(res.dashboard.htmlCode || '');
-      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      let finalDashboard = startRes.dashboard;
+      if (startRes.jobId && !finalDashboard) {
+        if (startRes.stage) setGeneratingStage(startRes.stage);
+        let transientErrors = 0;
+        const deadline = Date.now() + 300_000; // 5 min ceiling
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 1500));
+          try {
+            const poll = await api.getAiGenerationJob(startRes.jobId);
+            transientErrors = 0;
+            if (poll.stage) setGeneratingStage(poll.stage);
+            if (poll.status === 'done' && poll.dashboard) {
+              finalDashboard = poll.dashboard;
+              break;
+            }
+            if (poll.status === 'error') {
+              throw new Error(poll.error || 'Generation failed');
+            }
+          } catch (pollErr) {
+            const msg = pollErr instanceof Error ? pollErr.message : String(pollErr);
+            // Retry briefly on transient network/502 hiccups, but fail immediately on job error or 404
+            if (/HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg) && transientErrors < 4) {
+              transientErrors += 1;
+              continue;
+            }
+            throw pollErr;
+          }
+        }
+        if (!finalDashboard) {
+          throw new Error('AI generation timed out after 5 minutes. Please try a faster model or simpler edit.');
+        }
+      }
+
+      if (!finalDashboard) {
+        throw new Error('Generation completed without a dashboard payload.');
+      }
+
+      setDraft(finalDashboard);
+      setCodeDraft(finalDashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === finalDashboard!.id ? finalDashboard! : d)));
       setDirty(false);
       setRuntimeError(null);
       if (overridePrompt === undefined) setPromptInput('');
@@ -616,6 +656,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       onToast(err instanceof Error ? err.message : 'Generation failed', 'error');
     } finally {
       setGenerating(false);
+      setGeneratingStage('');
     }
   };
 
@@ -1774,7 +1815,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                       </div>
                       <div className="ai-chat-bubble-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <RefreshCw size={13} className="spin" />
-                        Building live HTML &amp; Chart.js wired to your UNO Data SDK…
+                        {generatingStage || 'Building live HTML & Chart.js wired to your UNO Data SDK…'}
                       </div>
                     </div>
                   )}
