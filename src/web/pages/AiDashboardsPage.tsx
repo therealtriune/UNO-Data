@@ -33,6 +33,7 @@ import {
   Upload,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   LLM_PROVIDER_MAP,
@@ -40,6 +41,12 @@ import {
   type AiSdkQueryRequest,
   type LlmProviderConfigSummary,
 } from '../../shared/ai-dashboards';
+import {
+  INSTANT_AI_TEMPLATES,
+  applyBrandThemeInstant,
+  buildInstantAiReportHtml,
+  type InstantAiTemplateId,
+} from '../../shared/ai-starter-templates';
 import type { DashboardLayoutMode, DashboardSummary, DashboardTheme } from '../../shared/dashboards';
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
@@ -439,6 +446,103 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       onToast(err instanceof Error ? err.message : 'Failed to create AI dashboard', 'error');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleCreateInstant = async (templateId: InstantAiTemplateId) => {
+    const tpl = INSTANT_AI_TEMPLATES.find((t) => t.id === templateId) || INSTANT_AI_TEMPLATES[0];
+    const derivedTitle =
+      newTitle.trim() ||
+      (newAccountScope.length === 1
+        ? `${newAccountScope[0]} Performance Report`
+        : newAccountScope.length === 2
+        ? `${newAccountScope[0]} & ${newAccountScope[1]} Report`
+        : newAccountScope.length > 2
+        ? `${newAccountScope[0]} + ${newAccountScope.length - 1} Accounts Report`
+        : tpl.name);
+
+    const htmlCode = buildInstantAiReportHtml({
+      templateId,
+      title: derivedTitle,
+      subtitle: newAccountScope.length > 0 ? newAccountScope.join(' · ') : tpl.badge,
+    });
+
+    setCreating(true);
+    try {
+      const res = await api.createDashboard({
+        title: derivedTitle,
+        renderMode: 'ai_html',
+        accountScope: newAccountScope,
+        layoutMode: newLayoutMode,
+        defaultDatePreset: 'last_30d',
+        htmlCode,
+      });
+      const created = res.dashboard;
+      setDashboards((prev) => [created, ...prev]);
+      setNewTitle('');
+      setNewAccountScope([]);
+      setLaunchAccountSearch('');
+      setShowLaunchAccountPicker(false);
+      openDashboard(created, true);
+      onToast(`Instant "${tpl.name}" report live! Ask AI for any quick tweak.`, 'success');
+
+      const extraGoal = launchPrompt.trim();
+      setLaunchPrompt('');
+      if (extraGoal && selectedProviderId !== BYO_CHAT_SENTINEL && providers.length > 0) {
+        void handleGenerate(extraGoal, undefined, created);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to create instant report', 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleApplyInstantTemplate = async (templateId: InstantAiTemplateId) => {
+    if (!draft) return;
+    const tpl = INSTANT_AI_TEMPLATES.find((t) => t.id === templateId) || INSTANT_AI_TEMPLATES[0];
+    const htmlCode = buildInstantAiReportHtml({
+      templateId,
+      title: draft.title || tpl.name,
+      subtitle: draft.accountScope.length > 0 ? draft.accountScope.join(' · ') : tpl.badge,
+      brand: brandContext || draft.theme || undefined,
+    });
+    await handleApplyPastedHtml(htmlCode, `Instant Template: ${tpl.name}`);
+  };
+
+  const handleApplyBrandInstant = async () => {
+    if (!draft || !brandContext || !draft.htmlCode.trim()) return;
+    setSaving(true);
+    try {
+      const updatedHtml = applyBrandThemeInstant(draft.htmlCode, brandContext, draft.title);
+      const nextTheme: Partial<DashboardTheme> = {
+        ...draft.theme,
+        ...(brandContext.pageBg ? { pageBg: brandContext.pageBg } : {}),
+        ...(brandContext.cardBg ? { cardBg: brandContext.cardBg } : {}),
+        ...(brandContext.textPrimary ? { textPrimary: brandContext.textPrimary } : {}),
+        ...(brandContext.textMuted ? { textMuted: brandContext.textMuted } : {}),
+        ...(brandContext.borderColor ? { borderColor: brandContext.borderColor } : {}),
+        ...(brandContext.accentPrimary ? { accentPrimary: brandContext.accentPrimary } : {}),
+        ...(brandContext.accentSecondary ? { accentSecondary: brandContext.accentSecondary } : {}),
+        ...(brandContext.headerBg ? { headerBg: brandContext.headerBg } : {}),
+        ...(brandContext.headerText ? { headerText: brandContext.headerText } : {}),
+        ...(brandContext.googleFontsUrl ? { googleFontsUrl: brandContext.googleFontsUrl } : {}),
+        ...(brandContext.logoUrl ? { logoUrl: brandContext.logoUrl } : {}),
+      };
+      const res = await api.updateDashboard(draft.id, {
+        htmlCode: updatedHtml,
+        theme: nextTheme as Record<string, unknown>,
+      });
+      setDraft(res.dashboard);
+      setCodeDraft(res.dashboard.htmlCode || '');
+      setDashboards((prev) => prev.map((d) => (d.id === res.dashboard.id ? res.dashboard : d)));
+      setDirty(false);
+      setRuntimeError(null);
+      onToast('Brand colors & logo applied instantly (0s).', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to apply brand theme', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1104,6 +1208,87 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </div>
             )}
 
+            <div style={{ marginTop: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 8,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Zap size={13} style={{ color: 'var(--coral-dark)' }} />
+                  Instant Live Templates — Launch in &lt;1 second, then customize with fast AI edits
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: 10,
+                  marginBottom: 14,
+                }}
+              >
+                {INSTANT_AI_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    disabled={creating}
+                    onClick={() => void handleCreateInstant(tpl.id)}
+                    style={{
+                      textAlign: 'left',
+                      padding: '12px 13px',
+                      borderRadius: 11,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface)',
+                      cursor: creating ? 'wait' : 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      transition: 'border-color 0.15s, transform 0.12s',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: 13, color: 'var(--ink-primary)' }}>{tpl.name}</strong>
+                      <span style={{ display: 'inline-flex', gap: 3 }}>
+                        {tpl.swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            style={{
+                              width: 9,
+                              height: 9,
+                              borderRadius: 99,
+                              background: hex,
+                              border: '1px solid rgba(0,0,0,0.16)',
+                            }}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.4 }}>{tpl.description}</div>
+                    <div
+                      style={{
+                        marginTop: 'auto',
+                        paddingTop: 2,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: 'var(--coral-dark)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <Zap size={11} /> Launch Instant · {tpl.badge}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="ai-launchpad-promptbox">
               <textarea
                 className="ai-launchpad-textarea"
@@ -1732,22 +1917,36 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                         <X size={12} />
                       </button>
                     </div>
-                    {draft.htmlCode && draft.htmlCode.trim() && providers.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ width: '100%', justifyContent: 'center', fontSize: 11.5, padding: '4px 8px' }}
-                        disabled={generating}
-                        onClick={() =>
-                          void handleGenerate(
-                            `Restyle this entire report to faithfully match the extracted brand design system from ${
-                              brandContext.brandName || brandContext.sourceUrl
-                            }: apply the exact page background, card surfaces, header banner, primary & secondary accent colors, 6-color chart palette, typography/Google Fonts, border radius, and embed the client logo prominently in the top report header. Preserve all live data queries and interactive controls.`
-                          )
-                        }
-                      >
-                        <Wand2 size={12} /> {generating ? 'Applying Brand…' : 'Apply Brand & Logo to Report'}
-                      </button>
+                    {draft.htmlCode && draft.htmlCode.trim() && (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '4px 8px' }}
+                          disabled={saving || generating}
+                          onClick={handleApplyBrandInstant}
+                          title="Apply colors, fonts, and bare logo immediately in 0 seconds (no AI tokens)"
+                        >
+                          <Zap size={12} /> {saving ? 'Applying…' : 'Apply Instant (0s)'}
+                        </button>
+                        {providers.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ justifyContent: 'center', fontSize: 11.5, padding: '4px 8px' }}
+                            disabled={generating}
+                            onClick={() =>
+                              void handleGenerate(
+                                `Restyle this report to match the extracted brand design system from ${
+                                  brandContext.brandName || brandContext.sourceUrl
+                                }: update colors, typography, and embed the bare client logo directly in the header with no white box. Preserve all live data queries and charts.`
+                              )
+                            }
+                          >
+                            <Wand2 size={12} /> AI Restyle
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -2201,25 +2400,22 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   Pick a starter prompt on the left, describe your own custom design in <strong>AI Chat</strong>, or use{' '}
                   <strong>BYO Chat</strong> to design in an external AI chat and paste the result straight into UNO Data.
                 </p>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                  {providers.length > 0 ? (
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', maxWidth: 640 }}>
+                  {INSTANT_AI_TEMPLATES.map((tpl) => (
                     <button
+                      key={tpl.id}
                       type="button"
-                      className="btn btn-primary"
-                      disabled={generating}
-                      onClick={() => handleGenerate(STARTER_PROMPTS[0].prompt)}
+                      className="btn btn-primary btn-sm"
+                      disabled={saving || generating}
+                      onClick={() => void handleApplyInstantTemplate(tpl.id)}
                     >
-                      <Wand2 size={14} /> Generate Executive Agency Deck Now
+                      <Zap size={13} /> {tpl.name} (Instant)
                     </button>
-                  ) : (
-                    <>
-                      <button type="button" className="btn btn-primary" onClick={() => setShowLlmModal(true)}>
-                        <KeyRound size={14} /> Add Encrypted LLM Key
-                      </button>
-                      <button type="button" className="btn btn-secondary" onClick={() => setStudioTab('byo')}>
-                        <ClipboardCopy size={14} /> Use External AI Chat (No Key)
-                      </button>
-                    </>
+                  ))}
+                  {providers.length === 0 && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowLlmModal(true)}>
+                      <KeyRound size={13} /> Connect AI Model
+                    </button>
                   )}
                 </div>
               </div>

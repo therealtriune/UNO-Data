@@ -362,6 +362,36 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(patched.html).toContain('background: transparent; padding: 0;');
     expect(patched.html).toContain('UNO.reportData();');
     expect(findInlineScriptSyntaxError(patched.html)).toBeNull();
+
+    // Verify all 4 instant 0-second starter templates parse cleanly with zero JS syntax errors
+    const { INSTANT_AI_TEMPLATES, buildInstantAiReportHtml, applyBrandThemeInstant } = await import(
+      '../src/shared/ai-starter-templates.js'
+    );
+    for (const tpl of INSTANT_AI_TEMPLATES) {
+      const html = buildInstantAiReportHtml({
+        templateId: tpl.id,
+        title: `Test ${tpl.name}`,
+        brand: {
+          accentPrimary: '#DC2626',
+          headerBg: '#0B0C10',
+          logoUrl: 'https://example.com/logo.png',
+        },
+      });
+      expect(html).toContain('UNO.reportData');
+      expect(html).toContain('https://example.com/logo.png');
+      expect(findInlineScriptSyntaxError(html)).toBeNull();
+      const compiledInstant = compileSandboxedHtml(html, 'tok_instant');
+      expect(findInlineScriptSyntaxError(compiledInstant)).toBeNull();
+    }
+
+    const rebranded = applyBrandThemeInstant(
+      buildInstantAiReportHtml({ templateId: 'social_video', title: 'WT' }),
+      { accentPrimary: '#E11D48', headerBg: '#050505', logoUrl: 'https://example.com/wt.png' },
+      'Worst Take'
+    );
+    expect(rebranded).toContain('--accent: #E11D48;');
+    expect(rebranded).toContain('https://example.com/wt.png');
+    expect(findInlineScriptSyntaxError(rebranded)).toBeNull();
   });
 
   it('starts Sign in with ChatGPT & OpenRouter OAuth PKCE flows and encrypts OAuth tokens at rest', async () => {
