@@ -37,8 +37,8 @@ const DEST_CARDS: Array<{
   },
   {
     type: 'looker_studio',
-    title: 'External BI Connector',
-    desc: 'Connect natively via PostgreSQL (recommended, zero OAuth blocks) or via Apps Script Connector.',
+    title: 'Looker Studio',
+    desc: 'Connect Looker Studio natively via PostgreSQL (recommended, zero OAuth blocks) or via Apps Script Connector.',
     icon: <BarChart3 size={18} />,
   },
 ];
@@ -255,16 +255,16 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
         </div>
       </section>
 
-      {/* UNO Data Direct PostgreSQL Views */}
+      {/* Looker Studio Direct PostgreSQL Views */}
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <div className="flex-row" style={{ gap: 8 }}>
-              <h2 className="panel-title">UNO Data Direct PostgreSQL Views</h2>
+              <h2 className="panel-title">Looker Studio · Direct PostgreSQL Views</h2>
               <span className="badge badge-ok">Recommended</span>
             </div>
             <p className="panel-desc">
-              Connect any SQL-compatible BI tool using your UNO Data <strong>PostgreSQL</strong> database credentials. Works across external org emails with zero OAuth blocks and exposes all 54 columns including <span className="mono">client_name</span>.
+              Connect Looker Studio (or any SQL-compatible BI tool) using your UNO Data <strong>PostgreSQL</strong> database credentials. Works across external org emails with zero OAuth blocks and exposes all 54 columns including <span className="mono">client_name</span>.
             </p>
           </div>
           <button
@@ -318,13 +318,13 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
         </div>
       </section>
 
-      {/* External BI Community Connector Export */}
+      {/* Looker Studio Apps Script Community Connector Export */}
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">UNO Data Apps Script Connector (Alternative)</h2>
+            <h2 className="panel-title">Looker Studio · Apps Script Connector (Alternative)</h2>
             <p className="panel-desc">
-              Optional Apps Script connector pulling live from <span className="mono">/api/v1/all</span> via UNO Data API key.
+              Optional Looker Studio Community Connector pulling live from <span className="mono">/api/v1/all</span> via your UNO Data API key.
             </p>
           </div>
           <button

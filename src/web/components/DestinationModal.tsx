@@ -119,7 +119,7 @@ export const DestinationModal: React.FC<Props> = ({ initialType = 'google_sheets
                 <option value="google_sheets">Google Sheets (API Push)</option>
                 <option value="postgres">PostgreSQL Warehouse</option>
                 <option value="bigquery">Google BigQuery</option>
-                <option value="looker_studio">External BI Connector</option>
+                <option value="looker_studio">Looker Studio</option>
               </select>
             </div>
             <div className="field-group">
@@ -241,8 +241,8 @@ export const DestinationModal: React.FC<Props> = ({ initialType = 'google_sheets
 
           {type === 'looker_studio' && (
             <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
-              External BI tools pull live data from your UNO Data REST API via the bundled Apps Script connector.
-              Save this profile to track sync settings, then copy the connector code from the Destinations page.
+              Looker Studio pulls live data natively via PostgreSQL or from your UNO Data REST API via the bundled Apps Script connector.
+              Save this profile to track sync settings, then copy the SQL views or connector code from the Destinations page.
             </p>
           )}
 

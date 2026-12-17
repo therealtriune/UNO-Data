@@ -523,7 +523,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                   className={`tab-btn ${snippetTab === 'looker' ? 'active' : ''}`}
                   onClick={() => setSnippetTab('looker')}
                 >
-                  Direct PostgreSQL SQL
+                  Looker Studio (SQL)
                 </button>
               </div>
               <button type="button" id="btn-copy-snippet" className="btn btn-secondary btn-sm" onClick={() => void copySnippet()}>
