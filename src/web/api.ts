@@ -101,9 +101,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ lookbackDays, background, dateFrom: range?.dateFrom, dateTo: range?.dateTo }),
     }),
-  syncAllConnections: () =>
-    request<{ synced: number; failed: number; totalRows: number }>('/api/connections/sync-all', {
+  syncAllConnections: (background = true) =>
+    request<{
+      queued?: boolean;
+      count?: number;
+      synced?: number;
+      failed?: number;
+      totalRows?: number;
+    }>('/api/connections/sync-all', {
       method: 'POST',
+      body: JSON.stringify({ background }),
     }),
   deleteConnection: (id: string) => request<{ ok: boolean }>(`/api/connections/${id}`, { method: 'DELETE' }),
   discoverConnectionAccounts: (id: string) =>

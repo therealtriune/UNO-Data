@@ -271,19 +271,57 @@ export class Repository {
     );
   }
 
-  async recoverStaleSyncingConnections(): Promise<number> {
+  async recoverStaleSyncingConnections(options?: {
+    staleMinutes?: number;
+    excludeIds?: string[];
+  }): Promise<number> {
+    const staleMinutes = options?.staleMinutes ?? 0;
+    const excludeIds = (options?.excludeIds || []).filter(Boolean);
+
+    const connWhere: string[] = [`status = 'syncing'`];
+    const connParams: unknown[] = [];
+    if (staleMinutes > 0) {
+      connParams.push(new Date(Date.now() - staleMinutes * 60_000));
+      connWhere.push(`updated_at < $${connParams.length}`);
+    }
+    if (excludeIds.length > 0) {
+      connParams.push(excludeIds);
+      connWhere.push(`NOT (id = ANY($${connParams.length}::text[]))`);
+    }
+
     const connRes = await this.db.query(
       `UPDATE connections
        SET status = CASE WHEN last_error IS NOT NULL AND last_error <> '' THEN 'error' ELSE 'connected' END,
+           last_error = CASE
+             WHEN $1 THEN COALESCE(last_error, 'Previous sync timed out or was interrupted. Click Sync to retry.')
+             ELSE last_error
+           END,
            updated_at = NOW()
-       WHERE status = 'syncing'`
+       WHERE ${connWhere.map((clause) => clause.replace(/\$(\d+)/g, (_, n) => `$${Number(n) + 1}`)).join(' AND ')}`,
+      [staleMinutes > 0, ...connParams]
     );
+
+    const runWhere: string[] = [`status = 'running'`];
+    const runParams: unknown[] = [];
+    if (staleMinutes > 0) {
+      runParams.push(new Date(Date.now() - staleMinutes * 60_000));
+      runWhere.push(`started_at < $${runParams.length}`);
+    }
+    if (excludeIds.length > 0) {
+      runParams.push(excludeIds);
+      runWhere.push(`NOT (target_id = ANY($${runParams.length}::text[]))`);
+    }
+
     await this.db.query(
       `UPDATE sync_runs
        SET status = 'error',
-           error_message = COALESCE(error_message, 'Interrupted by server restart'),
+           error_message = COALESCE(error_message, $1),
            finished_at = NOW()
-       WHERE status = 'running'`
+       WHERE ${runWhere.map((clause) => clause.replace(/\$(\d+)/g, (_, n) => `$${Number(n) + 1}`)).join(' AND ')}`,
+      [
+        staleMinutes > 0 ? 'Sync timed out after exceeding maximum wait window' : 'Interrupted by server restart',
+        ...runParams,
+      ]
     );
     return connRes.rowCount;
   }

@@ -73,14 +73,44 @@ const WAREHOUSE_EXPORT_FIELDS = [
   'engagement_rate',
 ];
 
+const DEFAULT_SYNC_TIMEOUT_MS = 180_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s. Click Sync to retry.`));
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export class SyncEngine {
   private readonly queryService: QueryService;
+  private readonly activeSyncs = new Map<
+    string,
+    Promise<{ runId: string; rowsProcessed: number; dateFrom: string; dateTo: string }>
+  >();
+  private readonly queuedConnectionIds = new Set<string>();
 
   constructor(
     private readonly repo: Repository,
     private readonly config: AppConfig
   ) {
     this.queryService = new QueryService(repo);
+  }
+
+  getActiveConnectionIds(): string[] {
+    return Array.from(new Set([...this.activeSyncs.keys(), ...this.queuedConnectionIds]));
+  }
+
+  async recoverStaleSyncs(staleMinutes = 5): Promise<number> {
+    return this.repo.recoverStaleSyncingConnections({
+      staleMinutes,
+      excludeIds: this.getActiveConnectionIds(),
+    });
   }
 
   private async notifySyncFailure(payload: {
@@ -105,6 +135,7 @@ export class SyncEngine {
           appUrl: this.config.appUrl,
           timestamp: new Date().toISOString(),
         }),
+        signal: AbortSignal.timeout(10_000),
       });
     } catch (err) {
       console.warn('[sync-engine] Failed to send alert webhook:', err instanceof Error ? err.message : String(err));
@@ -118,7 +149,34 @@ export class SyncEngine {
       lookbackDays?: number;
       dateFrom?: string;
       dateTo?: string;
+      timeoutMs?: number;
     } = {}
+  ): Promise<{ runId: string; rowsProcessed: number; dateFrom: string; dateTo: string }> {
+    const existing = this.activeSyncs.get(connectionId);
+    if (existing) {
+      return existing;
+    }
+
+    const task = this.executeConnectionSync(connectionId, options);
+    this.activeSyncs.set(connectionId, task);
+    try {
+      return await task;
+    } finally {
+      if (this.activeSyncs.get(connectionId) === task) {
+        this.activeSyncs.delete(connectionId);
+      }
+    }
+  }
+
+  private async executeConnectionSync(
+    connectionId: string,
+    options: {
+      trigger?: 'manual' | 'schedule' | 'oauth_initial';
+      lookbackDays?: number;
+      dateFrom?: string;
+      dateTo?: string;
+      timeoutMs?: number;
+    }
   ): Promise<{ runId: string; rowsProcessed: number; dateFrom: string; dateTo: string }> {
     const conn = await this.repo.getConnectionWithSecrets(connectionId);
     if (!conn) throw new Error(`Connection not found: ${connectionId}`);
@@ -144,12 +202,17 @@ export class SyncEngine {
 
     try {
       const adapter = getConnectorAdapter(conn.connectorId);
-      const result = await adapter.fetchMetrics({
-        connection: conn,
-        config: this.config,
-        dateFrom: fromDate,
-        dateTo: toDate,
-      });
+      const timeoutMs = options.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
+      const result = await withTimeout(
+        adapter.fetchMetrics({
+          connection: conn,
+          config: this.config,
+          dateFrom: fromDate,
+          dateTo: toDate,
+        }),
+        timeoutMs,
+        `Sync for ${conn.name}`
+      );
 
       if (result.updatedCredentials) {
         await this.repo.updateConnectionCredentials(conn.id, result.updatedCredentials);
@@ -195,35 +258,91 @@ export class SyncEngine {
     }
   }
 
+  async enqueueConnectionsSync(
+    connectionIds: string[],
+    options: {
+      trigger?: 'manual' | 'schedule';
+      lookbackDays?: number;
+      concurrency?: number;
+    } = {}
+  ): Promise<number> {
+    const uniqueIds = Array.from(new Set(connectionIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    for (const id of uniqueIds) {
+      this.queuedConnectionIds.add(id);
+    }
+    await Promise.all(
+      uniqueIds.map((id) =>
+        this.repo.updateConnectionStatus(id, 'syncing', { lastError: null }).catch(() => {})
+      )
+    );
+
+    void this.runConnectionBatch(uniqueIds, options).catch(() => {});
+    return uniqueIds.length;
+  }
+
+  private async runConnectionBatch(
+    connectionIds: string[],
+    options: {
+      trigger?: 'manual' | 'schedule';
+      lookbackDays?: number;
+      concurrency?: number;
+    } = {}
+  ): Promise<{ synced: number; failed: number; totalRows: number }> {
+    const uniqueIds = Array.from(new Set(connectionIds.filter(Boolean)));
+    for (const id of uniqueIds) {
+      this.queuedConnectionIds.add(id);
+    }
+
+    let synced = 0;
+    let failed = 0;
+    let totalRows = 0;
+
+    try {
+      // Bounded concurrency (default 4) to speed up multi-account agency refreshes while respecting rate limits
+      const queue = [...uniqueIds];
+      const maxConcurrency = Math.max(1, options.concurrency ?? 4);
+      const concurrency = Math.min(maxConcurrency, Math.max(1, queue.length));
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (queue.length > 0) {
+          const connId = queue.shift();
+          if (!connId) break;
+          try {
+            const res = await this.syncConnection(connId, {
+              trigger: options.trigger || 'manual',
+              lookbackDays: options.lookbackDays,
+            });
+            synced += 1;
+            totalRows += res.rowsProcessed;
+          } catch {
+            failed += 1;
+          } finally {
+            this.queuedConnectionIds.delete(connId);
+          }
+        }
+      });
+
+      await Promise.all(workers);
+    } finally {
+      for (const id of uniqueIds) {
+        this.queuedConnectionIds.delete(id);
+      }
+    }
+
+    return { synced, failed, totalRows };
+  }
+
   async syncAllConnections(trigger: 'manual' | 'schedule' = 'manual', lookbackDays?: number): Promise<{
     synced: number;
     failed: number;
     totalRows: number;
   }> {
     const connections = await this.repo.listConnections();
-    let synced = 0;
-    let failed = 0;
-    let totalRows = 0;
-
-    // Bounded concurrency = 4 to speed up multi-account agency refreshes while respecting rate limits
-    const queue = [...connections];
-    const concurrency = Math.min(4, Math.max(1, queue.length));
-    const workers = Array.from({ length: concurrency }, async () => {
-      while (queue.length > 0) {
-        const conn = queue.shift();
-        if (!conn) break;
-        try {
-          const res = await this.syncConnection(conn.id, { trigger, lookbackDays });
-          synced += 1;
-          totalRows += res.rowsProcessed;
-        } catch {
-          failed += 1;
-        }
-      }
-    });
-
-    await Promise.all(workers);
-    return { synced, failed, totalRows };
+    return this.runConnectionBatch(
+      connections.map((c) => c.id),
+      { trigger, lookbackDays, concurrency: 4 }
+    );
   }
 
   async testDestination(destinationId: string): Promise<{ ok: boolean; message: string }> {

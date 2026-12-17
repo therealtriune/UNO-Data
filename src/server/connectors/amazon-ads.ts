@@ -213,7 +213,7 @@ export const amazonAdsConnector: ConnectorAdapter = {
       throw new Error('Timed out waiting for Amazon Ads report to complete.');
     }
 
-    const dlRes = await fetch(downloadUrl);
+    const dlRes = await fetch(downloadUrl, { signal: AbortSignal.timeout(45_000) });
     if (!dlRes.ok) throw new Error(`Failed to download Amazon Ads report (HTTP ${dlRes.status}).`);
     const rawBuf = Buffer.from(await dlRes.arrayBuffer());
     const text =

@@ -1,5 +1,11 @@
 import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoBreakdowns, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoBreakdowns,
+  generateDemoMetrics,
+  mapWithConcurrency,
+} from './base.js';
 
 const META_GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -420,127 +426,123 @@ export const metaOrganicConnector: ConnectorAdapter = {
       }
     }
 
-    // 3. Audience Geo & Demographic Breakdowns (when includeBreakdowns is enabled)
+    // 3. Audience Geo, Demographics & Individual Posts Performance (parallelized with bounded concurrency)
     const breakdowns: NormalizedBreakdownRow[] = [];
     if (connection.includeBreakdowns) {
       const currency = connection.currency || 'USD';
 
-      // 3a. Instagram Business audience country & age/gender demographics (Graph API v21+)
-      if (igId) {
-        const fetchIgDemo = async (
-          breakdown: 'country' | 'age,gender',
-          bdType: 'geo' | 'age_gender'
-        ): Promise<boolean> => {
-          const metricAttempts: Array<{ metric: string; timeframe?: string }> = [
-            { metric: 'reached_audience_demographics', timeframe: 'this_month' },
-            { metric: 'engaged_audience_demographics', timeframe: 'this_month' },
-            { metric: 'follower_demographics' },
-          ];
+      const fetchIgDemo = async (
+        breakdown: 'country' | 'age,gender',
+        bdType: 'geo' | 'age_gender'
+      ): Promise<boolean> => {
+        if (!igId) return false;
+        const metricAttempts: Array<{ metric: string; timeframe?: string }> = [
+          { metric: 'reached_audience_demographics', timeframe: 'this_month' },
+          { metric: 'engaged_audience_demographics', timeframe: 'this_month' },
+          { metric: 'follower_demographics' },
+        ];
 
-          for (const attempt of metricAttempts) {
-            try {
-              const url = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/insights`);
-              url.searchParams.set('metric', attempt.metric);
-              url.searchParams.set('period', 'lifetime');
-              url.searchParams.set('metric_type', 'total_value');
-              url.searchParams.set('breakdown', breakdown);
-              if (attempt.timeframe) url.searchParams.set('timeframe', attempt.timeframe);
-              url.searchParams.set('access_token', pageToken);
+        for (const attempt of metricAttempts) {
+          try {
+            const url = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/insights`);
+            url.searchParams.set('metric', attempt.metric);
+            url.searchParams.set('period', 'lifetime');
+            url.searchParams.set('metric_type', 'total_value');
+            url.searchParams.set('breakdown', breakdown);
+            if (attempt.timeframe) url.searchParams.set('timeframe', attempt.timeframe);
+            url.searchParams.set('access_token', pageToken);
 
-              const res = await fetchJsonWithRetry<{
-                data?: Array<{
-                  total_value?: {
-                    breakdowns?: Array<{
-                      results?: Array<{ dimension_values?: string[]; value?: number }>;
-                    }>;
-                  };
-                }>;
-              }>(url.toString(), {}, 0);
+            const res = await fetchJsonWithRetry<{
+              data?: Array<{
+                total_value?: {
+                  breakdowns?: Array<{
+                    results?: Array<{ dimension_values?: string[]; value?: number }>;
+                  }>;
+                };
+              }>;
+            }>(url.toString(), {}, 0, 15_000);
 
-              const results = res.data?.[0]?.total_value?.breakdowns?.[0]?.results || [];
-              if (results.length === 0) continue;
+            const results = res.data?.[0]?.total_value?.breakdowns?.[0]?.results || [];
+            if (results.length === 0) continue;
 
-              for (const item of results) {
-                const vals = item.dimension_values || [];
-                const val = Math.round(Number(item.value || 0));
-                if (val <= 0 || vals.length === 0) continue;
-                const d1 = bdType === 'geo' ? String(vals[0] || '').trim().toUpperCase() : String(vals[0] || '').trim();
-                const d2 = bdType === 'age_gender' ? String(vals[1] || '').trim().toLowerCase() : '';
-                if (!d1) continue;
-                breakdowns.push({
-                  source: 'meta_organic',
-                  connectionId: connection.id,
-                  accountId: pageId,
-                  accountName: pageName,
-                  date: dateTo,
-                  breakdownType: bdType,
-                  dimension1: d1,
-                  dimension2: d2 === 'm' ? 'male' : d2 === 'f' ? 'female' : d2,
-                  campaignId: `ig_${igId}_${bdType}_agg`,
-                  campaign: igLabel,
-                  currency,
-                  impressions: val,
-                  reach: val,
-                  users: val,
-                });
-              }
-              return true;
-            } catch {
-              // Try next demographic metric
+            for (const item of results) {
+              const vals = item.dimension_values || [];
+              const val = Math.round(Number(item.value || 0));
+              if (val <= 0 || vals.length === 0) continue;
+              const d1 = bdType === 'geo' ? String(vals[0] || '').trim().toUpperCase() : String(vals[0] || '').trim();
+              const d2 = bdType === 'age_gender' ? String(vals[1] || '').trim().toLowerCase() : '';
+              if (!d1) continue;
+              breakdowns.push({
+                source: 'meta_organic',
+                connectionId: connection.id,
+                accountId: pageId,
+                accountName: pageName,
+                date: dateTo,
+                breakdownType: bdType,
+                dimension1: d1,
+                dimension2: d2 === 'm' ? 'male' : d2 === 'f' ? 'female' : d2,
+                campaignId: `ig_${igId}_${bdType}_agg`,
+                campaign: igLabel,
+                currency,
+                impressions: val,
+                reach: val,
+                users: val,
+              });
             }
+            return true;
+          } catch {
+            // Try next demographic metric
           }
-          return false;
-        };
-
-        await fetchIgDemo('country', 'geo');
-        await fetchIgDemo('age,gender', 'age_gender');
-      }
-
-      // 3b. Facebook Page country breakdown (lifetime fan/follower country distribution)
-      const fbGeoMetrics = ['page_follows_country', 'page_fans_country'];
-      for (const fbMetric of fbGeoMetrics) {
-        try {
-          const url = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/insights`);
-          url.searchParams.set('metric', fbMetric);
-          url.searchParams.set('period', 'lifetime');
-          url.searchParams.set('access_token', pageToken);
-          const res = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(url.toString(), {}, 0);
-          const values = res.data?.[0]?.values || [];
-          const latest = values[values.length - 1]?.value;
-          if (latest && typeof latest === 'object') {
-            const entries = Object.entries(latest);
-            if (entries.length > 0) {
-              for (const [countryRaw, countRaw] of entries) {
-                const country = String(countryRaw || '').trim().toUpperCase();
-                const val = Math.round(Number(countRaw || 0));
-                if (!country || val <= 0) continue;
-                breakdowns.push({
-                  source: 'meta_organic',
-                  connectionId: connection.id,
-                  accountId: pageId,
-                  accountName: pageName,
-                  date: dateTo,
-                  breakdownType: 'geo',
-                  dimension1: country,
-                  dimension2: '',
-                  campaignId: `fb_${pageId}_geo_agg`,
-                  campaign: 'Facebook Page Organic',
-                  currency,
-                  impressions: val,
-                  reach: val,
-                  users: val,
-                });
-              }
-              break;
-            }
-          }
-        } catch {
-          // Try next FB country metric
         }
-      }
+        return false;
+      };
 
-      // 3c. Instagram Individual Posts & Reels Performance
-      if (igId) {
+      const fetchFbGeo = async () => {
+        const fbGeoMetrics = ['page_follows_country', 'page_fans_country'];
+        for (const fbMetric of fbGeoMetrics) {
+          try {
+            const url = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/insights`);
+            url.searchParams.set('metric', fbMetric);
+            url.searchParams.set('period', 'lifetime');
+            url.searchParams.set('access_token', pageToken);
+            const res = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(url.toString(), {}, 0, 15_000);
+            const values = res.data?.[0]?.values || [];
+            const latest = values[values.length - 1]?.value;
+            if (latest && typeof latest === 'object') {
+              const entries = Object.entries(latest);
+              if (entries.length > 0) {
+                for (const [countryRaw, countRaw] of entries) {
+                  const country = String(countryRaw || '').trim().toUpperCase();
+                  const val = Math.round(Number(countRaw || 0));
+                  if (!country || val <= 0) continue;
+                  breakdowns.push({
+                    source: 'meta_organic',
+                    connectionId: connection.id,
+                    accountId: pageId,
+                    accountName: pageName,
+                    date: dateTo,
+                    breakdownType: 'geo',
+                    dimension1: country,
+                    dimension2: '',
+                    campaignId: `fb_${pageId}_geo_agg`,
+                    campaign: 'Facebook Page Organic',
+                    currency,
+                    impressions: val,
+                    reach: val,
+                    users: val,
+                  });
+                }
+                break;
+              }
+            }
+          } catch {
+            // Try next FB country metric
+          }
+        }
+      };
+
+      const fetchIgPosts = async () => {
+        if (!igId) return;
         try {
           const mediaUrl = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/media`);
           mediaUrl.searchParams.set(
@@ -562,10 +564,10 @@ export const metaOrganicConnector: ConnectorAdapter = {
               like_count?: number;
               comments_count?: number;
             }>;
-          }>(mediaUrl.toString(), {}, 0);
+          }>(mediaUrl.toString(), {}, 0, 15_000);
 
           const items = (mediaRes.data || []).slice(0, 25);
-          for (const item of items) {
+          await mapWithConcurrency(items, 6, async (item) => {
             let views = 0;
             let reach = 0;
             let shares = 0;
@@ -578,7 +580,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
               insUrl.searchParams.set('access_token', pageToken);
               const insRes = await fetchJsonWithRetry<{
                 data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
-              }>(insUrl.toString(), {}, 0);
+              }>(insUrl.toString(), {}, 0, 12_000);
               for (const m of insRes.data || []) {
                 const v = Math.round(Number(m.values?.[0]?.value || 0));
                 if (m.name === 'views') views = v;
@@ -588,14 +590,13 @@ export const metaOrganicConnector: ConnectorAdapter = {
                 else if (m.name === 'total_interactions') totalInteractions = v;
               }
             } catch {
-              // Fallback for older media types where 'views' isn't available
               try {
                 const insUrl = new URL(`${META_GRAPH}/${encodeURIComponent(item.id)}/insights`);
                 insUrl.searchParams.set('metric', 'reach,saved,shares');
                 insUrl.searchParams.set('access_token', pageToken);
                 const insRes = await fetchJsonWithRetry<{
                   data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
-                }>(insUrl.toString(), {}, 0);
+                }>(insUrl.toString(), {}, 0, 12_000);
                 for (const m of insRes.data || []) {
                   const v = Math.round(Number(m.values?.[0]?.value || 0));
                   if (m.name === 'reach') reach = v;
@@ -612,8 +613,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             const engagements = Math.max(totalInteractions, likes + comments + shares + saved);
             const impressions = Math.max(views, reach);
             const rawCaption = (item.caption || '').replace(/\s+/g, ' ').trim();
-            const isReel =
-              item.media_product_type === 'REELS' || item.media_type === 'VIDEO';
+            const isReel = item.media_product_type === 'REELS' || item.media_type === 'VIDEO';
             const formatLabel = isReel
               ? 'Instagram Reel'
               : item.media_type === 'CAROUSEL_ALBUM'
@@ -621,9 +621,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
               : 'Instagram Post';
             const pubDate = item.timestamp ? item.timestamp.slice(0, 10) : dateTo;
             const rowDate = pubDate >= dateFrom && pubDate <= dateTo ? pubDate : dateTo;
-            const title = rawCaption
-              ? rawCaption.slice(0, 140)
-              : `${formatLabel} (${pubDate})`;
+            const title = rawCaption ? rawCaption.slice(0, 140) : `${formatLabel} (${pubDate})`;
             const igThumb = item.thumbnail_url || (item.media_type !== 'VIDEO' ? item.media_url : '') || '';
 
             breakdowns.push({
@@ -649,97 +647,107 @@ export const metaOrganicConnector: ConnectorAdapter = {
               clicks: engagements,
               users: reach,
             });
-          }
+          });
         } catch (err) {
           console.warn(
             '[meta_organic] Instagram post breakdown skipped:',
             err instanceof Error ? err.message : String(err)
           );
         }
-      }
+      };
 
-      // 3d. Facebook Page Individual Posts Performance
-      try {
-        const postsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/posts`);
-        postsUrl.searchParams.set(
-          'fields',
-          'id,message,story,full_picture,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)'
-        );
-        postsUrl.searchParams.set('limit', '25');
-        postsUrl.searchParams.set('access_token', pageToken);
-        const postsRes = await fetchJsonWithRetry<{
-          data?: Array<{
-            id: string;
-            message?: string;
-            story?: string;
-            full_picture?: string;
-            created_time?: string;
-            permalink_url?: string;
-            shares?: { count?: number };
-            reactions?: { summary?: { total_count?: number } };
-            comments?: { summary?: { total_count?: number } };
-          }>;
-        }>(postsUrl.toString(), {}, 0);
+      const fetchFbPosts = async () => {
+        try {
+          const postsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/posts`);
+          postsUrl.searchParams.set(
+            'fields',
+            'id,message,story,full_picture,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)'
+          );
+          postsUrl.searchParams.set('limit', '25');
+          postsUrl.searchParams.set('access_token', pageToken);
+          const postsRes = await fetchJsonWithRetry<{
+            data?: Array<{
+              id: string;
+              message?: string;
+              story?: string;
+              full_picture?: string;
+              created_time?: string;
+              permalink_url?: string;
+              shares?: { count?: number };
+              reactions?: { summary?: { total_count?: number } };
+              comments?: { summary?: { total_count?: number } };
+            }>;
+          }>(postsUrl.toString(), {}, 0, 15_000);
 
-        for (const post of (postsRes.data || []).slice(0, 25)) {
-          let postViews = 0;
-          let postReach = 0;
-          try {
-            const pInsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(post.id)}/insights`);
-            pInsUrl.searchParams.set('metric', 'post_impressions_unique,post_media_view');
-            pInsUrl.searchParams.set('access_token', pageToken);
-            const pInsRes = await fetchJsonWithRetry<{
-              data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
-            }>(pInsUrl.toString(), {}, 0);
-            for (const m of pInsRes.data || []) {
-              const v = Math.round(Number(m.values?.[0]?.value || 0));
-              if (m.name === 'post_media_view') postViews = v;
-              else if (m.name === 'post_impressions_unique') postReach = v;
+          const fbPosts = (postsRes.data || []).slice(0, 25);
+          await mapWithConcurrency(fbPosts, 6, async (post) => {
+            let postViews = 0;
+            let postReach = 0;
+            try {
+              const pInsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(post.id)}/insights`);
+              pInsUrl.searchParams.set('metric', 'post_impressions_unique,post_media_view');
+              pInsUrl.searchParams.set('access_token', pageToken);
+              const pInsRes = await fetchJsonWithRetry<{
+                data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
+              }>(pInsUrl.toString(), {}, 0, 12_000);
+              for (const m of pInsRes.data || []) {
+                const v = Math.round(Number(m.values?.[0]?.value || 0));
+                if (m.name === 'post_media_view') postViews = v;
+                else if (m.name === 'post_impressions_unique') postReach = v;
+              }
+            } catch {
+              // Keep reactions/comments/shares from the post object
             }
-          } catch {
-            // Keep reactions/comments/shares from the post object
-          }
 
-          const likes = Math.round(Number(post.reactions?.summary?.total_count || 0));
-          const comments = Math.round(Number(post.comments?.summary?.total_count || 0));
-          const shares = Math.round(Number(post.shares?.count || 0));
-          const engagements = likes + comments + shares;
-          const impressions = Math.max(postViews, postReach);
-          const pubDate = post.created_time ? post.created_time.slice(0, 10) : dateTo;
-          const rowDate = pubDate >= dateFrom && pubDate <= dateTo ? pubDate : dateTo;
-          const rawMsg = (post.message || post.story || '').replace(/\s+/g, ' ').trim();
-          const title = rawMsg ? rawMsg.slice(0, 140) : `Facebook Post (${pubDate})`;
+            const likes = Math.round(Number(post.reactions?.summary?.total_count || 0));
+            const comments = Math.round(Number(post.comments?.summary?.total_count || 0));
+            const shares = Math.round(Number(post.shares?.count || 0));
+            const engagements = likes + comments + shares;
+            const impressions = Math.max(postViews, postReach);
+            const pubDate = post.created_time ? post.created_time.slice(0, 10) : dateTo;
+            const rowDate = pubDate >= dateFrom && pubDate <= dateTo ? pubDate : dateTo;
+            const rawMsg = (post.message || post.story || '').replace(/\s+/g, ' ').trim();
+            const title = rawMsg ? rawMsg.slice(0, 140) : `Facebook Post (${pubDate})`;
 
-          breakdowns.push({
-            source: 'meta_organic',
-            connectionId: connection.id,
-            accountId: pageId,
-            accountName: pageName,
-            date: rowDate,
-            breakdownType: 'content',
-            dimension1: title,
-            dimension2: post.permalink_url || '',
-            thumbnailUrl: post.full_picture || '',
-            campaignId: `fb_${pageId}_content_agg`,
-            campaign: 'Facebook Post',
-            currency,
-            impressions,
-            reach: postReach,
-            videoViews: 0,
-            engagements,
-            reactions: likes,
-            comments,
-            shares,
-            clicks: engagements,
-            users: postReach,
+            breakdowns.push({
+              source: 'meta_organic',
+              connectionId: connection.id,
+              accountId: pageId,
+              accountName: pageName,
+              date: rowDate,
+              breakdownType: 'content',
+              dimension1: title,
+              dimension2: post.permalink_url || '',
+              thumbnailUrl: post.full_picture || '',
+              campaignId: `fb_${pageId}_content_agg`,
+              campaign: 'Facebook Post',
+              currency,
+              impressions,
+              reach: postReach,
+              videoViews: 0,
+              engagements,
+              reactions: likes,
+              comments,
+              shares,
+              clicks: engagements,
+              users: postReach,
+            });
           });
+        } catch (err) {
+          console.warn(
+            '[meta_organic] Facebook post breakdown skipped:',
+            err instanceof Error ? err.message : String(err)
+          );
         }
-      } catch (err) {
-        console.warn(
-          '[meta_organic] Facebook post breakdown skipped:',
-          err instanceof Error ? err.message : String(err)
-        );
-      }
+      };
+
+      await Promise.allSettled([
+        fetchIgDemo('country', 'geo'),
+        fetchIgDemo('age,gender', 'age_gender'),
+        fetchFbGeo(),
+        fetchIgPosts(),
+        fetchFbPosts(),
+      ]);
     }
 
     return { rows, breakdowns };

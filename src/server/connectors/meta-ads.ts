@@ -207,8 +207,10 @@ export const metaAdsConnector: ConnectorAdapter = {
       });
 
       let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
+      let pageCount = 0;
 
-      while (nextUrl) {
+      while (nextUrl && pageCount < 40) {
+        pageCount += 1;
         const page: {
           data?: Array<Record<string, unknown>>;
           paging?: { next?: string };
@@ -363,68 +365,72 @@ export const metaAdsConnector: ConnectorAdapter = {
       const bdFields =
         'date_start,account_id,account_name,account_currency,campaign_id,campaign_name,impressions,reach,clicks,spend,actions,action_values';
 
-      for (const spec of bdSpecs) {
-        try {
-          for (const win of windows) {
-            const params = new URLSearchParams({
-              level: 'campaign',
-              time_increment: '1',
-              time_range: JSON.stringify({ since: win.since, until: win.until }),
-              breakdowns: spec.param,
-              fields: bdFields,
-              limit: '500',
-              access_token: accessToken,
-            });
-            let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
-            while (nextUrl) {
-              const page: {
-                data?: Array<Record<string, unknown>>;
-                paging?: { next?: string };
-              } = await fetchJsonWithRetry(nextUrl);
-              for (const item of page.data || []) {
-                const d1 = String(item[spec.dim1] || '').trim();
-                if (!d1) continue;
-                const d2 = spec.dim2 ? String(item[spec.dim2] || '').trim() : '';
-                breakdowns.push({
-                  source: 'meta_ads',
-                  connectionId: connection.id,
-                  accountId: String(item.account_id || actId),
-                  accountName: String(connection.accountName || item.account_name || actId),
-                  date: String(item.date_start),
-                  breakdownType: spec.type,
-                  dimension1: d1,
-                  dimension2: d2,
-                  campaignId: String(item.campaign_id || ''),
-                  campaign: String(item.campaign_name || ''),
-                  currency: String(item.account_currency || connection.currency || 'USD'),
-                  spend: Number(item.spend || 0),
-                  impressions: Number(item.impressions || 0),
-                  reach: Number(item.reach || 0),
-                  clicks: Number(item.clicks || 0),
-                  conversions: pickAction(item.actions, [
-                    'purchase',
-                    'omni_purchase',
-                    'offsite_conversion.fb_pixel_purchase',
-                  ]),
-                  revenue: pickAction(item.action_values, [
-                    'purchase',
-                    'omni_purchase',
-                    'offsite_conversion.fb_pixel_purchase',
-                  ]),
-                  leads: pickAction(item.actions, [
-                    'lead',
-                    'onsite_conversion.lead_grouped',
-                    'offsite_conversion.fb_pixel_lead',
-                  ]),
-                });
+      await Promise.allSettled(
+        bdSpecs.map(async (spec) => {
+          try {
+            for (const win of windows) {
+              const params = new URLSearchParams({
+                level: 'campaign',
+                time_increment: '1',
+                time_range: JSON.stringify({ since: win.since, until: win.until }),
+                breakdowns: spec.param,
+                fields: bdFields,
+                limit: '500',
+                access_token: accessToken,
+              });
+              let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
+              let bdPages = 0;
+              while (nextUrl && bdPages < 25) {
+                bdPages += 1;
+                const page: {
+                  data?: Array<Record<string, unknown>>;
+                  paging?: { next?: string };
+                } = await fetchJsonWithRetry(nextUrl, {}, 2, 25_000);
+                for (const item of page.data || []) {
+                  const d1 = String(item[spec.dim1] || '').trim();
+                  if (!d1) continue;
+                  const d2 = spec.dim2 ? String(item[spec.dim2] || '').trim() : '';
+                  breakdowns.push({
+                    source: 'meta_ads',
+                    connectionId: connection.id,
+                    accountId: String(item.account_id || actId),
+                    accountName: String(connection.accountName || item.account_name || actId),
+                    date: String(item.date_start),
+                    breakdownType: spec.type,
+                    dimension1: d1,
+                    dimension2: d2,
+                    campaignId: String(item.campaign_id || ''),
+                    campaign: String(item.campaign_name || ''),
+                    currency: String(item.account_currency || connection.currency || 'USD'),
+                    spend: Number(item.spend || 0),
+                    impressions: Number(item.impressions || 0),
+                    reach: Number(item.reach || 0),
+                    clicks: Number(item.clicks || 0),
+                    conversions: pickAction(item.actions, [
+                      'purchase',
+                      'omni_purchase',
+                      'offsite_conversion.fb_pixel_purchase',
+                    ]),
+                    revenue: pickAction(item.action_values, [
+                      'purchase',
+                      'omni_purchase',
+                      'offsite_conversion.fb_pixel_purchase',
+                    ]),
+                    leads: pickAction(item.actions, [
+                      'lead',
+                      'onsite_conversion.lead_grouped',
+                      'offsite_conversion.fb_pixel_lead',
+                    ]),
+                  });
+                }
+                nextUrl = page.paging?.next || null;
               }
-              nextUrl = page.paging?.next || null;
             }
+          } catch (err) {
+            console.warn(`[meta_ads] Breakdown ${spec.type} skipped:`, err instanceof Error ? err.message : String(err));
           }
-        } catch (err) {
-          console.warn(`[meta_ads] Breakdown ${spec.type} skipped:`, err instanceof Error ? err.message : String(err));
-        }
-      }
+        })
+      );
     }
 
     return { rows, breakdowns };

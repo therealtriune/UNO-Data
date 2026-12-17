@@ -74,7 +74,10 @@ async function fetchWooOrdersPage(
       const encoded = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
       headers.Authorization = `Basic ${encoded}`;
     }
-    return fetch(`${baseEndpoint}?${reqParams.toString()}`, { headers });
+    return fetch(`${baseEndpoint}?${reqParams.toString()}`, {
+      headers,
+      signal: AbortSignal.timeout(30_000),
+    });
   };
 
   let usedQueryAuth = preferQueryAuth;

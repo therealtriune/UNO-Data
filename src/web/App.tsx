@@ -368,8 +368,21 @@ const AdminApp: React.FC = () => {
   const handleSyncAll = async () => {
     setBusy(true);
     try {
-      const res = await api.syncAllConnections();
-      pushToast(`Synced ${res.synced} source(s) (${res.totalRows.toLocaleString()} rows).`, 'success');
+      const res = await api.syncAllConnections(true);
+      if (res.queued) {
+        const count = res.count ?? 0;
+        pushToast(
+          count > 0
+            ? `Syncing ${count} source${count === 1 ? '' : 's'} in the background. Status updates automatically.`
+            : 'No sources to sync.',
+          'success'
+        );
+      } else {
+        pushToast(
+          `Synced ${res.synced ?? 0} source(s) (${(res.totalRows ?? 0).toLocaleString()} rows).`,
+          'success'
+        );
+      }
       await loadAll();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Sync failed', 'error');

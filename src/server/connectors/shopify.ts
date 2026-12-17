@@ -162,10 +162,13 @@ export const shopifyConnector: ConnectorAdapter = {
     });
 
     let nextUrl: string | null = `https://${shopDomain}/admin/api/${SHOPIFY_VERSION}/orders.json?${params.toString()}`;
+    let pageCount = 0;
 
-    while (nextUrl) {
+    while (nextUrl && pageCount < 100) {
+      pageCount += 1;
       const res: Response = await fetch(nextUrl, {
         headers: { 'X-Shopify-Access-Token': accessToken },
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) {
         const text = await res.text();

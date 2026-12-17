@@ -420,4 +420,33 @@ describe('UNO Data full API integration', () => {
     expect(amzRes.body.data[0].spend).toBeGreaterThan(0);
     expect(amzRes.body.data[0].revenue).toBeGreaterThan(0);
   });
+
+  it('queues Sync All in background mode and rejects background sync for unknown connections', async () => {
+    const missingRes = await request(app)
+      .post('/api/connections/conn_does_not_exist/sync')
+      .send({ background: true });
+    expect(missingRes.status).toBe(404);
+
+    const bgRes = await request(app)
+      .post('/api/connections/sync-all')
+      .send({ background: true, lookbackDays: 7 });
+    expect(bgRes.status).toBe(202);
+    expect(bgRes.body.queued).toBe(true);
+    expect(bgRes.body.count).toBeGreaterThan(0);
+
+    // Wait briefly for demo-mode background batch to settle back to connected
+    let allSettled = false;
+    for (let i = 0; i < 30; i++) {
+      const listRes = await request(app).get('/api/connections');
+      const syncing = (listRes.body.connections as Array<{ status: string }>).filter(
+        (c) => c.status === 'syncing'
+      );
+      if (syncing.length === 0) {
+        allSettled = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(allSettled).toBe(true);
+  });
 });

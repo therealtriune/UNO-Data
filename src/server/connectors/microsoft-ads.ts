@@ -254,7 +254,7 @@ async function runMicrosoftReport(params: {
   // When a date range has zero data, Microsoft returns Success with a null/empty ReportDownloadUrl
   if (!downloadUrl) return [];
 
-  const fileRes = await fetch(downloadUrl);
+  const fileRes = await fetch(downloadUrl, { signal: AbortSignal.timeout(45_000) });
   if (!fileRes.ok) {
     throw new Error(`Microsoft Ads report download failed (HTTP ${fileRes.status}).`);
   }

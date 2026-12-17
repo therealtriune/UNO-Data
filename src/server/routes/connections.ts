@@ -28,8 +28,14 @@ export function createConnectionsRouter(
   config: AppConfig
 ): Router {
   const router = Router();
+  let lastStaleSweepAt = 0;
 
   router.get('/', async (_req, res) => {
+    const now = Date.now();
+    if (now - lastStaleSweepAt > 20_000) {
+      lastStaleSweepAt = now;
+      await syncEngine.recoverStaleSyncs(5).catch(() => {});
+    }
     const connections = await repo.listConnections();
     res.json({ connections });
   });
@@ -201,10 +207,18 @@ export function createConnectionsRouter(
   router.post('/sync-all', async (req, res) => {
     try {
       const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
+      if (req.body?.background === true) {
+        const connections = await repo.listConnections();
+        const count = await syncEngine.enqueueConnectionsSync(
+          connections.map((c) => c.id),
+          { trigger: 'manual', lookbackDays, concurrency: 4 }
+        );
+        return res.status(202).json({ queued: true, count });
+      }
       const result = await syncEngine.syncAllConnections('manual', lookbackDays);
-      res.json(result);
+      return res.json(result);
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -214,6 +228,10 @@ export function createConnectionsRouter(
       const dateFrom = typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined;
       const dateTo = typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined;
       if (req.body?.background) {
+        const existing = await repo.getConnectionWithSecrets(req.params.id);
+        if (!existing) {
+          return res.status(404).json({ error: 'Connection not found' });
+        }
         await repo.updateConnectionStatus(req.params.id, 'syncing', { lastError: null });
         void syncEngine
           .syncConnection(req.params.id, { trigger: 'manual', lookbackDays, dateFrom, dateTo })
@@ -226,9 +244,9 @@ export function createConnectionsRouter(
         dateFrom,
         dateTo,
       });
-      res.json(result);
+      return res.json(result);
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -442,26 +460,11 @@ export function createConnectionsRouter(
           lookbackDays: sourceConn.lookbackDays,
           credentials: nextCreds,
         });
-        await repo.updateConnectionStatus(created.id, 'syncing', { lastError: null });
         createdIds.push(created.id);
       }
 
       // Background worker queue with concurrency = 2 to respect platform rate limits
-      void (async () => {
-        const queue = [...createdIds];
-        const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
-          while (queue.length > 0) {
-            const nextId = queue.shift();
-            if (!nextId) break;
-            try {
-              await syncEngine.syncConnection(nextId, { trigger: 'manual' });
-            } catch {
-              // Error already recorded on connection & sync_runs
-            }
-          }
-        });
-        await Promise.all(workers);
-      })();
+      await syncEngine.enqueueConnectionsSync(createdIds, { trigger: 'manual', concurrency: 2 });
 
       return res.status(201).json({ addedCount: createdIds.length, queued: true });
     } catch (err) {

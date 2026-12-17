@@ -52,16 +52,46 @@ export interface ConnectorAdapter {
   }): Promise<ConnectorSyncResult>;
 }
 
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const idx = nextIndex++;
+        results[idx] = await worker(items[idx], idx);
+      }
+    })
+  );
+  return results;
+}
+
 export async function fetchJsonWithRetry<T = Record<string, unknown>>(
   url: string,
   init: RequestInit = {},
-  maxRetries = 3
+  maxRetries = 3,
+  timeoutMs = 30_000
 ): Promise<T> {
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const parentSignal = init.signal;
+    const onParentAbort = () => controller.abort();
+    if (parentSignal) {
+      if (parentSignal.aborted) controller.abort();
+      else parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+
     try {
-      const res = await fetch(url, init);
+      const res = await fetch(url, { ...init, signal: controller.signal });
       const text = await res.text();
       let parsed: unknown = {};
       if (text) {
@@ -78,19 +108,31 @@ export async function fetchJsonWithRetry<T = Record<string, unknown>>(
 
       if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
         const retryAfter = Number(res.headers.get('retry-after') || 0);
-        const delayMs = retryAfter > 0 ? retryAfter * 1000 : Math.min(8000, 400 * Math.pow(2, attempt));
+        // Cap retry-after sleep to 10s so a long platform Retry-After header never hangs a sync
+        const delayMs =
+          retryAfter > 0
+            ? Math.min(10_000, retryAfter * 1000)
+            : Math.min(8_000, 400 * Math.pow(2, attempt));
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
 
       throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}: ${text.slice(0, 1000)}`);
     } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      lastError = isAbort
+        ? new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s from ${new URL(url).hostname}`)
+        : err instanceof Error
+        ? err
+        : new Error(String(err));
       if (attempt < maxRetries && !lastError.message.startsWith('HTTP 4')) {
-        await new Promise((resolve) => setTimeout(resolve, 400 * Math.pow(2, attempt)));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(8_000, 400 * Math.pow(2, attempt))));
         continue;
       }
       throw lastError;
+    } finally {
+      clearTimeout(timer);
+      if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
     }
   }
 
