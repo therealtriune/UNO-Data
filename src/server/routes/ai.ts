@@ -13,13 +13,16 @@ import { createId } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
 import {
   BRAND_LOGO_PLACEHOLDER,
+  buildAiDashboardEditSystemPrompt,
   buildAiDashboardSystemPrompt,
   buildCopyableExternalPrompt,
   type BrandThemePromptInput,
 } from '../services/ai-dashboard-prompt.js';
 import {
+  applyHtmlPatches,
   discoverProviderModels,
   extractHtmlFromLlmResponse,
+  extractPatchBlocks,
   findInlineScriptSyntaxError,
   generateLlmCompletion,
   isHtmlReplyIncomplete,
@@ -130,8 +133,13 @@ interface AiGenerationJob {
   dashboardId: string;
   status: 'running' | 'done' | 'error';
   stage: string;
+  chars: number;
+  mode?: 'patch' | 'full';
+  patchCount?: number;
+  durationMs?: number;
   startedAt: number;
   finishedAt?: number;
+  abortController?: AbortController;
   dashboard?: unknown;
   version?: AiDashboardVersion;
   usage?: { inputTokens?: number; outputTokens?: number };
@@ -467,11 +475,28 @@ try {
       jobId: job.id,
       status: job.status,
       stage: job.stage,
+      chars: job.chars,
+      mode: job.mode,
+      patchCount: job.patchCount,
+      durationMs: job.durationMs,
       dashboard: job.dashboard,
       version: job.version,
       usage: job.usage,
       error: job.error,
     });
+  });
+
+  // DELETE /api/ai/jobs/:jobId — cancels an in-flight AI generation job immediately
+  router.delete('/jobs/:jobId', (req, res) => {
+    const job = generationJobs.get(req.params.jobId);
+    if (job && job.status === 'running') {
+      job.abortController?.abort();
+      job.status = 'error';
+      job.stage = 'Cancelled';
+      job.error = 'Generation cancelled.';
+      job.finishedAt = Date.now();
+    }
+    return res.json({ ok: true });
   });
 
   // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider (API key or OAuth) to generate/edit HTML dashboard
@@ -497,7 +522,11 @@ try {
         });
       }
 
-      const executeGeneration = async (onStage: (stage: string) => void) => {
+      const executeGeneration = async (
+        onStage: (stage: string, chars?: number) => void,
+        signal?: AbortSignal
+      ) => {
+        const startedAt = Date.now();
         let provider = initialProvider;
         if (provider.authMode === 'oauth_chatgpt') {
           onStage('Verifying ChatGPT session…');
@@ -543,15 +572,6 @@ try {
             }
           : undefined;
 
-        const systemPrompt = buildAiDashboardSystemPrompt({
-          dashboardTitle: dashboard.title,
-          layoutMode: dashboard.layoutMode,
-          clientScope: dashboard.clientScope,
-          accountScope: dashboard.accountScope,
-          availableAccounts,
-          brandTheme: promptBrandTheme,
-        });
-
         const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
         // Only reuse baseHtml if it is a complete, live-wired HTML document (prevents carrying forward a truncated skeleton!)
         const hasValidLiveScript =
@@ -565,6 +585,24 @@ try {
           ? stripInlineDataImages(rawBaseHtml, activeLogoUrl, BRAND_LOGO_PLACEHOLDER)
           : { html: '', replacements: [] as Array<[string, string]> };
         const baseHtml = strippedInline.html;
+
+        const wantsFullRebuild =
+          /\b(from scratch|start over|rebuild (?:the )?(?:entire|whole)|complete(?:ly)? (?:redesign|rebuild|rewrite))\b/i.test(
+            d.prompt
+          );
+        const useSurgicalPatchMode = Boolean(baseHtml) && !wantsFullRebuild;
+
+        const promptCtx = {
+          dashboardTitle: dashboard.title,
+          layoutMode: dashboard.layoutMode,
+          clientScope: dashboard.clientScope,
+          accountScope: dashboard.accountScope,
+          availableAccounts,
+          brandTheme: promptBrandTheme,
+        };
+        const systemPrompt = useSurgicalPatchMode
+          ? buildAiDashboardEditSystemPrompt(promptCtx)
+          : buildAiDashboardSystemPrompt(promptCtx);
 
         // Build compact conversational context (recent turns + current HTML source)
         const messages: LlmChatInputMessage[] = [];
@@ -580,55 +618,172 @@ try {
           userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
         }
         if (baseHtml) {
-          userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise (no verbose comments or redundant boilerplate), preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and make sure the document finishes completely through </script></body></html>.`;
+          if (useSurgicalPatchMode) {
+            userTurn = `Current dashboard HTML:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nRespond with 1–2 short sentences and one or more exact \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks modifying ONLY the lines needed (include 2–3 surrounding context lines in each SEARCH block). Preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim.`;
+          } else {
+            userTurn = `Current dashboard HTML to rebuild:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise, preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and finish completely through </script></body></html>.`;
+          }
         }
 
         messages.push({ role: 'user', content: userTurn });
 
-        onStage(`Designing report with ${provider.model}…`);
+        const formatKb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} chars`);
+        onStage(
+          useSurgicalPatchMode
+            ? `Editing with ${provider.model}…`
+            : `Designing report with ${provider.model}…`,
+          0
+        );
+
         const completion = await generateLlmCompletion(provider, {
           systemPrompt,
           messages,
-          maxTokens: 24000,
-          temperature: 0.35,
+          maxTokens: useSurgicalPatchMode ? 16000 : 24000,
+          temperature: 0.3,
           appUrl: config.appUrl,
+          signal,
+          onProgress: (chars) => {
+            onStage(
+              useSurgicalPatchMode
+                ? `Streaming surgical edit (${formatKb(chars)})…`
+                : `Streaming report (${formatKb(chars)})…`,
+              chars
+            );
+          },
         });
 
         let combinedText = completion.text;
         let finalModel = completion.model;
-        let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
+        let resolvedHtmlCode = '';
+        let resolvedSummary = '';
+        let executionMode: 'patch' | 'full' = 'full';
+        let patchCount = 0;
 
-        // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
-        for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
-          onStage(`Finishing full report HTML (continuation ${cont + 1}/2)…`);
-          const tailSnippet = combinedText.slice(-300);
-          const contMessages: LlmChatInputMessage[] = [
-            ...messages,
-            { role: 'assistant', content: combinedText },
-            {
-              role: 'user',
-              content: `Your previous reply stopped early right after:\n\`\`\`\n${tailSnippet}\n\`\`\`\nContinue seamlessly from the exact next character without repeating any prior text or opening a new code fence. Finish the remaining HTML, </script>, </body>, </html>, and closing \`\`\`.`,
-            },
-          ];
-          const nextPart = await generateLlmCompletion(provider, {
-            systemPrompt,
-            messages: contMessages,
-            maxTokens: 24000,
-            temperature: 0.2,
-            appUrl: config.appUrl,
-          });
-          finalModel = nextPart.model || finalModel;
-          combinedText = stitchContinuationText(combinedText, nextPart.text);
-          stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
+        // Fast Path: apply surgical SEARCH / REPLACE patches directly to baseHtml!
+        const parsedPatches = baseHtml ? extractPatchBlocks(combinedText) : null;
+        if (baseHtml && parsedPatches && parsedPatches.patches.length > 0) {
+          onStage(`Applying ${parsedPatches.patches.length} surgical edit${parsedPatches.patches.length === 1 ? '' : 's'}…`);
+          const patchRes = applyHtmlPatches(baseHtml, parsedPatches.patches);
+          if (patchRes.applied > 0 && patchRes.failed === 0) {
+            const candidateHtml = restoreInlineDataImages(patchRes.html, strippedInline.replacements);
+            const syntaxErr = findInlineScriptSyntaxError(candidateHtml);
+            if (!syntaxErr) {
+              resolvedHtmlCode = candidateHtml;
+              resolvedSummary = parsedPatches.summary;
+              executionMode = 'patch';
+              patchCount = patchRes.applied;
+            } else {
+              // One fast self-healing patch retry if a script edit introduced a syntax error
+              onStage('Fixing script syntax in patch…');
+              const repairRes = await generateLlmCompletion(provider, {
+                systemPrompt,
+                messages: [
+                  ...messages,
+                  { role: 'assistant', content: combinedText },
+                  {
+                    role: 'user',
+                    content: `Applying your SEARCH/REPLACE patches produced a JavaScript SyntaxError: ${syntaxErr}. Return ONLY the corrected \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks against the original HTML so the script parses cleanly.`,
+                  },
+                ],
+                maxTokens: 12000,
+                temperature: 0.15,
+                appUrl: config.appUrl,
+                signal,
+              });
+              finalModel = repairRes.model || finalModel;
+              const repairedPatches = extractPatchBlocks(repairRes.text);
+              if (repairedPatches && repairedPatches.patches.length > 0) {
+                const retryPatch = applyHtmlPatches(baseHtml, repairedPatches.patches);
+                if (retryPatch.applied > 0 && retryPatch.failed === 0) {
+                  resolvedHtmlCode = restoreInlineDataImages(retryPatch.html, strippedInline.replacements);
+                  resolvedSummary = repairedPatches.summary;
+                  executionMode = 'patch';
+                  patchCount = retryPatch.applied;
+                } else {
+                  combinedText = repairRes.text;
+                }
+              } else {
+                combinedText = repairRes.text;
+              }
+            }
+          } else {
+            // If some SEARCH block didn't match cleanly, do 1 fast corrective retry
+            onStage('Refining edit match…');
+            const retryRes = await generateLlmCompletion(provider, {
+              systemPrompt,
+              messages: [
+                ...messages,
+                { role: 'assistant', content: combinedText },
+                {
+                  role: 'user',
+                  content: `One or more SEARCH blocks did not match the current HTML verbatim (unmatched snippet: ${patchRes.failedSnippets[0] || 'unknown'}). Return exact verbatim \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks copied directly from the current HTML (or a complete \`\`\`html document if easier).`,
+                },
+              ],
+              maxTokens: 16000,
+              temperature: 0.15,
+              appUrl: config.appUrl,
+              signal,
+              onProgress: (chars) => onStage(`Streaming refined edit (${formatKb(chars)})…`, chars),
+            });
+            finalModel = retryRes.model || finalModel;
+            const retryPatches = extractPatchBlocks(retryRes.text);
+            if (retryPatches && retryPatches.patches.length > 0) {
+              const secondTry = applyHtmlPatches(baseHtml, retryPatches.patches);
+              if (secondTry.applied > 0 && secondTry.failed === 0) {
+                resolvedHtmlCode = restoreInlineDataImages(secondTry.html, strippedInline.replacements);
+                resolvedSummary = retryPatches.summary;
+                executionMode = 'patch';
+                patchCount = secondTry.applied;
+              } else {
+                combinedText = retryRes.text;
+              }
+            } else {
+              combinedText = retryRes.text;
+            }
+          }
         }
 
-        onStage('Validating script & saving live report…');
-        const extracted = extractHtmlFromLlmResponse(combinedText, {
-          truncated: stillTruncated,
-        });
-        const restoredInlineHtml = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
+        // Full HTML Path (new reports, explicit ground-up redesigns, or fallback if model returned full HTML)
+        if (!resolvedHtmlCode) {
+          let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
+
+          // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
+          for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
+            onStage(`Finishing full report HTML (continuation ${cont + 1}/2)…`);
+            const tailSnippet = combinedText.slice(-300);
+            const contMessages: LlmChatInputMessage[] = [
+              ...messages,
+              { role: 'assistant', content: combinedText },
+              {
+                role: 'user',
+                content: `Your previous reply stopped early right after:\n\`\`\`\n${tailSnippet}\n\`\`\`\nContinue seamlessly from the exact next character without repeating any prior text or opening a new code fence. Finish the remaining HTML, </script>, </body>, </html>, and closing \`\`\`.`,
+              },
+            ];
+            const nextPart = await generateLlmCompletion(provider, {
+              systemPrompt,
+              messages: contMessages,
+              maxTokens: 24000,
+              temperature: 0.2,
+              appUrl: config.appUrl,
+              signal,
+              onProgress: (chars) => onStage(`Continuing report HTML (${formatKb(chars)})…`, chars),
+            });
+            finalModel = nextPart.model || finalModel;
+            combinedText = stitchContinuationText(combinedText, nextPart.text);
+            stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
+          }
+
+          onStage('Validating script & saving live report…');
+          const extracted = extractHtmlFromLlmResponse(combinedText, {
+            truncated: stillTruncated,
+          });
+          resolvedHtmlCode = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
+          resolvedSummary = extracted.summary;
+          executionMode = 'full';
+        }
+
         const finalHtmlCode = applyBrandLogoToHtml(
-          restoredInlineHtml,
+          resolvedHtmlCode,
           activeLogoUrl,
           resolvedBrandTheme?.brandName || dashboard.title
         );
@@ -651,7 +806,7 @@ try {
         const newVersion: AiDashboardVersion = {
           id: versionId,
           prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
-          summary: extracted.summary,
+          summary: resolvedSummary,
           htmlCode: finalHtmlCode,
           model: finalModel,
           providerLabel: providerDisplay,
@@ -670,7 +825,7 @@ try {
           {
             id: createId('msg'),
             role: 'assistant' as const,
-            content: extracted.summary,
+            content: resolvedSummary,
             createdAt: nowIso,
             model: finalModel,
             providerLabel: providerDisplay,
@@ -708,33 +863,46 @@ try {
           dashboard: updated,
           version: newVersion,
           usage: completion.usage,
+          mode: executionMode,
+          patchCount,
+          durationMs: Date.now() - startedAt,
         };
       };
 
       if (d.async === true) {
         pruneExpiredJobs();
         const jobId = createId('aijob');
+        const abortController = new AbortController();
         const job: AiGenerationJob = {
           id: jobId,
           dashboardId: dashboard.id,
           status: 'running',
-          stage: `Starting generation with ${initialProvider.model}…`,
+          stage: `Starting with ${initialProvider.model}…`,
+          chars: 0,
           startedAt: Date.now(),
+          abortController,
         };
         generationJobs.set(jobId, job);
 
-        void executeGeneration((stage) => {
+        void executeGeneration((stage, chars) => {
+          if (job.status !== 'running') return;
           job.stage = stage;
-        })
+          if (typeof chars === 'number') job.chars = chars;
+        }, abortController.signal)
           .then((result) => {
+            if (job.status !== 'running') return;
             job.status = 'done';
             job.stage = 'Completed';
             job.dashboard = result.dashboard;
             job.version = result.version;
             job.usage = result.usage;
+            job.mode = result.mode;
+            job.patchCount = result.patchCount;
+            job.durationMs = result.durationMs;
             job.finishedAt = Date.now();
           })
           .catch((err) => {
+            if (job.status !== 'running') return;
             job.status = 'error';
             job.stage = 'Failed';
             job.error = err instanceof Error ? err.message : String(err);

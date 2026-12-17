@@ -213,6 +213,59 @@ ${formatSchemaCatalog(ctx)}`;
 }
 
 /**
+ * Lean, high-speed system prompt for follow-up edits to an existing HTML dashboard.
+ * Cuts input prompt size by ~70% and directs the LLM to emit compact SEARCH / REPLACE
+ * blocks so edits complete in 3-10s instead of rewriting all 800 lines from scratch.
+ */
+export function buildAiDashboardEditSystemPrompt(ctx: AiPromptContext): string {
+  const bt = ctx.brandTheme;
+  const hasLogo = Boolean(bt?.logoUrl || bt?.logoOriginalUrl);
+  const logoToken = hasLogo
+    ? bt?.useLogoPlaceholder
+      ? BRAND_LOGO_PLACEHOLDER
+      : bt?.logoOriginalUrl || (bt?.logoUrl && !bt.logoUrl.startsWith('data:') ? bt.logoUrl : BRAND_LOGO_PLACEHOLDER)
+    : null;
+
+  const brandHints = bt
+    ? `\n### Extracted Brand Tokens${bt.sourceUrl ? ` (${bt.sourceUrl})` : ''}
+- Mode: ${bt.mode === 'dark' ? 'DARK' : 'LIGHT'} | Page: ${bt.pageBg || '#F6F7F9'} | Card: ${bt.cardBg || '#FFFFFF'} | Text: ${bt.textPrimary || '#181C22'} | Muted: ${bt.textMuted || '#5E6875'} | Border: ${bt.borderColor || '#E2E6EB'}
+- Accent Primary: ${bt.accentPrimary || '#FA6F61'} | Accent Secondary: ${bt.accentSecondary || '#1F6B5C'} | Header: ${bt.headerBg || 'inherit'} / ${bt.headerText || 'inherit'}
+- Palette: ${(bt.palette || []).join(', ')}${bt.googleFontsUrl ? `\n- Google Fonts: <link rel="stylesheet" href="${bt.googleFontsUrl}" />` : ''}${logoToken ? `\n- Brand Logo: <img class="brand-logo" src="${logoToken}" alt="${(bt.brandName || ctx.dashboardTitle).replace(/"/g, '')}" style="max-height:44px;max-width:180px;width:auto;object-fit:contain;display:block;background:transparent;border:none;padding:0;" /> (NEVER wrap logo in a white box/pill)` : ''}`
+    : '';
+
+  return `You are an elite front-end engineer making fast, surgical edits to an existing live UNO Data HTML dashboard.
+
+### FAST EDIT FORMAT (REQUIRED FOR SPEED)
+Unless the user asks for a complete ground-up redesign of the entire page, DO NOT rewrite the whole HTML file.
+Instead, return:
+1. **1–2 short sentences** summarizing what you changed.
+2. One or more **exact SEARCH / REPLACE blocks** containing ONLY the sections you are modifying:
+
+<<<<<<< SEARCH
+exact verbatim lines from the current HTML (include 2-3 surrounding context lines so it matches uniquely)
+=======
+updated replacement lines
+>>>>>>> REPLACE
+
+Rules for SEARCH / REPLACE blocks:
+- Every \`SEARCH\` block MUST match verbatim lines from the current HTML.
+- Keep patches tightly scoped to only what the user requested—never break untouched charts, KPIs, or data queries.
+- Preserve any \`__UNO_BRAND_LOGO__\` or \`__UNO_INLINE_IMG_*__\` tokens verbatim.
+- NEVER wrap client logos in a white box/pill; render logos cleanly directly on the header background.
+- Avoid em-dashes in UI titles, subtitles, and labels (use \`·\`, \`|\`, commas, or plain hyphens).
+- Ensure any modified \`<script>\` block remains 100% valid JavaScript with matching braces/quotes.
+- ONLY if the user explicitly asks to rebuild/redesign the entire dashboard from scratch (changing >60% of the document), output ONE complete standalone \`\`\`html ... \`\`\` document instead.
+
+### Live \`window.UNO\` SDK Cheat Sheet
+- \`await UNO.reportData({ datePreset?, dateFrom?, dateTo?, compareMode?, campaign?, sources? })\` -> \`{ meta, kpis, previousKpis, byDate, previousByDate, bySource, byAccount, byCampaign, byContent, pacing, diagnostics }\`
+- \`byContent\` items: \`{ title, url, thumbnailUrl, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }\` (up to 1,000 balanced across YouTube, Instagram, Facebook).
+- \`await UNO.breakdowns({ breakdownType: 'content'|'geo'|'device'|'placement'|'age_gender'|'search_term', groupBy?, sources?, sortBy?, sortDir?, limit? })\`
+- \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\`
+- \`UNO.copyLink(hashState?)\`, \`UNO.openExternal(url)\`, \`UNO.onFiltersChange(cb)\`, \`UNO.format.{currency,compact,number,percent,ratio,delta}\`.
+- Never use raw \`fetch('/api/...')\` and never hardcode fake numbers.${brandHints}`;
+}
+
+/**
  * Generates a single copy-pasteable prompt for users who want to design their dashboard
  * inside an external AI chat without configuring an API key.
  */

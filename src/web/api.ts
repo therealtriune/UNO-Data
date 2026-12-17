@@ -499,6 +499,9 @@ export const api = {
       jobId?: string;
       status?: 'running' | 'done' | 'error';
       stage?: string;
+      mode?: 'patch' | 'full';
+      patchCount?: number;
+      durationMs?: number;
       dashboard?: import('../shared/dashboards').DashboardSummary;
       version?: import('../shared/ai-dashboards').AiDashboardVersion;
       usage?: { inputTokens?: number; outputTokens?: number };
@@ -511,11 +514,19 @@ export const api = {
       jobId: string;
       status: 'running' | 'done' | 'error';
       stage: string;
+      chars?: number;
+      mode?: 'patch' | 'full';
+      patchCount?: number;
+      durationMs?: number;
       dashboard?: import('../shared/dashboards').DashboardSummary;
       version?: import('../shared/ai-dashboards').AiDashboardVersion;
       usage?: { inputTokens?: number; outputTokens?: number };
       error?: string;
     }>(`/api/ai/jobs/${encodeURIComponent(jobId)}`),
+  cancelAiGenerationJob: (jobId: string) =>
+    request<{ ok: boolean }>(`/api/ai/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+    }),
 
   previewWindsorQuery: async (queryPath: string) => {
     const res = await fetch(queryPath);

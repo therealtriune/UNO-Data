@@ -115,6 +115,7 @@ async function generateChatGptResponsesStream(
     systemPrompt: string;
     messages: LlmChatInputMessage[];
     isConnectionTest?: boolean;
+    onProgress?: (chars: number) => void;
   },
   signal: AbortSignal
 ): Promise<LlmCompletionResult> {
@@ -177,6 +178,16 @@ async function generateChatGptResponsesStream(
   let truncated = false;
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
+  let lastProgressAt = 0;
+
+  const emitProgress = () => {
+    if (!options.onProgress) return;
+    const now = Date.now();
+    if (now - lastProgressAt >= 200) {
+      lastProgressAt = now;
+      options.onProgress(text.length);
+    }
+  };
 
   const processEventData = (rawData: string) => {
     const trimmed = rawData.trim();
@@ -190,6 +201,7 @@ async function generateChatGptResponsesStream(
     const type = String(evt.type || '');
     if (type === 'response.output_text.delta' && typeof evt.delta === 'string') {
       text += evt.delta;
+      emitProgress();
       return;
     }
     if (type === 'response.completed') {
@@ -277,6 +289,7 @@ async function generateChatGptResponsesStream(
     throw new Error('ChatGPT response stream ended before completion. Please try again.');
   }
 
+  options.onProgress?.(text.length);
   return {
     text,
     model: resolvedModel,
@@ -295,20 +308,37 @@ export async function generateLlmCompletion(
     appUrl?: string;
     timeoutMs?: number;
     isConnectionTest?: boolean;
+    onProgress?: (chars: number) => void;
+    signal?: AbortSignal;
   }
 ): Promise<LlmCompletionResult> {
-  if (provider.authMode === 'oauth_chatgpt') {
+  const createLinkedController = (timeoutMs: number) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 150_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+    };
+    return { controller, cleanup };
+  };
+
+  if (provider.authMode === 'oauth_chatgpt') {
+    const { controller, cleanup } = createLinkedController(options.timeoutMs ?? 150_000);
     try {
       return await generateChatGptResponsesStream(provider, options, controller.signal);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
+        if (options.signal?.aborted) throw new Error('Generation cancelled.');
         throw new Error('ChatGPT request timed out. Try a faster model or a more focused prompt.');
       }
       throw err;
     } finally {
-      clearTimeout(timer);
+      cleanup();
     }
   }
 
@@ -319,14 +349,14 @@ export async function generateLlmCompletion(
   const baseUrl = resolveBaseUrl(provider);
   const maxTokens = options.maxTokens ?? 24000;
   const temperature = options.temperature ?? 0.35;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 150_000);
+  const { controller, cleanup } = createLinkedController(options.timeoutMs ?? 150_000);
 
   try {
     if (provider.provider === 'anthropic') {
       const modelId = provider.model.trim().toLowerCase();
       const isClaude55Family = /^claude-(sonnet|opus|haiku)-5-5/.test(modelId);
       const isClaude5OrFable = /^claude-(sonnet|opus|haiku|fable|mythos)-5/.test(modelId);
+      const wantStream = Boolean(options.onProgress && !options.isConnectionTest);
 
       // Build Anthropic payload tuned for fast, reliable HTML dashboard generation:
       // - On Claude 5.5 models: disable up-front thinking with `between_tools` + `low` effort so
@@ -337,6 +367,7 @@ export async function generateLlmCompletion(
       const anthropicBody: Record<string, unknown> = {
         model: provider.model,
         max_tokens: Math.min(maxTokens, 24000),
+        ...(wantStream ? { stream: true } : {}),
         system: [
           {
             type: 'text',
@@ -364,8 +395,82 @@ export async function generateLlmCompletion(
         body: JSON.stringify(anthropicBody),
         signal: controller.signal,
       });
+
+      if (!res.ok) {
+        const bodyText = await res.text();
+        throw new Error(parseProviderError(res.status, bodyText));
+      }
+
+      if (wantStream && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        let text = '';
+        let resolvedModel = provider.model;
+        let stopReason = '';
+        let inputTokens: number | undefined;
+        let outputTokens: number | undefined;
+        let lastEmit = 0;
+
+        const parseChunk = (raw: string) => {
+          const dataLines = raw
+            .split(/\r?\n/)
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).trim());
+          if (dataLines.length === 0) return;
+          const payload = dataLines.join('\n');
+          if (!payload || payload === '[DONE]') return;
+          try {
+            const evt = JSON.parse(payload) as Record<string, unknown>;
+            if (evt.type === 'message_start') {
+              const msg = evt.message as { model?: string; usage?: { input_tokens?: number } } | undefined;
+              if (msg?.model) resolvedModel = msg.model;
+              if (msg?.usage?.input_tokens) inputTokens = msg.usage.input_tokens;
+            } else if (evt.type === 'content_block_delta') {
+              const delta = evt.delta as { type?: string; text?: string } | undefined;
+              if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
+                text += delta.text;
+                const now = Date.now();
+                if (now - lastEmit >= 200) {
+                  lastEmit = now;
+                  options.onProgress?.(text.length);
+                }
+              }
+            } else if (evt.type === 'message_delta') {
+              const delta = evt.delta as { stop_reason?: string } | undefined;
+              const usage = evt.usage as { output_tokens?: number } | undefined;
+              if (delta?.stop_reason) stopReason = delta.stop_reason;
+              if (usage?.output_tokens) outputTokens = usage.output_tokens;
+            } else if (evt.type === 'error') {
+              const errObj = evt.error as { message?: string } | undefined;
+              throw new Error(errObj?.message || 'Anthropic stream error');
+            }
+          } catch (e) {
+            if (e instanceof Error && /Anthropic stream error/i.test(e.message)) throw e;
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx: number;
+          while ((idx = buf.indexOf('\n\n')) !== -1) {
+            parseChunk(buf.slice(0, idx));
+            buf = buf.slice(idx + 2);
+          }
+        }
+        if (buf.trim()) parseChunk(buf);
+        options.onProgress?.(text.length);
+        return {
+          text,
+          model: resolvedModel,
+          truncated: stopReason === 'max_tokens',
+          usage: { inputTokens, outputTokens },
+        };
+      }
+
       const bodyText = await res.text();
-      if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
       const data = JSON.parse(bodyText) as {
         model?: string;
         stop_reason?: string;
@@ -418,6 +523,7 @@ export async function generateLlmCompletion(
       const text = (data.candidates?.[0]?.content?.parts || [])
         .map((p) => p.text || '')
         .join('\n');
+      options.onProgress?.(text.length);
       return {
         text,
         model: provider.model,
@@ -440,8 +546,10 @@ export async function generateLlmCompletion(
       headers['X-Title'] = 'UNO Data AI Dashboards';
     }
 
+    const wantStream = Boolean(options.onProgress && !options.isConnectionTest && provider.provider !== 'perplexity');
     const payload: Record<string, unknown> = {
       model: provider.model,
+      ...(wantStream ? { stream: true } : {}),
       messages: [
         { role: 'system', content: options.systemPrompt },
         ...options.messages.map((m) => ({ role: m.role, content: m.content })),
@@ -467,8 +575,70 @@ export async function generateLlmCompletion(
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
+    if (!res.ok) {
+      const bodyText = await res.text();
+      throw new Error(parseProviderError(res.status, bodyText));
+    }
+
+    if (wantStream && res.body && (res.headers.get('content-type') || '').includes('text/event-stream')) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let text = '';
+      let resolvedModel = provider.model;
+      let finishReason = '';
+      let lastEmit = 0;
+
+      const parseSse = (raw: string) => {
+        for (const line of raw.split(/\r?\n/)) {
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const evt = JSON.parse(payloadStr) as {
+              model?: string;
+              choices?: Array<{
+                finish_reason?: string | null;
+                delta?: { content?: string };
+              }>;
+            };
+            if (evt.model) resolvedModel = evt.model;
+            const choice = evt.choices?.[0];
+            if (choice?.delta?.content) {
+              text += choice.delta.content;
+              const now = Date.now();
+              if (now - lastEmit >= 200) {
+                lastEmit = now;
+                options.onProgress?.(text.length);
+              }
+            }
+            if (choice?.finish_reason) finishReason = choice.finish_reason;
+          } catch {
+            // ignore non-JSON keepalives
+          }
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          parseSse(buf.slice(0, idx));
+          buf = buf.slice(idx + 2);
+        }
+      }
+      if (buf.trim()) parseSse(buf);
+      options.onProgress?.(text.length);
+      return {
+        text,
+        model: resolvedModel,
+        truncated: finishReason === 'length',
+      };
+    }
+
     const bodyText = await res.text();
-    if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
     const data = JSON.parse(bodyText) as {
       model?: string;
       choices?: Array<{
@@ -496,11 +666,12 @@ export async function generateLlmCompletion(
     };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
+      if (options.signal?.aborted) throw new Error('Generation cancelled.');
       throw new Error('LLM request timed out. Try a faster model or a more focused prompt.');
     }
     throw err;
   } finally {
-    clearTimeout(timer);
+    cleanup();
   }
 }
 
@@ -887,5 +1058,124 @@ export function findInlineScriptSyntaxError(html: string): string | null {
   }
   return null;
 }
+
+export interface HtmlPatchBlock {
+  search: string;
+  replace: string;
+}
+
+/**
+ * Extracts surgical SEARCH / REPLACE diff blocks from an LLM edit reply.
+ * Returns null if the reply does not contain any SEARCH / REPLACE blocks.
+ */
+export function extractPatchBlocks(rawText: string): {
+  patches: HtmlPatchBlock[];
+  summary: string;
+} | null {
+  const normalized = rawText.replace(/\r\n/g, '\n');
+  const blockRegex = /<{5,9}\s*SEARCH\s*\n([\s\S]*?)\n={5,9}\s*\n([\s\S]*?)\n>{5,9}\s*REPLACE/g;
+  const patches: HtmlPatchBlock[] = [];
+  let summarySource = normalized;
+  let match: RegExpExecArray | null;
+
+  while ((match = blockRegex.exec(normalized)) !== null) {
+    const search = match[1];
+    const replace = match[2];
+    if (search.trim().length > 0) {
+      patches.push({ search, replace });
+    }
+    summarySource = summarySource.replace(match[0], '');
+  }
+
+  if (patches.length === 0) return null;
+
+  const cleanSummary = summarySource
+    .replace(/```[a-z]*\s*```/gi, '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 600);
+
+  return {
+    patches,
+    summary: cleanSummary || `Applied ${patches.length} targeted update${patches.length === 1 ? '' : 's'} to the report.`,
+  };
+}
+
+/**
+ * Applies surgical SEARCH / REPLACE blocks to an existing HTML document with exact,
+ * normalized-newline, and indentation-tolerant line-sequence matching.
+ */
+export function applyHtmlPatches(
+  baseHtml: string,
+  patches: HtmlPatchBlock[]
+): { html: string; applied: number; failed: number; failedSnippets: string[] } {
+  let current = baseHtml.replace(/\r\n/g, '\n');
+  let applied = 0;
+  let failed = 0;
+  const failedSnippets: string[] = [];
+
+  for (const patch of patches) {
+    const search = patch.search.replace(/\r\n/g, '\n');
+    const replace = patch.replace.replace(/\r\n/g, '\n');
+
+    // 1. Exact substring match
+    const exactIdx = current.indexOf(search);
+    if (exactIdx !== -1) {
+      current = current.slice(0, exactIdx) + replace + current.slice(exactIdx + search.length);
+      applied += 1;
+      continue;
+    }
+
+    // 2. Trimmed-edge exact match (in case the model included a leading/trailing blank line)
+    const trimmedSearch = search.trim();
+    if (trimmedSearch.length >= 12) {
+      const trimIdx = current.indexOf(trimmedSearch);
+      if (trimIdx !== -1) {
+        current = current.slice(0, trimIdx) + replace.trim() + current.slice(trimIdx + trimmedSearch.length);
+        applied += 1;
+        continue;
+      }
+    }
+
+    // 3. Line-trimmed consecutive sequence match (tolerates minor indentation differences)
+    const docLines = current.split('\n');
+    const searchLines = search.split('\n');
+    while (searchLines.length > 0 && searchLines[0].trim() === '') searchLines.shift();
+    while (searchLines.length > 0 && searchLines[searchLines.length - 1].trim() === '') searchLines.pop();
+
+    let matchedStart = -1;
+    if (searchLines.length > 0) {
+      const trimmedTargets = searchLines.map((l) => l.trim());
+      for (let i = 0; i <= docLines.length - searchLines.length; i++) {
+        let allMatch = true;
+        for (let j = 0; j < searchLines.length; j++) {
+          if (docLines[i + j].trim() !== trimmedTargets[j]) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) {
+          matchedStart = i;
+          break;
+        }
+      }
+    }
+
+    if (matchedStart !== -1) {
+      const replaceLines = replace.split('\n');
+      docLines.splice(matchedStart, searchLines.length, ...replaceLines);
+      current = docLines.join('\n');
+      applied += 1;
+      continue;
+    }
+
+    failed += 1;
+    failedSnippets.push(search.trim().slice(0, 100));
+  }
+
+  return { html: current, applied, failed, failedSnippets };
+}
+
 
 

@@ -229,6 +229,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   }, [presentMode]);
 
   const frameRef = useRef<AiDashboardFrameHandle | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+  const cancelRequestedRef = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const launchAccountPickerRef = useRef<HTMLDivElement | null>(null);
   const accountPickerRef = useRef<HTMLDivElement | null>(null);
@@ -585,8 +587,10 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     const effectiveProviderId =
       selectedProviderId && selectedProviderId !== BYO_CHAT_SENTINEL ? selectedProviderId : undefined;
 
+    cancelRequestedRef.current = false;
+    activeJobIdRef.current = null;
     setGenerating(true);
-    setGeneratingStage('Starting AI generation…');
+    setGeneratingStage(activeDash.htmlCode?.trim() ? 'Preparing fast surgical edit…' : 'Starting AI generation…');
     try {
       // Save any pending scope/title changes first so prompt context matches
       if (dirty && !targetDashboard) {
@@ -609,24 +613,41 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       });
 
       let finalDashboard = startRes.dashboard;
+      let finalMode = startRes.mode;
+      let finalPatchCount = startRes.patchCount ?? 0;
+      let finalDurationMs = startRes.durationMs;
+
       if (startRes.jobId && !finalDashboard) {
+        activeJobIdRef.current = startRes.jobId;
         if (startRes.stage) setGeneratingStage(startRes.stage);
         let transientErrors = 0;
         const deadline = Date.now() + 300_000; // 5 min ceiling
         while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 1500));
+          if (cancelRequestedRef.current) {
+            throw new Error('Generation cancelled.');
+          }
+          await new Promise((r) => setTimeout(r, 800));
+          if (cancelRequestedRef.current) {
+            throw new Error('Generation cancelled.');
+          }
           try {
             const poll = await api.getAiGenerationJob(startRes.jobId);
             transientErrors = 0;
             if (poll.stage) setGeneratingStage(poll.stage);
             if (poll.status === 'done' && poll.dashboard) {
               finalDashboard = poll.dashboard;
+              finalMode = poll.mode;
+              finalPatchCount = poll.patchCount ?? 0;
+              finalDurationMs = poll.durationMs;
               break;
             }
             if (poll.status === 'error') {
               throw new Error(poll.error || 'Generation failed');
             }
           } catch (pollErr) {
+            if (cancelRequestedRef.current) {
+              throw new Error('Generation cancelled.');
+            }
             const msg = pollErr instanceof Error ? pollErr.message : String(pollErr);
             // Retry briefly on transient network/502 hiccups, but fail immediately on job error or 404
             if (/HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg) && transientErrors < 4) {
@@ -651,12 +672,31 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setDirty(false);
       setRuntimeError(null);
       if (overridePrompt === undefined) setPromptInput('');
-      onToast('Live dashboard generated!', 'success');
+      const secs = finalDurationMs ? ` in ${(finalDurationMs / 1000).toFixed(1)}s` : '';
+      if (finalMode === 'patch' && finalPatchCount > 0) {
+        onToast(
+          `Applied ${finalPatchCount} targeted edit${finalPatchCount === 1 ? '' : 's'}${secs}.`,
+          'success'
+        );
+      } else {
+        onToast(`Live dashboard updated${secs}!`, 'success');
+      }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Generation failed', 'error');
+      const msg = err instanceof Error ? err.message : 'Generation failed';
+      onToast(msg, msg === 'Generation cancelled.' ? 'success' : 'error');
     } finally {
+      activeJobIdRef.current = null;
+      cancelRequestedRef.current = false;
       setGenerating(false);
       setGeneratingStage('');
+    }
+  };
+
+  const handleCancelGeneration = () => {
+    cancelRequestedRef.current = true;
+    const jobId = activeJobIdRef.current;
+    if (jobId) {
+      void api.cancelAiGenerationJob(jobId).catch(() => {});
     }
   };
 
@@ -1811,11 +1851,21 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     <div className="ai-chat-bubble assistant">
                       <div className="ai-chat-bubble-meta">
                         <span>{selectedProvider ? selectedProvider.label : 'AI'}</span>
-                        <span className="tabular">Designing… {generatingSeconds}s</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <span className="tabular">{generatingSeconds}s</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ fontSize: 10.5, padding: '1px 6px', height: 'auto', color: 'var(--coral-dark)' }}
+                            onClick={handleCancelGeneration}
+                          >
+                            Cancel
+                          </button>
+                        </span>
                       </div>
                       <div className="ai-chat-bubble-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <RefreshCw size={13} className="spin" />
-                        {generatingStage || 'Building live HTML & Chart.js wired to your UNO Data SDK…'}
+                        <span>{generatingStage || 'Building live HTML & Chart.js wired to your UNO Data SDK…'}</span>
                       </div>
                     </div>
                   )}

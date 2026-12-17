@@ -7,7 +7,9 @@ import { Repository } from '../src/server/db/repository.js';
 import { createApp } from '../src/server/app.js';
 import type { AppConfig } from '../src/server/config.js';
 import {
+  applyHtmlPatches,
   extractHtmlFromLlmResponse,
+  extractPatchBlocks,
   findInlineScriptSyntaxError,
   isHtmlReplyIncomplete,
   restoreInlineDataImages,
@@ -326,6 +328,40 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(findInlineScriptSyntaxError(compiled)).toBeNull();
     expect(compiled).toContain('window.UNO =');
     expect(compiled).toContain('chart.js@4.4.7');
+
+    // Verify surgical SEARCH / REPLACE patch engine applies multi-block edits cleanly (including minor indent drift)
+    const sampleDoc = [
+      '<!DOCTYPE html><html><head><style>',
+      '  .logo-box { background: #fff; padding: 8px; }',
+      '  .bar { background: #c00; }',
+      '</style></head><body>',
+      '  <header><div class="logo-box"><img src="logo.png" /></div></header>',
+      '  <script>UNO.reportData();</script>',
+      '</body></html>',
+    ].join('\n');
+
+    const llmPatchReply = [
+      'Removed the white box around the logo and neutralized the toolbar.',
+      '<<<<<<< SEARCH',
+      '.logo-box { background: #fff; padding: 8px; }',
+      '.bar { background: #c00; }',
+      '=======',
+      '  .logo-box { background: transparent; padding: 0; }',
+      '  .bar { background: #ffffff; border-bottom: 1px solid #e5e7eb; }',
+      '>>>>>>> REPLACE',
+    ].join('\n');
+
+    const parsed = extractPatchBlocks(llmPatchReply);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.patches.length).toBe(1);
+    expect(parsed!.summary).toContain('Removed the white box');
+
+    const patched = applyHtmlPatches(sampleDoc, parsed!.patches);
+    expect(patched.applied).toBe(1);
+    expect(patched.failed).toBe(0);
+    expect(patched.html).toContain('background: transparent; padding: 0;');
+    expect(patched.html).toContain('UNO.reportData();');
+    expect(findInlineScriptSyntaxError(patched.html)).toBeNull();
   });
 
   it('starts Sign in with ChatGPT & OpenRouter OAuth PKCE flows and encrypts OAuth tokens at rest', async () => {
