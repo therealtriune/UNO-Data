@@ -43,12 +43,7 @@ import {
   type AiSdkQueryRequest,
   type LlmProviderConfigSummary,
 } from '../../shared/ai-dashboards';
-import {
-  INSTANT_AI_TEMPLATES,
-  applyBrandThemeInstant,
-  buildInstantAiReportHtml,
-  type InstantAiTemplateId,
-} from '../../shared/ai-starter-templates';
+import { applyBrandThemeInstant } from '../../shared/ai-starter-templates';
 import type { DashboardLayoutMode, DashboardSummary, DashboardTheme } from '../../shared/dashboards';
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
@@ -75,56 +70,29 @@ interface AvailableAccount {
   clientName: string | null;
 }
 
-const STARTER_PROMPTS = [
+const DEFAULT_AI_DESIGN_PROMPT =
+  'Design an original, visually polished interactive performance report tailored to the connected platforms and accounts in scope. Choose the best layout, color aesthetic, KPIs, charts, and tables to tell a clear executive story using live UNO Data.';
+
+const PROMPT_IDEAS = [
   {
-    title: 'Executive Client Report',
-    prompt:
-      'Build an agency-grade executive performance report powered by UNO.reportData() with a branded header, sleek single-row sticky surface filter bar (date range popover with quick presets + custom dates, Compare To, Platform/Campaign filters, Copy link), 6 KPI scorecards with polarity-aware deltas and edge-to-edge SVG sparklines, a dual-axis daily combo chart with dashed comparison-period overlay, Platform Mix SVG donut, Monthly Spend Pacing bar, sortable & clickable Campaigns table with spend-share micro-bars, and expandable Account Health diagnostics.',
+    title: 'Executive Client Deck',
+    prompt: 'Design a clean, executive-ready client performance report with standout KPIs, trend visuals, channel mix, and clear takeaways.',
   },
   {
-    title: 'Dark Obsidian Command Center',
-    prompt:
-      'Create an obsidian dark-mode executive command center powered by UNO.reportData() with emerald and amber accents, sticky single-row date/compare/campaign controls, 6 high-contrast KPI scorecards with bottom sparklines, a dual-axis daily performance chart with comparison overlay, Monthly Spend Pacing card, interactive cross-filterable campaign table, and expandable Account Health diagnostics.',
+    title: 'Dark Command Center',
+    prompt: 'Create a sleek obsidian dark-mode analytics command center with high-contrast KPI cards, trend charts, and interactive campaign drill-downs.',
   },
   {
-    title: 'Paid Media Pacing & Diagnostics',
-    prompt:
-      'Build a paid media efficiency and budget pacing report powered by UNO.reportData() comparing Meta Ads, Google Ads, Microsoft Ads, TikTok, and LinkedIn. Highlight Spend, Conversions, CPA, Clicks, CTR, and ROAS with inverted cost-delta pills, daily Spend vs Conversions with dashed prior-period trend, Monthly Spend Pacing against prior month, sortable campaign table with high-CPA outlier highlighting, and full Account Health diagnostics.',
+    title: 'Paid Media & ROAS',
+    prompt: 'Build a paid media performance and budget pacing report highlighting spend efficiency, conversions, CPA/ROAS, and top vs. underperforming campaigns.',
   },
   {
-    title: 'GA4 & Search Growth Briefing',
-    prompt:
-      'Design a clean editorial traffic and organic search report combining UNO.reportData() and UNO.breakdowns({ breakdownType: "search_term" }): sleek single-row sticky date & compare bar, Sessions, Users, Pageviews, Conversions, Clicks, and CTR scorecards with sparklines, Daily Sessions & Conversions trend with prior-period overlay, Channel Mix donut, and sortable Top Campaigns & Search Terms tables.',
+    title: 'Social Content Spotlight',
+    prompt: 'Design an editorial organic social report highlighting audience growth, engagement momentum, and a visual showcase of top-performing posts, Reels, and videos.',
   },
   {
-    title: 'Meta Ads & Creative Funnel',
-    prompt:
-      'Build a sleek paid social creative performance report powered by UNO.reportData() plus UNO.breakdowns({ breakdownType: "placement" }) and UNO.query({ groupBy: ["ad_name"], metrics: ["spend","impressions","reach","clicks","link_clicks","ctr","cpc","video_thruplays","leads","conversions"], sortBy: "spend", limit: 15 }). Include Spend, Reach, Frequency, Link Clicks, CTR, and Video ThruPlays KPIs with sparklines, daily delivery trend, Placement Mix donut, and a sortable Top Creatives leaderboard.',
-  },
-  {
-    title: 'Lead Gen, Calls & Local Clinic Report',
-    prompt:
-      'Create a crisp healthcare & local lead-generation client report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }). Focus on Spend, Total Leads, Cost per Lead (CPL, inverted delta), Conversions/Qualified Calls, Clicks, and CTR with sparklines, Daily Leads vs Spend trend with prior-period comparison, Monthly Spend Pacing bar, Top Geo Regions bar chart, and a cross-filterable Campaigns table.',
-  },
-  {
-    title: 'Social Media & Organic Growth',
-    prompt:
-      'Design a modern editorial organic social report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }) covering Instagram, Facebook, LinkedIn Organic, and YouTube. Include a sleek single-row sticky surface filter bar (date range popover, compare, platform, copy link), Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers KPIs with sparklines, Daily Impressions & Engagements momentum chart, Top Audience Countries breakdown, and a redesigned Post Performance by Channel section powered by data.byContent featuring ranked media rows with video/post thumbnails, clickable outbound post copy opening in a new tab, platform + format badges, visual views progress bars, clean metric strips, and a Cards | Table view toggle.',
-  },
-  {
-    title: 'Ecommerce & Email Lifecycle',
-    prompt:
-      'Build an ecommerce & retention executive dashboard powered by UNO.reportData() blending paid media with Shopify/WooCommerce/Stripe and Klaviyo/Mailchimp email metrics. Highlight Total Revenue, Blended ROAS, Ad Spend, Orders/Conversions, AOV, and Email Sends/Open Rate with sparklines, Daily Revenue vs Spend trend, Revenue by Channel donut, and a sortable Campaigns & Flows performance table.',
-  },
-  {
-    title: 'Local SEO & Google Business Profile',
-    prompt:
-      'Create a clean local visibility & SEO briefing combining UNO.reportData() with UNO.breakdowns({ breakdownType: "search_term" }) and UNO.breakdowns({ breakdownType: "device" }). Feature Search & Maps Impressions, Website Clicks, Call Clicks/Leads, Direction Requests/Conversions, CTR, and Avg Position, plus a daily visibility trend, Device Split donut, and Top Search Queries table.',
-  },
-  {
-    title: 'Quarterly Client QBR Presentation',
-    prompt:
-      'Design a magazine-grade 16:9 presentation-ready Quarterly Business Review (QBR) deck powered by UNO.reportData() with print-clean section breaks: Section 1 Executive Summary (6 KPI scorecards with prior-period deltas and sparklines), Section 2 Channel & Pacing Analysis (daily combo trend, Platform Mix donut, Monthly Spend Pacing), and Section 3 Campaign Leaderboard & Automated Key Takeaways computed live from the top and bottom performers.',
+    title: 'Traffic & Search Growth',
+    prompt: 'Create a modern traffic and organic search briefing highlighting sessions, conversions, top search queries, and channel trends.',
   },
 ];
 
@@ -535,9 +503,14 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     }
   };
 
-  const handleCreate = async (e?: React.FormEvent, presetTitle?: string, presetPrompt?: string) => {
+  const handleCreate = async (
+    e?: React.FormEvent,
+    presetTitle?: string,
+    presetPrompt?: string,
+    openBlank = false
+  ) => {
     if (e) e.preventDefault();
-    const effectivePrompt = (presetPrompt !== undefined ? presetPrompt : launchPrompt).trim();
+    const typedPrompt = (presetPrompt !== undefined ? presetPrompt : launchPrompt).trim();
     const pendingImages = [...launchImages];
     const derivedTitle =
       newTitle.trim() ||
@@ -569,82 +542,22 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setLaunchImages([]);
       openDashboard(created, true);
 
-      if (selectedProviderId === BYO_CHAT_SENTINEL) {
-        if (effectivePrompt) setByoGoal(effectivePrompt);
+      if (openBlank) {
+        onToast('Blank studio opened. Describe your design or drop an image in AI Chat.', 'success');
+      } else if (selectedProviderId === BYO_CHAT_SENTINEL) {
+        if (typedPrompt) setByoGoal(typedPrompt);
         onToast('Report ready. Copy your prompt and paste the HTML reply from your chat app.', 'success');
-      } else if ((effectivePrompt || pendingImages.length > 0) && providers.length > 0) {
-        void handleGenerate(effectivePrompt, undefined, created, pendingImages);
+      } else if (providers.length > 0) {
+        const promptToRun = typedPrompt || (pendingImages.length > 0 ? '' : DEFAULT_AI_DESIGN_PROMPT);
+        void handleGenerate(promptToRun, undefined, created, pendingImages);
       } else {
-        onToast('Report created. Describe your design to generate live charts.', 'success');
+        onToast('Report created. Connect an AI model to generate your custom report.', 'success');
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to create AI dashboard', 'error');
     } finally {
       setCreating(false);
     }
-  };
-
-  const handleCreateInstant = async (templateId: InstantAiTemplateId) => {
-    const tpl = INSTANT_AI_TEMPLATES.find((t) => t.id === templateId) || INSTANT_AI_TEMPLATES[0];
-    const derivedTitle =
-      newTitle.trim() ||
-      (newAccountScope.length === 1
-        ? `${newAccountScope[0]} Performance Report`
-        : newAccountScope.length === 2
-        ? `${newAccountScope[0]} & ${newAccountScope[1]} Report`
-        : newAccountScope.length > 2
-        ? `${newAccountScope[0]} + ${newAccountScope.length - 1} Accounts Report`
-        : tpl.name);
-
-    const htmlCode = buildInstantAiReportHtml({
-      templateId,
-      title: derivedTitle,
-      subtitle: newAccountScope.length > 0 ? newAccountScope.join(' · ') : tpl.badge,
-    });
-
-    setCreating(true);
-    try {
-      const res = await api.createDashboard({
-        title: derivedTitle,
-        renderMode: 'ai_html',
-        accountScope: newAccountScope,
-        layoutMode: newLayoutMode,
-        defaultDatePreset: 'last_30d',
-        htmlCode,
-      });
-      const created = res.dashboard;
-      setDashboards((prev) => [created, ...prev]);
-      setNewTitle('');
-      setNewAccountScope([]);
-      setLaunchAccountSearch('');
-      setShowLaunchAccountPicker(false);
-      openDashboard(created, true);
-      onToast(`Instant "${tpl.name}" report live! Ask AI for any quick tweak.`, 'success');
-
-      const extraGoal = launchPrompt.trim();
-      const pendingImages = [...launchImages];
-      setLaunchPrompt('');
-      setLaunchImages([]);
-      if ((extraGoal || pendingImages.length > 0) && selectedProviderId !== BYO_CHAT_SENTINEL && providers.length > 0) {
-        void handleGenerate(extraGoal, undefined, created, pendingImages);
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to create instant report', 'error');
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleApplyInstantTemplate = async (templateId: InstantAiTemplateId) => {
-    if (!draft) return;
-    const tpl = INSTANT_AI_TEMPLATES.find((t) => t.id === templateId) || INSTANT_AI_TEMPLATES[0];
-    const htmlCode = buildInstantAiReportHtml({
-      templateId,
-      title: draft.title || tpl.name,
-      subtitle: draft.accountScope.length > 0 ? draft.accountScope.join(' · ') : tpl.badge,
-      brand: brandContext || draft.theme || undefined,
-    });
-    await handleApplyPastedHtml(htmlCode, `Instant Template: ${tpl.name}`);
   };
 
   const handleApplyBrandInstant = async () => {
@@ -865,7 +778,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         activeJobIdRef.current = startRes.jobId;
         if (startRes.stage) setGeneratingStage(startRes.stage);
         let transientErrors = 0;
-        const deadline = Date.now() + 300_000; // 5 min ceiling
+        const deadline = Date.now() + 360_000; // 6 min ceiling (above server's 5 min stream ceiling)
         while (Date.now() < deadline) {
           if (cancelRequestedRef.current) {
             throw new Error('Generation cancelled.');
@@ -893,16 +806,17 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               throw new Error('Generation cancelled.');
             }
             const msg = pollErr instanceof Error ? pollErr.message : String(pollErr);
-            // Retry briefly on transient network/502 hiccups, but fail immediately on job error or 404
-            if (/HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg) && transientErrors < 4) {
+            // Retry on transient network/502 hiccups, but fail immediately on job error or 404
+            if (/HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg) && transientErrors < 10) {
               transientErrors += 1;
+              await new Promise((r) => setTimeout(r, 1200));
               continue;
             }
             throw pollErr;
           }
         }
         if (!finalDashboard) {
-          throw new Error('AI generation timed out after 5 minutes. Please try a faster model or simpler edit.');
+          throw new Error('AI generation timed out after 6 minutes. Please try a faster model or simpler prompt.');
         }
       }
 
@@ -1349,89 +1263,9 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </div>
             )}
 
-            <div style={{ marginTop: 12 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 8,
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Zap size={13} style={{ color: 'var(--coral-dark)' }} />
-                  Instant Live Templates — Launch in &lt;1 second, then customize with fast AI edits
-                </span>
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                  gap: 10,
-                  marginBottom: 14,
-                }}
-              >
-                {INSTANT_AI_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    disabled={creating}
-                    onClick={() => void handleCreateInstant(tpl.id)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '12px 13px',
-                      borderRadius: 11,
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-surface)',
-                      cursor: creating ? 'wait' : 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                      transition: 'border-color 0.15s, transform 0.12s',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <strong style={{ fontSize: 13, color: 'var(--ink-primary)' }}>{tpl.name}</strong>
-                      <span style={{ display: 'inline-flex', gap: 3 }}>
-                        {tpl.swatches.map((hex, i) => (
-                          <span
-                            key={i}
-                            style={{
-                              width: 9,
-                              height: 9,
-                              borderRadius: 99,
-                              background: hex,
-                              border: '1px solid rgba(0,0,0,0.16)',
-                            }}
-                          />
-                        ))}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.4 }}>{tpl.description}</div>
-                    <div
-                      style={{
-                        marginTop: 'auto',
-                        paddingTop: 2,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: 'var(--coral-dark)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                    >
-                      <Zap size={11} /> Launch Instant · {tpl.badge}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div
               className={`ai-launchpad-promptbox${launchDragOver ? ' drag-over' : ''}`}
+              style={{ marginTop: 12 }}
               onDragOver={(e) => {
                 e.preventDefault();
                 if (!launchDragOver) setLaunchDragOver(true);
@@ -1465,7 +1299,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 value={launchPrompt}
                 onChange={(e) => setLaunchPrompt(e.target.value)}
                 onPaste={(e) => handleImagePaste(e, 'launch')}
-                placeholder="Describe the design, layout, metrics, and storytelling you want, or paste/drop mockup screenshots & logos..."
+                placeholder="Tell your AI what to design (or leave blank to let it craft a custom report for your accounts). Paste or drop screenshots & logos anytime..."
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();
@@ -1476,7 +1310,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
               <div className="ai-launchpad-promptbar">
                 <div className="ai-launchpad-starters">
-                  {STARTER_PROMPTS.map((sp) => (
+                  {PROMPT_IDEAS.map((sp) => (
                     <button
                       key={sp.title}
                       type="button"
@@ -1512,13 +1346,23 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     />
                   </label>
 
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={creating}
+                    onClick={() => void handleCreate(undefined, undefined, undefined, true)}
+                    title="Open an empty studio canvas without running AI yet"
+                  >
+                    Blank Studio
+                  </button>
+
                   <button type="submit" className="btn btn-primary ai-launchpad-cta" disabled={creating}>
                     <Wand2 size={14} />
                     {creating
-                      ? 'Building...'
-                      : launchPrompt.trim() || launchImages.length > 0
-                      ? 'Build Report'
-                      : 'Open Blank Studio'}
+                      ? 'Starting...'
+                      : selectedProviderId === BYO_CHAT_SENTINEL
+                      ? 'Open External Chat'
+                      : 'Build with AI'}
                   </button>
                 </div>
               </div>
@@ -2193,7 +2037,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                           : 'Connect an API key above, or switch to the BYO Chat tab to use your own external AI chat.'}
                       </p>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        {STARTER_PROMPTS.map((sp) => (
+                        {PROMPT_IDEAS.map((sp) => (
                           <button
                             key={sp.title}
                             type="button"
@@ -2204,7 +2048,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                             }}
                           >
                             <strong>{sp.title}</strong>
-                            <span>{sp.prompt.slice(0, 92)}…</span>
+                            <span>{sp.prompt}</span>
                           </button>
                         ))}
                       </div>
@@ -2631,6 +2475,31 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 onRuntimeError={setRuntimeError}
                 onLoadingChange={setFrameLoading}
               />
+            ) : generating ? (
+              <div className="ai-canvas-empty">
+                <div
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 16,
+                    background: 'var(--blush)',
+                    color: 'var(--coral-dark)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                  }}
+                >
+                  <RefreshCw size={24} className="spin" />
+                </div>
+                <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Designing Your Custom Report</h3>
+                <p style={{ maxWidth: 460, margin: '0 auto 14px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
+                  {generatingStage || 'Crafting layout, visuals, and live UNO Data queries…'} ({generatingSeconds}s)
+                </p>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleCancelGeneration}>
+                  Cancel
+                </button>
+              </div>
             ) : (
               <div className="ai-canvas-empty">
                 <div
@@ -2648,25 +2517,23 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 >
                   <Sparkles size={26} />
                 </div>
-                <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Blank AI Canvas Ready</h3>
+                <h3 style={{ margin: '0 0 8px', fontSize: 20 }}>Ready to Design with AI</h3>
                 <p style={{ maxWidth: 480, margin: '0 auto 20px', color: 'var(--ink-muted)', fontSize: 13.5 }}>
-                  Pick a starter prompt on the left, describe your own custom design in <strong>AI Chat</strong>, or use{' '}
-                  <strong>BYO Chat</strong> to design in an external AI chat and paste the result straight into UNO Data.
+                  Describe your vision or paste a reference screenshot in <strong>AI Chat</strong>, or let your
+                  connected AI model design an original report tailored to these accounts.
                 </p>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', maxWidth: 640 }}>
-                  {INSTANT_AI_TEMPLATES.map((tpl) => (
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  {providers.length > 0 ? (
                     <button
-                      key={tpl.id}
                       type="button"
                       className="btn btn-primary btn-sm"
                       disabled={saving || generating}
-                      onClick={() => void handleApplyInstantTemplate(tpl.id)}
+                      onClick={() => void handleGenerate(DEFAULT_AI_DESIGN_PROMPT)}
                     >
-                      <Zap size={13} /> {tpl.name} (Instant)
+                      <Wand2 size={13} /> Design Report with AI
                     </button>
-                  ))}
-                  {providers.length === 0 && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowLlmModal(true)}>
+                  ) : (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowLlmModal(true)}>
                       <KeyRound size={13} /> Connect AI Model
                     </button>
                   )}

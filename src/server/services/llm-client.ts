@@ -131,7 +131,8 @@ async function generateChatGptResponsesStream(
     isConnectionTest?: boolean;
     onProgress?: (chars: number) => void;
   },
-  signal: AbortSignal
+  signal: AbortSignal,
+  touchActivity: () => void
 ): Promise<LlmCompletionResult> {
   const accessToken = provider.oauth?.accessToken;
   if (!accessToken) {
@@ -174,10 +175,12 @@ async function generateChatGptResponsesStream(
   };
 
   let res = await sendRequest(true);
+  touchActivity();
   if (res.status === 400) {
     const errText = await res.text();
     if (/reasoning/i.test(errText)) {
       res = await sendRequest(false);
+      touchActivity();
     } else {
       throw new Error(parseProviderError(res.status, errText));
     }
@@ -227,6 +230,10 @@ async function generateChatGptResponsesStream(
     const type = String(evt.type || '');
     if (type === 'response.output_text.delta' && typeof evt.delta === 'string') {
       text += evt.delta;
+      emitProgress();
+      return;
+    }
+    if (type === 'response.in_progress' || type === 'response.reasoning_summary_text.delta' || type === 'response.output_item.added') {
       emitProgress();
       return;
     }
@@ -285,14 +292,15 @@ async function generateChatGptResponsesStream(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    touchActivity();
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
     let sepIndex: number;
     while ((sepIndex = buffer.indexOf('\n\n')) !== -1) {
       const chunk = buffer.slice(0, sepIndex);
       buffer = buffer.slice(sepIndex + 2);
       const dataLines = chunk
-        .split(/\r?\n/)
+        .split('\n')
         .filter((line) => line.startsWith('data:'))
         .map((line) => line.slice(5).trim());
       if (dataLines.length > 0) {
@@ -303,7 +311,7 @@ async function generateChatGptResponsesStream(
 
   if (buffer.trim()) {
     const dataLines = buffer
-      .split(/\r?\n/)
+      .split('\n')
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.slice(5).trim());
     if (dataLines.length > 0) {
@@ -338,29 +346,48 @@ export async function generateLlmCompletion(
     signal?: AbortSignal;
   }
 ): Promise<LlmCompletionResult> {
-  const createLinkedController = (timeoutMs: number) => {
+  // Activity-based idle timeout (resets on every incoming stream chunk) + hard total ceiling
+  // so active streaming dashboards never get cut off mid-build, while stalled streams fail fast.
+  const createLinkedController = (idleMs: number, maxTotalMs: number) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let totalTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => controller.abort(), idleMs);
+    };
+
+    resetIdleTimer();
+    totalTimer = setTimeout(() => controller.abort(), maxTotalMs);
+
     const onExternalAbort = () => controller.abort();
     if (options.signal) {
       if (options.signal.aborted) controller.abort();
       else options.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
     const cleanup = () => {
-      clearTimeout(timer);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (totalTimer) clearTimeout(totalTimer);
       if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
     };
-    return { controller, cleanup };
+    return { controller, cleanup, touchActivity: resetIdleTimer };
   };
 
+  const isStreamingProvider =
+    provider.authMode === 'oauth_chatgpt' ||
+    (Boolean(options.onProgress) && !options.isConnectionTest && provider.provider !== 'gemini' && provider.provider !== 'perplexity');
+  const idleTimeoutMs = options.timeoutMs ?? (isStreamingProvider ? 90_000 : 210_000);
+  const maxDurationMs = options.isConnectionTest ? options.timeoutMs ?? 30_000 : Math.max(idleTimeoutMs, 300_000);
+
   if (provider.authMode === 'oauth_chatgpt') {
-    const { controller, cleanup } = createLinkedController(options.timeoutMs ?? 150_000);
+    const { controller, cleanup, touchActivity } = createLinkedController(idleTimeoutMs, maxDurationMs);
     try {
-      return await generateChatGptResponsesStream(provider, options, controller.signal);
+      return await generateChatGptResponsesStream(provider, options, controller.signal, touchActivity);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         if (options.signal?.aborted) throw new Error('Generation cancelled.');
-        throw new Error('ChatGPT request timed out. Try a faster model or a more focused prompt.');
+        throw new Error('ChatGPT stopped responding before finishing the report. Please try again or switch to a faster model.');
       }
       throw err;
     } finally {
@@ -375,7 +402,7 @@ export async function generateLlmCompletion(
   const baseUrl = resolveBaseUrl(provider);
   const maxTokens = options.maxTokens ?? 24000;
   const temperature = options.temperature ?? 0.35;
-  const { controller, cleanup } = createLinkedController(options.timeoutMs ?? 150_000);
+  const { controller, cleanup, touchActivity } = createLinkedController(idleTimeoutMs, maxDurationMs);
 
   try {
     if (provider.provider === 'anthropic') {
@@ -496,10 +523,12 @@ export async function generateLlmCompletion(
           }
         };
 
+        touchActivity();
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          buf += decoder.decode(value, { stream: true });
+          touchActivity();
+          buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
           let idx: number;
           while ((idx = buf.indexOf('\n\n')) !== -1) {
             parseChunk(buf.slice(0, idx));
@@ -694,10 +723,12 @@ export async function generateLlmCompletion(
         }
       };
 
+      touchActivity();
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        buf += decoder.decode(value, { stream: true });
+        touchActivity();
+        buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
         let idx: number;
         while ((idx = buf.indexOf('\n\n')) !== -1) {
           parseSse(buf.slice(0, idx));

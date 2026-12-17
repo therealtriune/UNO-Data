@@ -686,6 +686,15 @@ try {
           appUrl: config.appUrl,
           signal,
           onProgress: (chars) => {
+            if (chars <= 0) {
+              onStage(
+                useSurgicalPatchMode
+                  ? `Planning edit with ${provider.model}…`
+                  : `Planning custom layout with ${provider.model}…`,
+                0
+              );
+              return;
+            }
             onStage(
               useSurgicalPatchMode
                 ? `Streaming surgical edit (${formatKb(chars)})…`
