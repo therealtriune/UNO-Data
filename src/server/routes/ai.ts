@@ -29,6 +29,14 @@ import {
   validateLlmBaseUrl,
   type LlmChatInputMessage,
 } from '../services/llm-client.js';
+import {
+  completeChatGptOAuthSession,
+  completeOpenRouterOAuthSession,
+  ensureFreshChatGptProvider,
+  revokeChatGptSession,
+  startChatGptOAuthSession,
+  startOpenRouterOAuthSession,
+} from '../services/llm-oauth.js';
 import { extractThemeFromWebsite } from '../services/theme-scraper.js';
 
 function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?: string): string {
@@ -55,6 +63,15 @@ function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?:
     return out.replace(headerOpenRe, `$1${logoTag}`);
   }
   return out;
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function detectWebsiteUrlInPrompt(text: string): string | null {
@@ -108,7 +125,117 @@ const MAX_CHAT_HISTORY = 40;
 export function createAiRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
 
-  // GET /api/ai/providers — list sanitized LLM provider configs + presets (keys are NEVER returned)
+  // ---------------------------------------------------------------------------
+  // OAuth Flows: Sign in with ChatGPT (Plan Usage) & OpenRouter 1-Click PKCE
+  // ---------------------------------------------------------------------------
+
+  router.post('/oauth/chatgpt/start', async (req, res) => {
+    try {
+      const parsed = z
+        .object({
+          reconnectProviderId: z.string().max(120).optional(),
+          label: z.string().max(120).optional(),
+          isDefault: z.boolean().optional(),
+        })
+        .safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid ChatGPT OAuth start request.' });
+      }
+      const session = await startChatGptOAuthSession(repo, parsed.data);
+      return res.json(session);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/oauth/chatgpt/complete', async (req, res) => {
+    try {
+      const parsed = z
+        .object({
+          callbackUrl: z.string().min(8).max(4000),
+          label: z.string().max(120).optional(),
+          model: z.string().max(160).optional(),
+          isDefault: z.boolean().optional(),
+        })
+        .safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Paste the full callback URL returned by OpenAI.' });
+      }
+      const result = await completeChatGptOAuthSession(repo, parsed.data);
+      return res.status(201).json(result);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/oauth/openrouter/start', async (req, res) => {
+    try {
+      const parsed = z
+        .object({
+          label: z.string().max(120).optional(),
+          model: z.string().max(160).optional(),
+          isDefault: z.boolean().optional(),
+        })
+        .safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid OpenRouter OAuth start request.' });
+      }
+      const session = await startOpenRouterOAuthSession(repo, config.appUrl, parsed.data);
+      return res.json(session);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get('/oauth/openrouter/callback', async (req, res) => {
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const errParam = typeof req.query.error === 'string' ? req.query.error : '';
+
+    const renderPopupResult = (payload: { ok: boolean; providerId?: string; label?: string; error?: string }) => {
+      const safeJson = JSON.stringify({ type: 'uno:llm-oauth-complete', ...payload }).replace(/</g, '\\u003c');
+      const heading = payload.ok ? 'OpenRouter Connected' : 'OpenRouter Connection Failed';
+      const detail = payload.ok
+        ? `${payload.label || 'OpenRouter'} is now encrypted and ready in UNO Data. You can close this window.`
+        : payload.error || 'Could not complete OpenRouter OAuth sign-in.';
+      return res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>${escapeHtmlAttr(heading)} — UNO Data</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:64px auto;padding:24px;text-align:center;background:#FBF1E7;color:#231C18}.card{background:#FFFCF8;border:1px solid #E7DACB;border-radius:16px;padding:28px;box-shadow:0 8px 24px rgba(35,28,24,.06)}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;color:#5A4F47;line-height:1.5;margin:0 0 16px}a{color:#1F6B5C;font-weight:600;text-decoration:none}</style>
+</head>
+<body>
+<div class="card">
+  <h1>${escapeHtmlAttr(heading)}</h1>
+  <p>${escapeHtmlAttr(detail)}</p>
+  <a href="/">Return to UNO Data</a>
+</div>
+<script>
+try {
+  if (window.opener) {
+    window.opener.postMessage(${safeJson}, window.location.origin);
+    setTimeout(function () { window.close(); }, 450);
+  }
+} catch (_e) {}
+</script>
+</body></html>`);
+    };
+
+    if (errParam) {
+      return renderPopupResult({ ok: false, error: `OpenRouter returned error: ${errParam}` });
+    }
+    if (!code || !state) {
+      return renderPopupResult({ ok: false, error: 'Missing OAuth code or state from OpenRouter.' });
+    }
+
+    try {
+      const created = await completeOpenRouterOAuthSession(repo, code, state);
+      return renderPopupResult({ ok: true, providerId: created.id, label: created.label });
+    } catch (err) {
+      return renderPopupResult({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // GET /api/ai/providers — list sanitized LLM provider configs + presets (keys & OAuth tokens are NEVER returned)
   router.get('/providers', async (_req, res) => {
     try {
       const providers = await repo.listLlmProviders();
@@ -139,6 +266,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
 
       const created = await repo.createLlmProvider({
         provider: d.provider as LlmProviderId,
+        authMode: 'api_key',
         label: d.label,
         model: d.model,
         baseUrl: cleanBaseUrl,
@@ -179,9 +307,14 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  // DELETE /api/ai/providers/:id
+  // DELETE /api/ai/providers/:id — revokes ChatGPT OAuth session (best-effort) and deletes encrypted credentials
   router.delete('/providers/:id', async (req, res) => {
     try {
+      const existing = await repo.getLlmProviderWithSecret(req.params.id);
+      if (!existing) return res.status(404).json({ error: 'LLM provider not found' });
+      if (existing.authMode === 'oauth_chatgpt') {
+        await revokeChatGptSession(existing);
+      }
       const ok = await repo.deleteLlmProvider(req.params.id);
       if (!ok) return res.status(404).json({ error: 'LLM provider not found' });
       return res.json({ ok: true });
@@ -214,14 +347,19 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  // GET /api/ai/providers/:id/models — fetches live models using the server-encrypted stored key
+  // GET /api/ai/providers/:id/models — fetches live models using the server-encrypted stored key or OAuth session
   router.get('/providers/:id/models', async (req, res) => {
     try {
-      const provider = await repo.getLlmProviderWithSecret(req.params.id);
+      let provider = await repo.getLlmProviderWithSecret(req.params.id);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
+      if (provider.authMode === 'oauth_chatgpt') {
+        provider = await ensureFreshChatGptProvider(repo, provider);
+      }
       const models = await discoverProviderModels({
         provider: provider.provider,
+        authMode: provider.authMode,
         apiKey: provider.apiKey,
+        oauthAccessToken: provider.oauth?.accessToken || null,
         baseUrl: provider.baseUrl,
       });
       return res.json({ models });
@@ -230,13 +368,16 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  // POST /api/ai/providers/:id/test — verifies stored API key & model server-side
+  // POST /api/ai/providers/:id/test — verifies stored API key or OAuth session server-side
   router.post('/providers/:id/test', async (req, res) => {
     try {
-      const provider = await repo.getLlmProviderWithSecret(req.params.id);
+      let provider = await repo.getLlmProviderWithSecret(req.params.id);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
 
       try {
+        if (provider.authMode === 'oauth_chatgpt') {
+          provider = await ensureFreshChatGptProvider(repo, provider);
+        }
         const result = await testLlmProviderConnection(provider, config.appUrl);
         await repo.recordLlmProviderTest(provider.id, 'ok', null);
         const updated = await repo.getLlmProviderSummary(provider.id);
@@ -283,7 +424,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider to generate/edit HTML dashboard
+  // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider (API key or OAuth) to generate/edit HTML dashboard
   router.post('/dashboards/:id/generate', async (req, res) => {
     try {
       const parsed = generateSchema.safeParse(req.body);
@@ -295,15 +436,19 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const dashboard = await repo.getDashboardById(req.params.id);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
-      const provider = d.providerId
+      let provider = d.providerId
         ? await repo.getLlmProviderWithSecret(d.providerId)
         : await repo.getDefaultLlmProviderWithSecret();
 
       if (!provider) {
         return res.status(400).json({
           error:
-            'No AI model provider configured yet. Add an encrypted API key in "LLM Models" or use the "BYO Chat" tab to paste HTML from an external AI chat.',
+            'No AI model connected yet. Sign in with ChatGPT via OAuth, add an encrypted API key in "Connect Model", or use the "External Chat" tab.',
         });
+      }
+
+      if (provider.authMode === 'oauth_chatgpt') {
+        provider = await ensureFreshChatGptProvider(repo, provider);
       }
 
       const availableAccounts = await repo.listSyncedAccounts();

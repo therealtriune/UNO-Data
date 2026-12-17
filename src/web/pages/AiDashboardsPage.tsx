@@ -767,16 +767,22 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   style={{ padding: '2px 8px', fontSize: 12, textTransform: 'none', letterSpacing: 0 }}
                   onClick={() => setShowLlmModal(true)}
                 >
-                  <KeyRound size={12} /> Manage saved keys
+                  <KeyRound size={12} /> Manage models
                 </button>
               ) : (
-                <span className="ai-launchpad-hint">Use any connected API key or your own external chat tab</span>
+                <span className="ai-launchpad-hint">Connect ChatGPT via OAuth, an encrypted API key, or use your own external chat tab</span>
               )}
             </div>
             <div className="ai-model-selector-grid">
               {providers.map((p) => {
                 const isSelected = selectedProviderId === p.id;
                 const meta = LLM_PROVIDER_MAP[p.provider];
+                const sourceCaption =
+                  p.authMode === 'oauth_chatgpt'
+                    ? 'ChatGPT Plan (OAuth)'
+                    : p.authMode === 'oauth_openrouter'
+                    ? 'OpenRouter (OAuth)'
+                    : meta?.name || p.provider;
                 return (
                   <button
                     key={p.id}
@@ -794,7 +800,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     </div>
                     <div className="ai-model-tile-meta">
                       <code className="mono">{p.model}</code>
-                      <span>{meta?.name || p.provider}</span>
+                      <span>{sourceCaption}</span>
                     </div>
                   </button>
                 );
@@ -830,7 +836,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   </span>
                 </div>
                 <div className="ai-model-tile-meta">
-                  <span>Add an encrypted API key</span>
+                  <span>ChatGPT OAuth, OpenRouter, or API key</span>
                 </div>
               </button>
             </div>

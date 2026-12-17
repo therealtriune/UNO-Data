@@ -449,6 +449,24 @@ export const api = {
     request<{ models: import('../shared/ai-dashboards').DiscoveredLlmModel[] }>(
       `/api/ai/providers/${encodeURIComponent(id)}/models`
     ),
+  startChatGptOAuth: (body?: { reconnectProviderId?: string; label?: string; isDefault?: boolean }) =>
+    request<{ authorizeUrl: string; state: string; redirectUri: string }>('/api/ai/oauth/chatgpt/start', {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+  completeChatGptOAuth: (body: { callbackUrl: string; label?: string; model?: string; isDefault?: boolean }) =>
+    request<{
+      provider: import('../shared/ai-dashboards').LlmProviderConfigSummary;
+      models: import('../shared/ai-dashboards').DiscoveredLlmModel[];
+    }>('/api/ai/oauth/chatgpt/complete', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  startOpenRouterOAuth: (body?: { label?: string; model?: string; isDefault?: boolean }) =>
+    request<{ authorizeUrl: string; state: string }>('/api/ai/oauth/openrouter/start', {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
   getAiPromptPack: (body: {
     dashboardId: string;
     prompt?: string;

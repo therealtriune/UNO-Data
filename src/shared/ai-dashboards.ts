@@ -123,17 +123,22 @@ export const LLM_PROVIDER_MAP: Record<LlmProviderId, LlmProviderPreset> = Object
   LLM_PROVIDER_PRESETS.map((p) => [p.id, p])
 ) as Record<LlmProviderId, LlmProviderPreset>;
 
+export type LlmAuthMode = 'api_key' | 'oauth_chatgpt' | 'oauth_openrouter';
+
 /**
  * Sanitized provider configuration sent to the browser.
- * Raw API keys are NEVER returned to the client — only encrypted at rest in Postgres.
+ * Raw API keys and OAuth tokens are NEVER returned to the client — only encrypted at rest in Postgres.
  */
 export interface LlmProviderConfigSummary {
   id: string;
   provider: LlmProviderId;
+  authMode: LlmAuthMode;
   label: string;
   model: string;
   baseUrl: string | null;
   keyHint: string;
+  accountEmail: string | null;
+  tokenExpiresAt: string | null;
   isDefault: boolean;
   lastTestedAt: string | null;
   lastTestStatus: 'ok' | 'error' | null;

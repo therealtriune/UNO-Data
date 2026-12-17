@@ -132,7 +132,12 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   }, createConnectionsRouter(repo, syncEngine, config));
 
   app.use('/api/dashboards', adminGuard, createDashboardsAdminRouter(repo, config));
-  app.use('/api/ai', adminGuard, createAiRouter(repo, config));
+  app.use('/api/ai', (req, res, next) => {
+    if (req.path === '/oauth/openrouter/callback') {
+      return next();
+    }
+    return adminGuard(req, res, next);
+  }, createAiRouter(repo, config));
   app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
   app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));

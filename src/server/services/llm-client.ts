@@ -1,6 +1,7 @@
 import net from 'node:net';
-import { LLM_PROVIDER_MAP, type LlmProviderId } from '../../shared/ai-dashboards.js';
+import { LLM_PROVIDER_MAP, type LlmAuthMode, type LlmProviderId } from '../../shared/ai-dashboards.js';
 import type { StoredLlmProvider } from '../db/repository.js';
+import { fetchChatGptPlanModels, OPENAI_RESOURCE } from './llm-oauth.js';
 
 export interface LlmChatInputMessage {
   role: 'user' | 'assistant';
@@ -80,15 +81,23 @@ function resolveBaseUrl(provider: StoredLlmProvider): string {
 function parseProviderError(status: number, bodyText: string): string {
   try {
     const parsed = JSON.parse(bodyText) as {
-      error?: { type?: string; message?: string } | string;
+      error?: { type?: string; code?: string; message?: string } | string;
       message?: string;
     };
-    const errType = typeof parsed.error === 'object' && parsed.error ? parsed.error.type : undefined;
+    const errObj = typeof parsed.error === 'object' && parsed.error ? parsed.error : undefined;
+    const errType = errObj?.type;
+    const errCode = errObj?.code;
     const msg =
       typeof parsed.error === 'string'
         ? parsed.error
-        : parsed.error?.message || parsed.message;
+        : errObj?.message || parsed.message;
 
+    if (errCode === 'subscription_sharing_usage_limit_exceeded') {
+      return 'Your ChatGPT plan reached its usage cap for UNO Data. Review your weekly app limit in ChatGPT Settings -> Usage (https://chatgpt.com/settings/usage) or wait for it to reset.';
+    }
+    if (errCode === 'subscription_sharing_usage_unavailable') {
+      return 'ChatGPT plan usage verification is temporarily unavailable. Please try again in a moment.';
+    }
     if (status === 429 || errType === 'rate_limit_error') {
       return `Provider rate limit (429): Your account hit its per-minute token/request limit (this is a temporary speed limit, not out of credits). Wait 30-60 seconds and try again. Details: ${(msg || '').slice(0, 180)}`;
     }
@@ -97,6 +106,182 @@ function parseProviderError(status: number, bodyText: string): string {
     // ignore JSON parse failure
   }
   return `Provider error (${status}): ${bodyText.slice(0, 220) || 'Request failed'}`;
+}
+
+async function generateChatGptResponsesStream(
+  provider: StoredLlmProvider,
+  options: {
+    systemPrompt: string;
+    messages: LlmChatInputMessage[];
+    isConnectionTest?: boolean;
+  },
+  signal: AbortSignal
+): Promise<LlmCompletionResult> {
+  const accessToken = provider.oauth?.accessToken;
+  if (!accessToken) {
+    throw new Error('ChatGPT OAuth token is missing. Reconnect your ChatGPT account in Connect Model.');
+  }
+
+  const sendRequest = async (includeReasoning: boolean) => {
+    const body: Record<string, unknown> = {
+      model: provider.model,
+      instructions: options.systemPrompt,
+      input: options.messages.map((m) => ({ role: m.role, content: m.content })),
+      store: false,
+      stream: true,
+    };
+    if (includeReasoning && !options.isConnectionTest && /^(o[1-9]|gpt-[5-9])/i.test(provider.model.trim())) {
+      body.reasoning = { effort: 'low' };
+    }
+    return fetch(`${OPENAI_RESOURCE}/responses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  };
+
+  let res = await sendRequest(true);
+  if (res.status === 400) {
+    const errText = await res.text();
+    if (/reasoning/i.test(errText)) {
+      res = await sendRequest(false);
+    } else {
+      throw new Error(parseProviderError(res.status, errText));
+    }
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    if (res.status === 401) {
+      throw new Error('Your ChatGPT OAuth session expired or was revoked. Open Connect Model and click Reconnect ChatGPT.');
+    }
+    throw new Error(parseProviderError(res.status, errText));
+  }
+
+  if (!res.body) {
+    throw new Error('OpenAI Responses stream returned an empty body.');
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let resolvedModel = provider.model;
+  let completed = false;
+  let truncated = false;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+
+  const processEventData = (rawData: string) => {
+    const trimmed = rawData.trim();
+    if (!trimmed || trimmed === '[DONE]') return;
+    let evt: Record<string, unknown>;
+    try {
+      evt = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const type = String(evt.type || '');
+    if (type === 'response.output_text.delta' && typeof evt.delta === 'string') {
+      text += evt.delta;
+      return;
+    }
+    if (type === 'response.completed') {
+      completed = true;
+      const resp = evt.response as
+        | {
+            model?: string;
+            usage?: { input_tokens?: number; output_tokens?: number };
+            output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+          }
+        | undefined;
+      if (resp?.model) resolvedModel = resp.model;
+      if (resp?.usage) {
+        inputTokens = resp.usage.input_tokens;
+        outputTokens = resp.usage.output_tokens;
+      }
+      if (!text && Array.isArray(resp?.output)) {
+        text = resp.output
+          .flatMap((o) => o.content || [])
+          .filter((c) => typeof c.text === 'string')
+          .map((c) => c.text || '')
+          .join('\n');
+      }
+      return;
+    }
+    if (type === 'response.incomplete') {
+      completed = true;
+      truncated = true;
+      const resp = evt.response as
+        | { model?: string; usage?: { input_tokens?: number; output_tokens?: number } }
+        | undefined;
+      if (resp?.model) resolvedModel = resp.model;
+      if (resp?.usage) {
+        inputTokens = resp.usage.input_tokens;
+        outputTokens = resp.usage.output_tokens;
+      }
+      return;
+    }
+    if (type === 'response.failed' || type === 'error') {
+      const resp = evt.response as { error?: { code?: string; message?: string } } | undefined;
+      const errObj = resp?.error || (evt.error as { code?: string; message?: string } | undefined);
+      const code = errObj?.code || '';
+      if (code === 'subscription_sharing_usage_limit_exceeded') {
+        throw new Error(
+          'Your ChatGPT plan reached its usage cap for UNO Data. Review your weekly app limit in ChatGPT Settings -> Usage (https://chatgpt.com/settings/usage) or wait for it to reset.'
+        );
+      }
+      if (code === 'subscription_sharing_usage_unavailable') {
+        throw new Error('ChatGPT plan usage verification is temporarily unavailable. Please try again in a moment.');
+      }
+      throw new Error(errObj?.message || `ChatGPT Responses stream failed (${code || type}).`);
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let sepIndex: number;
+    while ((sepIndex = buffer.indexOf('\n\n')) !== -1) {
+      const chunk = buffer.slice(0, sepIndex);
+      buffer = buffer.slice(sepIndex + 2);
+      const dataLines = chunk
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trim());
+      if (dataLines.length > 0) {
+        processEventData(dataLines.join('\n'));
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    const dataLines = buffer
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim());
+    if (dataLines.length > 0) {
+      processEventData(dataLines.join('\n'));
+    }
+  }
+
+  if (!completed && !text.trim()) {
+    throw new Error('ChatGPT response stream ended before completion. Please try again.');
+  }
+
+  return {
+    text,
+    model: resolvedModel,
+    truncated,
+    usage: { inputTokens, outputTokens },
+  };
 }
 
 export async function generateLlmCompletion(
@@ -111,6 +296,21 @@ export async function generateLlmCompletion(
     isConnectionTest?: boolean;
   }
 ): Promise<LlmCompletionResult> {
+  if (provider.authMode === 'oauth_chatgpt') {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 150_000);
+    try {
+      return await generateChatGptResponsesStream(provider, options, controller.signal);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new Error('ChatGPT request timed out. Try a faster model or a more focused prompt.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   if (!provider.apiKey) {
     throw new Error('Stored API key is empty. Please update this provider with a valid API key.');
   }
@@ -329,9 +529,18 @@ export async function testLlmProviderConnection(
  */
 export async function discoverProviderModels(input: {
   provider: LlmProviderId;
+  authMode?: LlmAuthMode;
   apiKey?: string | null;
+  oauthAccessToken?: string | null;
   baseUrl?: string | null;
 }): Promise<Array<{ id: string; label: string; ownedBy?: string }>> {
+  if (input.authMode === 'oauth_chatgpt') {
+    if (!input.oauthAccessToken) {
+      throw new Error('ChatGPT OAuth session is missing an access token. Reconnect your ChatGPT account.');
+    }
+    return fetchChatGptPlanModels(input.oauthAccessToken);
+  }
+
   const preset = LLM_PROVIDER_MAP[input.provider];
   const apiKey = (input.apiKey || '').trim();
   const baseUrl =

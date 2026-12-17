@@ -370,11 +370,14 @@ CREATE INDEX IF NOT EXISTS idx_dashboards_render_mode ON dashboards (render_mode
 CREATE TABLE IF NOT EXISTS llm_providers (
   id TEXT PRIMARY KEY,
   provider TEXT NOT NULL,
+  auth_mode TEXT NOT NULL DEFAULT 'api_key',
   label TEXT NOT NULL,
   model TEXT NOT NULL,
   base_url TEXT,
   encrypted_api_key TEXT NOT NULL,
   key_hint TEXT NOT NULL DEFAULT '',
+  account_email TEXT,
+  token_expires_at TIMESTAMPTZ,
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
   last_tested_at TIMESTAMPTZ,
   last_test_status TEXT,
@@ -383,7 +386,17 @@ CREATE TABLE IF NOT EXISTS llm_providers (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE llm_providers ADD COLUMN IF NOT EXISTS auth_mode TEXT NOT NULL DEFAULT 'api_key';
+ALTER TABLE llm_providers ADD COLUMN IF NOT EXISTS account_email TEXT;
+ALTER TABLE llm_providers ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS idx_llm_providers_default ON llm_providers (is_default DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS dashboard_shares (
   id TEXT PRIMARY KEY,

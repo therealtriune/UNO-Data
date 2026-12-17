@@ -27,6 +27,7 @@ import type {
   AiChatMessage,
   AiDashboardVersion,
   DashboardRenderMode,
+  LlmAuthMode,
   LlmProviderConfigSummary,
   LlmProviderId,
 } from '../../shared/ai-dashboards.js';
@@ -40,8 +41,21 @@ export interface StoredDestination extends DestinationSummary {
   secretConfig: Record<string, unknown>;
 }
 
+export interface StoredLlmOAuthData {
+  accessToken: string;
+  refreshToken: string;
+  idToken?: string;
+  clientId: string;
+  extAgentHostId: string;
+  scopes: string[];
+  expiresAt: string;
+  subject?: string;
+  email?: string;
+}
+
 export interface StoredLlmProvider extends LlmProviderConfigSummary {
   apiKey: string;
+  oauth?: StoredLlmOAuthData | null;
 }
 
 function maskApiKey(rawKey: string): string {
@@ -1035,6 +1049,32 @@ export class Repository {
     };
   }
 
+  async createLlmOAuthState(
+    flow: 'llm_chatgpt_oauth' | 'llm_openrouter_oauth',
+    metadata: Record<string, unknown> = {}
+  ): Promise<string> {
+    const state = createId('llmoauth');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await this.db.query(
+      'INSERT INTO oauth_states (state, connector_id, metadata, expires_at) VALUES ($1,$2,$3::jsonb,$4)',
+      [state, flow, JSON.stringify(metadata), expiresAt]
+    );
+    return state;
+  }
+
+  async consumeLlmOAuthState(
+    state: string,
+    expectedFlow: 'llm_chatgpt_oauth' | 'llm_openrouter_oauth'
+  ): Promise<Record<string, unknown> | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'DELETE FROM oauth_states WHERE state = $1 AND connector_id = $2 AND expires_at > NOW() RETURNING metadata',
+      [state, expectedFlow]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>;
+  }
+
   // ---------------------------------------------------------------------------
   // UNO Studio Dashboards & Sharing
   // ---------------------------------------------------------------------------
@@ -1409,12 +1449,31 @@ export class Repository {
   }
 
   // ---------------------------------------------------------------------------
-  // LLM Providers (Server-side AES-256-GCM Encrypted API Keys)
+  // App Settings (e.g., persisted opaque ext_agent_host_id for Sign in with ChatGPT)
+  // ---------------------------------------------------------------------------
+
+  async getOrCreateAppSetting(key: string, generator: () => string): Promise<string> {
+    const existing = await this.db.query<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', [key]);
+    if (existing.rows[0]?.value) return String(existing.rows[0].value);
+    const val = generator();
+    await this.db.query(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (key) DO NOTHING`,
+      [key, val]
+    );
+    const reread = await this.db.query<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', [key]);
+    return String(reread.rows[0]?.value || val);
+  }
+
+  // ---------------------------------------------------------------------------
+  // LLM Providers (Server-side AES-256-GCM Encrypted API Keys & OAuth Tokens)
   // ---------------------------------------------------------------------------
 
   async listLlmProviders(): Promise<LlmProviderConfigSummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, provider, label, model, base_url, key_hint, is_default,
+      `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
+              account_email, token_expires_at, is_default,
               last_tested_at, last_test_status, last_test_error, created_at, updated_at
        FROM llm_providers
        ORDER BY is_default DESC, updated_at DESC`
@@ -1424,13 +1483,26 @@ export class Repository {
 
   async getLlmProviderSummary(id: string): Promise<LlmProviderConfigSummary | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, provider, label, model, base_url, key_hint, is_default,
+      `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
+              account_email, token_expires_at, is_default,
               last_tested_at, last_test_status, last_test_error, created_at, updated_at
        FROM llm_providers
        WHERE id = $1`,
       [id]
     );
     return res.rows[0] ? this.mapLlmProviderSummary(res.rows[0]) : null;
+  }
+
+  private hydrateStoredLlmProvider(row: Record<string, unknown>): StoredLlmProvider {
+    const decrypted = decryptJson<{ apiKey?: string; oauth?: StoredLlmOAuthData | null }>(
+      String(row.encrypted_api_key),
+      this.encryptionKey
+    );
+    return {
+      ...this.mapLlmProviderSummary(row),
+      apiKey: String(decrypted.apiKey || ''),
+      oauth: decrypted.oauth || null,
+    };
   }
 
   async getLlmProviderWithSecret(id: string): Promise<StoredLlmProvider | null> {
@@ -1440,11 +1512,7 @@ export class Repository {
     );
     const row = res.rows[0];
     if (!row) return null;
-    const decrypted = decryptJson<{ apiKey?: string }>(String(row.encrypted_api_key), this.encryptionKey);
-    return {
-      ...this.mapLlmProviderSummary(row),
-      apiKey: String(decrypted.apiKey || ''),
-    };
+    return this.hydrateStoredLlmProvider(row);
   }
 
   async getDefaultLlmProviderWithSecret(): Promise<StoredLlmProvider | null> {
@@ -1453,25 +1521,35 @@ export class Repository {
     );
     const row = res.rows[0];
     if (!row) return null;
-    const decrypted = decryptJson<{ apiKey?: string }>(String(row.encrypted_api_key), this.encryptionKey);
-    return {
-      ...this.mapLlmProviderSummary(row),
-      apiKey: String(decrypted.apiKey || ''),
-    };
+    return this.hydrateStoredLlmProvider(row);
   }
 
   async createLlmProvider(input: {
     provider: LlmProviderId;
+    authMode?: LlmAuthMode;
     label: string;
     model: string;
     baseUrl?: string | null;
-    apiKey: string;
+    apiKey?: string;
+    oauth?: StoredLlmOAuthData | null;
+    accountEmail?: string | null;
+    tokenExpiresAt?: string | null;
+    keyHint?: string;
     isDefault?: boolean;
+    markVerified?: boolean;
   }): Promise<LlmProviderConfigSummary> {
     const id = createId('llm');
-    const cleanKey = input.apiKey.trim();
-    const encrypted = encryptJson({ apiKey: cleanKey }, this.encryptionKey);
-    const keyHint = maskApiKey(cleanKey);
+    const authMode: LlmAuthMode = input.authMode || 'api_key';
+    const cleanKey = (input.apiKey || '').trim();
+    const encrypted = encryptJson(
+      input.oauth ? { apiKey: cleanKey, oauth: input.oauth } : { apiKey: cleanKey },
+      this.encryptionKey
+    );
+    const keyHint =
+      input.keyHint ||
+      (authMode === 'oauth_chatgpt'
+        ? input.accountEmail || 'ChatGPT Plan'
+        : maskApiKey(cleanKey));
 
     const existingCount = await this.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM llm_providers');
     const shouldBeDefault = Boolean(input.isDefault) || Number(existingCount.rows[0]?.count || 0) === 0;
@@ -1481,17 +1559,23 @@ export class Repository {
 
     await this.db.query(
       `INSERT INTO llm_providers (
-        id, provider, label, model, base_url, encrypted_api_key, key_hint, is_default
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        id, provider, auth_mode, label, model, base_url, encrypted_api_key, key_hint,
+        account_email, token_expires_at, is_default, last_tested_at, last_test_status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         id,
         input.provider,
+        authMode,
         input.label.trim(),
         input.model.trim(),
         input.baseUrl?.trim() || null,
         encrypted,
         keyHint,
+        input.accountEmail || null,
+        input.tokenExpiresAt || input.oauth?.expiresAt || null,
         shouldBeDefault,
+        input.markVerified ? new Date().toISOString() : null,
+        input.markVerified ? 'ok' : null,
       ]
     );
     const created = await this.getLlmProviderSummary(id);
@@ -1536,6 +1620,40 @@ export class Repository {
     return this.getLlmProviderSummary(id);
   }
 
+  async updateLlmProviderOAuthTokens(
+    id: string,
+    oauth: StoredLlmOAuthData,
+    options?: {
+      model?: string;
+      label?: string;
+      accountEmail?: string | null;
+      keyHint?: string;
+      markVerified?: boolean;
+    }
+  ): Promise<LlmProviderConfigSummary | null> {
+    const encrypted = encryptJson({ apiKey: '', oauth }, this.encryptionKey);
+    const sets: string[] = ['encrypted_api_key = $2', 'token_expires_at = $3', 'updated_at = NOW()'];
+    const params: unknown[] = [id, encrypted, oauth.expiresAt];
+    const addField = (col: string, val: unknown) => {
+      params.push(val);
+      sets.push(`${col} = $${params.length}`);
+    };
+
+    if (options?.model) addField('model', options.model.trim());
+    if (options?.label) addField('label', options.label.trim());
+    if (options?.accountEmail !== undefined) addField('account_email', options.accountEmail);
+    if (options?.keyHint) addField('key_hint', options.keyHint);
+    if (options?.markVerified) {
+      addField('last_tested_at', new Date().toISOString());
+      addField('last_test_status', 'ok');
+      addField('last_test_error', null);
+    }
+
+    const res = await this.db.query(`UPDATE llm_providers SET ${sets.join(', ')} WHERE id = $1`, params);
+    if (res.rowCount === 0) return null;
+    return this.getLlmProviderSummary(id);
+  }
+
   async recordLlmProviderTest(id: string, status: 'ok' | 'error', errorMessage?: string | null): Promise<void> {
     await this.db.query(
       `UPDATE llm_providers
@@ -1567,13 +1685,19 @@ export class Repository {
   }
 
   private mapLlmProviderSummary(r: Record<string, unknown>): LlmProviderConfigSummary {
+    const rawAuthMode = String(r.auth_mode || 'api_key');
+    const authMode: LlmAuthMode =
+      rawAuthMode === 'oauth_chatgpt' || rawAuthMode === 'oauth_openrouter' ? rawAuthMode : 'api_key';
     return {
       id: String(r.id),
       provider: String(r.provider) as LlmProviderId,
+      authMode,
       label: String(r.label),
       model: String(r.model),
       baseUrl: r.base_url ? String(r.base_url) : null,
       keyHint: String(r.key_hint || '••••••••'),
+      accountEmail: r.account_email ? String(r.account_email) : null,
+      tokenExpiresAt: toIso(r.token_expires_at),
       isDefault: Boolean(r.is_default),
       lastTestedAt: toIso(r.last_tested_at),
       lastTestStatus:

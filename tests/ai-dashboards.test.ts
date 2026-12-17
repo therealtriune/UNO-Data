@@ -290,4 +290,94 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(extracted.htmlCode).toContain('</html>');
     expect((extracted.htmlCode.match(/renderPosts\(data\.byContent\);/g) || []).length).toBe(1);
   });
+
+  it('starts Sign in with ChatGPT & OpenRouter OAuth PKCE flows and encrypts OAuth tokens at rest', async () => {
+    const { parseChatGptCallbackUrl } = await import('../src/server/services/llm-oauth.js');
+
+    // 1. Start ChatGPT OAuth twice and verify stable persisted ext_agent_host_id & official SIWC parameters
+    const start1 = await request(app).post('/api/ai/oauth/chatgpt/start').send({});
+    expect(start1.status).toBe(200);
+    const url1 = new URL(start1.body.authorizeUrl);
+    expect(url1.origin).toBe('https://auth.openai.com');
+    expect(url1.pathname).toBe('/api/accounts/authorize');
+    expect(url1.searchParams.get('client_id')).toBe('dynamic_agent_client');
+    expect(url1.searchParams.get('agent_name_hint')).toBe('UNO Data');
+    expect(url1.searchParams.get('redirect_uri')).toBe('http://127.0.0.1:1455/auth/callback');
+    expect(url1.searchParams.get('resource')).toBe('https://api.openai.com/v1');
+    expect(url1.searchParams.get('scope')).toContain('chatgpt.tokens.use.direct');
+    expect(url1.searchParams.get('code_challenge_method')).toBe('S256');
+    const hostId1 = url1.searchParams.get('ext_agent_host_id');
+    expect(hostId1).toMatch(/^urn:uuid:/);
+
+    const start2 = await request(app).post('/api/ai/oauth/chatgpt/start').send({});
+    expect(start2.status).toBe(200);
+    const url2 = new URL(start2.body.authorizeUrl);
+    expect(url2.searchParams.get('ext_agent_host_id')).toBe(hostId1);
+    expect(url2.searchParams.get('state')).not.toBe(url1.searchParams.get('state'));
+
+    // 2. Callback URL parsing handles full URLs, bare query strings, and rejects invalid text
+    const parsedFull = parseChatGptCallbackUrl(
+      'http://127.0.0.1:1455/auth/callback?code=abc123&state=st_1&client_id=oaiapp_xyz'
+    );
+    expect(parsedFull.code).toBe('abc123');
+    expect(parsedFull.state).toBe('st_1');
+    expect(parsedFull.clientId).toBe('oaiapp_xyz');
+    expect(() => parseChatGptCallbackUrl('not a callback')).toThrow(/callback URL/i);
+
+    // 3. Encrypted OAuth credentials NEVER leak to GET /api/ai/providers
+    const secretAccess = 'eyJhbGciOiJSUzI1NiJ9.secret-access-token-payload.sig';
+    const secretRefresh = 'rt_super_secret_refresh_token_9999';
+    const oauthProvider = await repo.createLlmProvider({
+      provider: 'openai',
+      authMode: 'oauth_chatgpt',
+      label: 'ChatGPT Plan (test@uno.agency)',
+      model: 'gpt-6.2-sol',
+      accountEmail: 'test@uno.agency',
+      keyHint: 'test@uno.agency',
+      oauth: {
+        accessToken: secretAccess,
+        refreshToken: secretRefresh,
+        clientId: 'oaiapp_test123',
+        extAgentHostId: hostId1!,
+        scopes: ['openid', 'profile', 'email', 'offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct'],
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        subject: 'sub_123',
+        email: 'test@uno.agency',
+      },
+      markVerified: true,
+    });
+
+    const listRes = await request(app).get('/api/ai/providers');
+    expect(listRes.status).toBe(200);
+    const rawListJson = JSON.stringify(listRes.body);
+    expect(rawListJson).not.toContain(secretAccess);
+    expect(rawListJson).not.toContain(secretRefresh);
+    expect(rawListJson).not.toContain('oaiapp_test123');
+    const summary = listRes.body.providers.find((p: { id: string }) => p.id === oauthProvider.id);
+    expect(summary.authMode).toBe('oauth_chatgpt');
+    expect(summary.accountEmail).toBe('test@uno.agency');
+
+    // Reconnect reuses issued client_id and omits agent_name_hint per OpenAI spec
+    const reconnect = await request(app)
+      .post('/api/ai/oauth/chatgpt/start')
+      .send({ reconnectProviderId: oauthProvider.id });
+    expect(reconnect.status).toBe(200);
+    const reconnectUrl = new URL(reconnect.body.authorizeUrl);
+    expect(reconnectUrl.searchParams.get('client_id')).toBe('oaiapp_test123');
+    expect(reconnectUrl.searchParams.get('agent_name_hint')).toBeNull();
+    expect(reconnectUrl.searchParams.get('login_hint')).toBe('test@uno.agency');
+
+    // Clean up test OAuth provider
+    const delRes = await request(app).delete(`/api/ai/providers/${oauthProvider.id}`);
+    expect(delRes.status).toBe(200);
+
+    // 4. OpenRouter 1-click OAuth PKCE start
+    const orStart = await request(app).post('/api/ai/oauth/openrouter/start').send({});
+    expect(orStart.status).toBe(200);
+    const orUrl = new URL(orStart.body.authorizeUrl);
+    expect(orUrl.origin).toBe('https://openrouter.ai');
+    expect(orUrl.pathname).toBe('/auth');
+    expect(orUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(orUrl.searchParams.get('callback_url')).toContain('/api/ai/oauth/openrouter/callback?state=');
+  });
 });
