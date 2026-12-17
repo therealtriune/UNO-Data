@@ -246,7 +246,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     },
     openExternal: function (url) {
       var clean = typeof url === 'string' ? url.trim() : '';
-      if (!/^https?:\/\//i.test(clean)) return false;
+      if (!new RegExp('^https?://', 'i').test(clean)) return false;
       try {
         window.parent.postMessage({
           type: 'uno:open-url',
@@ -326,7 +326,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     var anchor = target.closest('a[href]');
     if (!anchor) return;
     var href = (anchor.getAttribute('href') || '').trim();
-    if (/^https?:\/\//i.test(href)) {
+    if (new RegExp('^https?://', 'i').test(href)) {
       e.preventDefault();
       window.UNO.openExternal(href);
     }
@@ -336,7 +336,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
 ${chartTag}`;
 }
 
-function compileSandboxedHtml(rawHtml: string, token: string): string {
+export function compileSandboxedHtml(rawHtml: string, token: string): string {
   const trimmed = rawHtml.trim();
   const alreadyHasChartJs =
     /<script\b[^>]*\bsrc\s*=\s*["'][^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["']/i.test(trimmed);

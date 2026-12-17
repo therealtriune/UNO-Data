@@ -281,7 +281,7 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(forgivingSdk.body.data.kpis.spend).toBeGreaterThan(0);
   });
 
-  it('strips & restores inline base64 images and stitches truncated HTML continuations cleanly', () => {
+  it('strips & restores inline base64 images and stitches truncated HTML continuations cleanly', async () => {
     const fakePng = `data:image/png;base64,${'A'.repeat(240)}`;
     const fakeJpg = `data:image/jpeg;base64,${'B'.repeat(220)}`;
     const htmlWithImgs = `<header><img class="brand-logo" src="${fakePng}" /><img src="${fakeJpg}" /></header>`;
@@ -316,6 +316,16 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(
       findInlineScriptSyntaxError('<html><body><script>function broken( { return 1; }</script></body></html>')
     ).toBeTruthy();
+
+    // Verify injected UNO bootstrap script in AiDashboardFrame parses cleanly with zero SyntaxErrors
+    const { compileSandboxedHtml } = await import('../src/web/components/AiDashboardFrame');
+    const compiled = compileSandboxedHtml(
+      '<!DOCTYPE html><html><head><title>Test</title></head><body><!-- Chart.js comment --><script>UNO.reportData();</script></body></html>',
+      'test_token_123'
+    );
+    expect(findInlineScriptSyntaxError(compiled)).toBeNull();
+    expect(compiled).toContain('window.UNO =');
+    expect(compiled).toContain('chart.js@4.4.7');
   });
 
   it('starts Sign in with ChatGPT & OpenRouter OAuth PKCE flows and encrypts OAuth tokens at rest', async () => {
