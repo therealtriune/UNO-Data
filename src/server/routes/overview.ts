@@ -24,14 +24,38 @@ export function createOverviewRouter(
       const sources = sourceParam ? sourceParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
       const accounts = accountParam ? accountParam.split(',').map((a) => a.trim()).filter(Boolean) : undefined;
       const clients = clientParam ? clientParam.split(',').map((c) => c.trim()).filter(Boolean) : undefined;
-      const data = await queryService.getOverview(datePreset, { sources, accounts, clients, dateFrom, dateTo });
+      const reportingCurrency =
+        typeof req.query.reporting_currency === 'string' && req.query.reporting_currency.trim()
+          ? req.query.reporting_currency.trim()
+          : undefined;
+      const data = await queryService.getOverview(datePreset, {
+        sources,
+        accounts,
+        clients,
+        dateFrom,
+        dateTo,
+        reportingCurrency,
+      });
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.get('/system/status', (_req, res) => {
+  router.get('/system/status', async (_req, res) => {
+    const connections = await repo.listConnections().catch(() => []);
+    const now = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const expiringTokens = connections
+      .filter((c) => c.tokenExpiresAt && c.tokenExpiresAt - now <= sevenDaysMs)
+      .map((c) => ({
+        connectionId: c.id,
+        name: c.name,
+        connectorId: c.connectorId,
+        expiresAt: new Date(c.tokenExpiresAt!).toISOString(),
+        expired: c.tokenExpiresAt! <= now,
+      }));
+
     res.json({
       appUrl: config.appUrl,
       databaseDriver: repo.db.driver,
@@ -40,6 +64,7 @@ export function createOverviewRouter(
       embeddedWorkerEnabled: config.enableEmbeddedWorker,
       syncAlertConfigured: Boolean(config.syncAlertWebhookUrl),
       activeCronJobs: scheduler.activeCount(),
+      expiringTokens,
       oauthProviders: getOAuthSetupStatus(config),
     });
   });

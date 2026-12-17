@@ -190,4 +190,5 @@ export interface AiSdkQueryRequest {
   sortBy?: string;
   sortDir?: 'asc' | 'desc';
   limit?: number;
+  reportingCurrency?: string;
 }

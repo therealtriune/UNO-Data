@@ -11,6 +11,7 @@ import type {
   DestinationType,
   NormalizedBreakdownRow,
   NormalizedMetricRow,
+  NormalizedPeriodRollup,
   ScheduleRecord,
   SyncMode,
   SyncRunRecord,
@@ -659,6 +660,82 @@ export class Repository {
     }
 
     return total;
+  }
+
+  async upsertPeriodRollups(rows: NormalizedPeriodRollup[]): Promise<number> {
+    if (rows.length === 0) return 0;
+    let count = 0;
+    for (const row of rows) {
+      await this.db.query(
+        `INSERT INTO metrics_period_rollups (
+           connection_id, source, account_id, account_name,
+           date_from, date_to, reach, users, unique_clicks, frequency, synced_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
+         ON CONFLICT (connection_id, source, account_id, date_from, date_to)
+         DO UPDATE SET
+           account_name = EXCLUDED.account_name,
+           reach = EXCLUDED.reach,
+           users = EXCLUDED.users,
+           unique_clicks = EXCLUDED.unique_clicks,
+           frequency = EXCLUDED.frequency,
+           synced_at = NOW()`,
+        [
+          row.connectionId,
+          row.source,
+          row.accountId || '',
+          row.accountName || '',
+          row.dateFrom,
+          row.dateTo,
+          Number(row.reach || 0),
+          Number(row.users || 0),
+          Number(row.uniqueClicks || 0),
+          Number(row.frequency || 0),
+        ]
+      );
+      count += 1;
+    }
+    return count;
+  }
+
+  async queryPeriodRollups(params: {
+    dateFrom: string;
+    dateTo: string;
+    sources?: string[];
+    accounts?: string[];
+    clients?: string[];
+  }): Promise<Array<{ source: string; accountId: string; accountName: string; reach: number; users: number; uniqueClicks: number }>> {
+    const where: string[] = ['r.date_from = $1', 'r.date_to = $2'];
+    const values: unknown[] = [params.dateFrom, params.dateTo];
+
+    if (params.sources && params.sources.length > 0) {
+      values.push(params.sources);
+      where.push(`r.source = ANY($${values.length}::text[])`);
+    }
+    if (params.accounts && params.accounts.length > 0) {
+      values.push(params.accounts);
+      where.push(`(r.account_id = ANY($${values.length}::text[]) OR r.account_name = ANY($${values.length}::text[]))`);
+    }
+    if (params.clients && params.clients.length > 0) {
+      values.push(params.clients);
+      where.push(`COALESCE(c.client_name, '') = ANY($${values.length}::text[])`);
+    }
+
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT r.source, r.account_id, r.account_name, r.reach, r.users, r.unique_clicks
+       FROM metrics_period_rollups r
+       LEFT JOIN connections c ON c.id = r.connection_id
+       WHERE ${where.join(' AND ')}`,
+      values
+    );
+
+    return res.rows.map((r) => ({
+      source: String(r.source),
+      accountId: String(r.account_id || ''),
+      accountName: String(r.account_name || ''),
+      reach: Number(r.reach || 0),
+      users: Number(r.users || 0),
+      uniqueClicks: Number(r.unique_clicks || 0),
+    }));
   }
 
   // ---------------------------------------------------------------------------

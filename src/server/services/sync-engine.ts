@@ -113,6 +113,68 @@ export class SyncEngine {
     });
   }
 
+  private readonly tokenAlertSentAt = new Map<string, number>();
+
+  async checkExpiringTokens(daysThreshold = 7): Promise<
+    Array<{ id: string; name: string; connectorId: string; clientName: string | null; tokenExpiresAt: number; daysRemaining: number }>
+  > {
+    const connections = await this.repo.listConnections();
+    const now = Date.now();
+    const cutoff = now + daysThreshold * 86_400_000;
+    const expiring = connections
+      .filter((c) => typeof c.tokenExpiresAt === 'number' && c.tokenExpiresAt > 0 && c.tokenExpiresAt <= cutoff)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        connectorId: c.connectorId,
+        clientName: c.clientName ?? null,
+        tokenExpiresAt: c.tokenExpiresAt as number,
+        daysRemaining: Math.ceil(((c.tokenExpiresAt as number) - now) / 86_400_000),
+      }));
+
+    const webhookUrl = this.config.syncAlertWebhookUrl;
+    if (!webhookUrl || expiring.length === 0) return expiring;
+
+    const toNotify = expiring.filter((c) => {
+      const lastSent = this.tokenAlertSentAt.get(c.id) || 0;
+      return now - lastSent >= 24 * 60 * 60 * 1000;
+    });
+
+    for (const item of toNotify) {
+      const statusLabel =
+        item.daysRemaining <= 0
+          ? `EXPIRED (${Math.abs(item.daysRemaining)}d ago)`
+          : `expires in ${item.daysRemaining} day(s)`;
+      const text = `[UNO Data] OAuth token warning: ${item.name} [${item.connectorId}]${
+        item.clientName ? ` (${item.clientName})` : ''
+      } ${statusLabel}. Reconnect in Connections to avoid sync interruption.`;
+      try {
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            content: text,
+            service: 'uno-data',
+            eventType: 'token_expiring',
+            connectionId: item.id,
+            targetName: item.name,
+            connectorOrDest: item.connectorId,
+            daysRemaining: item.daysRemaining,
+            appUrl: this.config.appUrl,
+            timestamp: new Date().toISOString(),
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        this.tokenAlertSentAt.set(item.id, now);
+      } catch (err) {
+        console.warn('[sync-engine] Failed to send token-expiry alert:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    return expiring;
+  }
+
   private async notifySyncFailure(payload: {
     targetType: 'source' | 'destination';
     targetName: string;
@@ -221,6 +283,9 @@ export class SyncEngine {
       const rowsProcessed = await this.repo.upsertMetrics(result.rows);
       if (result.breakdowns && result.breakdowns.length > 0) {
         await this.repo.upsertBreakdowns(result.breakdowns);
+      }
+      if (result.periodRollups && result.periodRollups.length > 0) {
+        await this.repo.upsertPeriodRollups(result.periodRollups);
       }
       const durationMs = Date.now() - startMs;
 
@@ -391,12 +456,17 @@ export class SyncEngine {
     const startMs = Date.now();
     try {
       let rowsProcessed = 0;
+      const exportScope = {
+        dateFrom: queried.dateFrom,
+        dateTo: queried.dateTo,
+        sources: dest.sourceFilter,
+      };
       if (dest.type === 'google_sheets') {
         rowsProcessed = await syncToGoogleSheets(dest, queried.rows, queried.fields, this.config);
       } else if (dest.type === 'postgres') {
-        rowsProcessed = await syncToPostgres(dest, queried.rows);
+        rowsProcessed = await syncToPostgres(dest, queried.rows, exportScope);
       } else if (dest.type === 'bigquery') {
-        rowsProcessed = await syncToBigQuery(dest, queried.rows);
+        rowsProcessed = await syncToBigQuery(dest, queried.rows, exportScope);
       } else if (dest.type === 'looker_studio') {
         rowsProcessed = queried.rows.length;
       }

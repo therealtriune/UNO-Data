@@ -4,6 +4,7 @@ import { formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import { isConnectorId } from '../../shared/connectors.js';
 import type { ConnectorId, DatePreset } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
+import { resolveQueryFx, type FxResolution } from './fx-service.js';
 import { QueryService } from './query-service.js';
 
 export interface DashboardScopeInfo {
@@ -224,9 +225,10 @@ function buildWhereClause(
   };
 }
 
-const KPI_AGG_SELECT = `
-  COALESCE(SUM(m.spend), 0) AS spend,
-  COALESCE(SUM(m.revenue), 0) AS revenue,
+function buildKpiAggSelect(spendSql = 'm.spend', revenueSql = 'm.revenue'): string {
+  return `
+  COALESCE(SUM(${spendSql}), 0) AS spend,
+  COALESCE(SUM(${revenueSql}), 0) AS revenue,
   COALESCE(SUM(m.impressions), 0) AS impressions,
   COALESCE(SUM(m.reach), 0) AS reach,
   COALESCE(SUM(m.clicks), 0) AS clicks,
@@ -242,52 +244,115 @@ const KPI_AGG_SELECT = `
   COALESCE(SUM(m.follows), 0) AS follows,
   COALESCE(SUM(m.video_views), 0) AS video_views
 `;
+}
+
+async function resolveScopeFx(
+  repo: Repository,
+  cur: { whereSql: string; params: unknown[]; joinSql: string },
+  reportingCurrency?: string
+): Promise<FxResolution> {
+  const curCheckRes = await repo.db.query<{ currency: string }>(
+    `SELECT DISTINCT UPPER(COALESCE(NULLIF(m.currency, ''), 'USD')) AS currency
+     FROM metrics_daily m ${cur.joinSql}
+     WHERE ${cur.whereSql}`,
+    cur.params
+  );
+  return resolveQueryFx(
+    repo.db,
+    curCheckRes.rows.map((r) => String(r.currency || 'USD')),
+    reportingCurrency
+  );
+}
 
 async function executeFastSummary(
   repo: Repository,
   dateFrom: string,
   dateTo: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string },
-  compareMode: 'previous_period' | 'weekdays_matched' | 'none' = 'previous_period'
+  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
+  compareMode: 'previous_period' | 'weekdays_matched' | 'none' = 'previous_period',
+  precomputedFx?: FxResolution
 ) {
   const { previousFrom, previousTo, days } = computeComparisonRange(dateFrom, dateTo, compareMode);
   const cur = buildWhereClause(dateFrom, dateTo, filters);
   const prev = buildWhereClause(previousFrom, previousTo, filters);
+  const fx = precomputedFx || (await resolveScopeFx(repo, cur, filters.reportingCurrency));
+  const spendSql = fx.fxApplied ? `(m.spend * ${fx.sqlMultiplierExpr})` : 'm.spend';
+  const revenueSql = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
+  const kpiAgg = buildKpiAggSelect(spendSql, revenueSql);
 
-  const [kpiRes, prevKpiRes, byDateRes, prevByDateRes, bySourceRes, byAccountRes] = await Promise.all([
+  const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
+  const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
+  const validClients = (filters.clients || []).filter((c) => c && c !== 'all');
+  const canUseRollups = !filters.campaign?.trim();
+
+  const [kpiRes, prevKpiRes, byDateRes, prevByDateRes, bySourceRes, byAccountRes, periodRollups] = await Promise.all([
     repo.db.query<Record<string, unknown>>(
-      `SELECT ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql}`,
+      `SELECT ${kpiAgg} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql}`,
       cur.params
     ),
     compareMode === 'none'
       ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
       : repo.db.query<Record<string, unknown>>(
-          `SELECT ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql}`,
+          `SELECT ${kpiAgg} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql}`,
           prev.params
         ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT m.date, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
+      `SELECT m.date, ${kpiAgg} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
       cur.params
     ),
     compareMode === 'none'
       ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
       : repo.db.query<Record<string, unknown>>(
-          `SELECT m.date, ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
+          `SELECT m.date, ${kpiAgg} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.date ORDER BY m.date ASC`,
           prev.params
         ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT m.source, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
+      `SELECT m.source, ${kpiAgg} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC`,
       cur.params
     ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT m.source, m.account_id, m.account_name, ${KPI_AGG_SELECT} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source, m.account_id, m.account_name ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
+      `SELECT m.source, m.account_id, m.account_name, ${kpiAgg} FROM metrics_daily m ${cur.joinSql} WHERE ${cur.whereSql} GROUP BY m.source, m.account_id, m.account_name ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC`,
       cur.params
     ),
+    canUseRollups
+      ? repo.queryPeriodRollups({
+          dateFrom,
+          dateTo,
+          sources: validSources.length > 0 ? validSources : undefined,
+          accounts: validAccounts.length > 0 ? validAccounts : undefined,
+          clients: validClients.length > 0 ? validClients : undefined,
+        })
+      : Promise.resolve([]),
   ]);
+
+  const kpis = mapKpiRow(kpiRes.rows[0]);
+  const rollupReachTotal = periodRollups.reduce((s, r) => s + r.reach, 0);
+  const rollupUsersTotal = periodRollups.reduce((s, r) => s + r.users, 0);
+  const hasExactReach = days === 1 || rollupReachTotal > 0;
+  const hasExactUsers = days === 1 || rollupUsersTotal > 0;
+  if (days > 1 && rollupReachTotal > 0) {
+    kpis.reach = Math.round(rollupReachTotal);
+  }
+  if (days > 1 && rollupUsersTotal > 0) {
+    kpis.users = Math.round(rollupUsersTotal);
+  }
 
   return {
     dateRange: { from: dateFrom, to: dateTo, previousFrom, previousTo, days },
-    kpis: mapKpiRow(kpiRes.rows[0]),
+    currency: {
+      reportingCurrency: fx.reportingCurrency,
+      currenciesDetected: fx.currenciesDetected,
+      fxApplied: fx.fxApplied,
+    },
+    metricAccuracy: {
+      reach: hasExactReach ? ('exact_period' as const) : ('daily_sum_estimate' as const),
+      users: hasExactUsers ? ('exact_period' as const) : ('daily_sum_estimate' as const),
+      note:
+        !hasExactReach || !hasExactUsers
+          ? 'Multi-day reach/users without a matching period rollup reflect summed daily uniques (upper bound).'
+          : undefined,
+    },
+    kpis,
     previousKpis: mapKpiRow(prevKpiRes.rows[0]),
     byDate: byDateRes.rows.map(mapDateRow),
     previousByDate: prevByDateRes.rows.map(mapDateRow),
@@ -315,7 +380,7 @@ async function executeReportData(
   datePreset: string,
   dateFrom: string,
   dateTo: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string },
+  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
   compareMode: 'previous_period' | 'weekdays_matched' | 'none',
   ctx: AiSdkQueryContext
 ) {
@@ -349,6 +414,11 @@ async function executeReportData(
     clients: filters.clients,
   });
 
+  const fx = await resolveScopeFx(repo, allCampaignsClause, filters.reportingCurrency);
+  const spendSql = fx.fxApplied ? `(m.spend * ${fx.sqlMultiplierExpr})` : 'm.spend';
+  const revenueSql = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
+  const kpiAgg = buildKpiAggSelect(spendSql, revenueSql);
+
   const [
     summaryData,
     prevSourceRes,
@@ -358,11 +428,11 @@ async function executeReportData(
     priorMonthRes,
     latestDateRes,
   ] = await Promise.all([
-    executeFastSummary(repo, dateFrom, dateTo, filters, compareMode),
+    executeFastSummary(repo, dateFrom, dateTo, filters, compareMode, fx),
     compareMode === 'none'
       ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
       : repo.db.query<Record<string, unknown>>(
-          `SELECT m.source, ${KPI_AGG_SELECT} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.source`,
+          `SELECT m.source, ${kpiAgg} FROM metrics_daily m ${prev.joinSql} WHERE ${prev.whereSql} GROUP BY m.source`,
           prev.params
         ),
     repo.db.query<Record<string, unknown>>(
@@ -371,19 +441,19 @@ async function executeReportData(
         m.source,
         COALESCE(MAX(NULLIF(m.channel, '')), m.source) AS channel,
         COALESCE(MAX(NULLIF(m.objective, '')), '') AS objective,
-        ${KPI_AGG_SELECT}
+        ${kpiAgg}
       FROM metrics_daily m
       ${allCampaignsClause.joinSql}
       WHERE ${allCampaignsClause.whereSql} AND m.campaign <> ''
       GROUP BY m.campaign, m.source
-      ORDER BY SUM(m.spend) DESC, SUM(m.clicks) DESC, SUM(m.impressions) DESC
+      ORDER BY SUM(${spendSql}) DESC, SUM(m.clicks) DESC, SUM(m.impressions) DESC
       LIMIT 150`,
       allCampaignsClause.params
     ),
     compareMode === 'none'
       ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
       : repo.db.query<Record<string, unknown>>(
-          `SELECT m.campaign, m.source, ${KPI_AGG_SELECT}
+          `SELECT m.campaign, m.source, ${kpiAgg}
            FROM metrics_daily m
            ${allCampaignsPrevClause.joinSql}
            WHERE ${allCampaignsPrevClause.whereSql} AND m.campaign <> ''
@@ -391,12 +461,12 @@ async function executeReportData(
           allCampaignsPrevClause.params
         ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT COALESCE(SUM(m.spend), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(m.revenue), 0) AS revenue
+      `SELECT COALESCE(SUM(${spendSql}), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(${revenueSql}), 0) AS revenue
        FROM metrics_daily m ${mtdClause.joinSql} WHERE ${mtdClause.whereSql}`,
       mtdClause.params
     ),
     repo.db.query<Record<string, unknown>>(
-      `SELECT COALESCE(SUM(m.spend), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(m.revenue), 0) AS revenue
+      `SELECT COALESCE(SUM(${spendSql}), 0) AS spend, COALESCE(SUM(m.conversions), 0) AS conversions, COALESCE(SUM(${revenueSql}), 0) AS revenue
        FROM metrics_daily m ${priorMonthClause.joinSql} WHERE ${priorMonthClause.whereSql}`,
       priorMonthClause.params
     ),
@@ -648,6 +718,8 @@ async function executeReportData(
       compareMode,
       dateRange: { from: dateFrom, to: dateTo, previousFrom, previousTo, days },
       dataThrough: latestDateRes.rows[0]?.max_date || dateTo,
+      currency: summaryData.currency,
+      metricAccuracy: summaryData.metricAccuracy,
       campaign: filters.campaign?.trim() || null,
       clientScope: ctx.enforcedClientScope || null,
       accountScope: filters.accounts || [],
@@ -659,6 +731,8 @@ async function executeReportData(
       })),
       availableCampaigns: byCampaign.map((c) => c.campaign),
     },
+    currency: summaryData.currency,
+    metricAccuracy: summaryData.metricAccuracy,
     kpis: summaryData.kpis,
     previousKpis: summaryData.previousKpis,
     byDate: summaryData.byDate,
@@ -693,6 +767,9 @@ export async function executeAiSdkQuery(
   const campaign = typeof req.campaign === 'string' && req.campaign.trim() && req.campaign !== 'all'
     ? req.campaign.trim()
     : undefined;
+  const reportingCurrency = typeof req.reportingCurrency === 'string' && req.reportingCurrency.trim()
+    ? req.reportingCurrency.trim().toUpperCase()
+    : undefined;
 
   if (req.action === 'reportData') {
     return executeReportData(
@@ -700,7 +777,7 @@ export async function executeAiSdkQuery(
       datePreset,
       dateFrom,
       dateTo,
-      { sources, accounts, clients, campaign },
+      { sources, accounts, clients, campaign, reportingCurrency },
       compareMode,
       ctx
     );
@@ -737,7 +814,13 @@ export async function executeAiSdkQuery(
   }
 
   if (req.action === 'summary') {
-    return executeFastSummary(repo, dateFrom, dateTo, { sources, accounts, clients, campaign }, compareMode);
+    return executeFastSummary(
+      repo,
+      dateFrom,
+      dateTo,
+      { sources, accounts, clients, campaign, reportingCurrency },
+      compareMode
+    );
   }
 
   if (req.action === 'breakdowns') {
@@ -786,6 +869,7 @@ export async function executeAiSdkQuery(
     fields: requestedFields && requestedFields.length > 0 ? requestedFields : undefined,
     groupBy: groupBy && groupBy.length > 0 ? groupBy : undefined,
     limit: Math.min(2000, limit * 3),
+    reportingCurrency,
   });
 
   const sorted = sortRows(res.rows, req.sortBy, req.sortDir || 'desc', groupBy).slice(0, limit);
@@ -793,5 +877,10 @@ export async function executeAiSdkQuery(
     rows: sorted,
     dateRange: { from: res.dateFrom, to: res.dateTo },
     rowCount: sorted.length,
+    currency: {
+      reportingCurrency: res.reportingCurrency,
+      currenciesDetected: res.currenciesDetected,
+      fxApplied: res.fxApplied,
+    },
   };
 }

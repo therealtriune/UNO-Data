@@ -41,6 +41,19 @@ function getConfig() {
     .setHelpText('Generate a read-only API key in UNO Data > API Keys & Settings.')
     .setPlaceholder('uno_live_...');
 
+  config.newSelectSingle()
+    .setId('dataset')
+    .setName('Dataset')
+    .setHelpText('Choose Daily Campaigns & Metrics (/api/v1/all) or Breakdowns (/api/v1/breakdowns for Geo, Device, Placement, Demographics, Search Terms & Content).')
+    .addOption(config.newOptionBuilder().setLabel('Daily Metrics & Campaigns').setValue('metrics'))
+    .addOption(config.newOptionBuilder().setLabel('Breakdowns (Geo, Device, Placement, Search Terms, Content)').setValue('breakdowns'));
+
+  config.newTextInput()
+    .setId('breakdownType')
+    .setName('Breakdown Type (Only for Breakdowns dataset)')
+    .setHelpText('Optional: geo, device, placement, age_gender, search_term, or content (leave blank for all).')
+    .setPlaceholder('geo,device,content');
+
   config.newTextInput()
     .setId('sources')
     .setName('Platforms Filter (Optional)')
@@ -48,21 +61,60 @@ function getConfig() {
     .setPlaceholder('all');
 
   config.newTextInput()
+    .setId('clients')
+    .setName('Client Filter (Optional)')
+    .setHelpText('Comma-separated Client Names (e.g. Keck Medicine USC) to scope this Looker Studio source to specific clients.')
+    .setPlaceholder('All clients');
+
+  config.newTextInput()
     .setId('accounts')
     .setName('Accounts Filter (Optional)')
-    .setHelpText('Comma-separated Account IDs or Account Names (e.g. Keck Medicine USC) to scope this report to specific client accounts, or leave blank for all.')
+    .setHelpText('Comma-separated Account IDs or Account Names to scope this report to specific client accounts, or leave blank for all.')
     .setPlaceholder('All connected accounts');
 
   config.setDateRangeRequired(true);
   return config.build();
 }
 
-function getFields() {
+function getFields(dataset) {
   var fields = cc.getFields();
   var types = cc.FieldType;
   var aggregations = cc.AggregationType;
 
+  if (dataset === 'breakdowns') {
+    fields.newDimension().setId('date').setName('Date').setType(types.YEAR_MONTH_DAY);
+    fields.newDimension().setId('client_name').setName('Client Name').setType(types.TEXT);
+    fields.newDimension().setId('source').setName('Source').setType(types.TEXT);
+    fields.newDimension().setId('account_id').setName('Account ID').setType(types.TEXT);
+    fields.newDimension().setId('account_name').setName('Account Name').setType(types.TEXT);
+    fields.newDimension().setId('breakdown_type').setName('Breakdown Type').setType(types.TEXT);
+    fields.newDimension().setId('dimension_1').setName('Segment 1 (Country / Device / Query / Post)').setType(types.TEXT);
+    fields.newDimension().setId('dimension_2').setName('Segment 2 (Region / Position / Gender / URL)').setType(types.TEXT);
+    fields.newDimension().setId('thumbnail_url').setName('Thumbnail URL').setType(types.URL);
+    fields.newDimension().setId('campaign').setName('Campaign / Format').setType(types.TEXT);
+    fields.newDimension().setId('currency').setName('Currency').setType(types.TEXT);
+
+    fields.newMetric().setId('spend').setName('Spend').setType(types.CURRENCY_USD).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('impressions').setName('Impressions').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('reach').setName('Reach').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('clicks').setName('Clicks').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('conversions').setName('Conversions').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('revenue').setName('Revenue').setType(types.CURRENCY_USD).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('leads').setName('Leads').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('sessions').setName('Sessions').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('users').setName('Users').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('pageviews').setName('Pageviews').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('engagements').setName('Engagements').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('reactions').setName('Reactions / Likes').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('comments').setName('Comments').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('shares').setName('Shares').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('video_views').setName('Video Views').setType(types.NUMBER).setAggregation(aggregations.SUM);
+    fields.newMetric().setId('avg_position').setName('Avg Search Position').setType(types.NUMBER).setAggregation(aggregations.AVG);
+    return fields;
+  }
+
   fields.newDimension().setId('date').setName('Date').setType(types.YEAR_MONTH_DAY);
+  fields.newDimension().setId('client_name').setName('Client Name').setType(types.TEXT);
   fields.newDimension().setId('source').setName('Source').setType(types.TEXT);
   fields.newDimension().setId('channel').setName('Channel').setType(types.TEXT);
   fields.newDimension().setId('account_id').setName('Account ID').setType(types.TEXT);
@@ -133,8 +185,9 @@ function getFields() {
   return fields;
 }
 
-function getSchema() {
-  return { schema: getFields().build() };
+function getSchema(request) {
+  var dataset = (request && request.configParams && request.configParams.dataset) || 'metrics';
+  return { schema: getFields(dataset).build() };
 }
 
 var NUMERIC_FIELDS = {
@@ -175,14 +228,18 @@ var NUMERIC_FIELDS = {
   opens: true,
   sessions: true,
   users: true,
-  pageviews: true
+  pageviews: true,
+  avg_position: true,
 };
 
 function getData(request) {
   var params = request.configParams || {};
   var baseUrl = (params.baseUrl || 'https://data.unomarketing.net').trim().replace(/\/+$/, '');
   var apiKey = (params.apiKey || '').trim();
+  var dataset = (params.dataset || 'metrics').trim();
+  var breakdownType = (params.breakdownType || '').trim();
   var sources = (params.sources || '').trim();
+  var clients = (params.clients || '').trim();
   var accounts = (params.accounts || '').trim();
 
   if (!apiKey) {
@@ -194,13 +251,17 @@ function getData(request) {
   var requestedIds = request.fields.map(function(field) {
     return field.name;
   });
-  var requestedFields = getFields().forIds(requestedIds);
+  var requestedFields = getFields(dataset).forIds(requestedIds);
 
   var queryParts = [
-    'fields=' + encodeURIComponent(requestedIds.join(',')),
     'format=json',
-    'limit=100000'
+    'limit=' + (dataset === 'breakdowns' ? '50000' : '100000')
   ];
+  if (dataset !== 'breakdowns') {
+    queryParts.push('fields=' + encodeURIComponent(requestedIds.join(',')));
+  } else if (breakdownType && breakdownType.toLowerCase() !== 'all') {
+    queryParts.push('breakdown_type=' + encodeURIComponent(breakdownType));
+  }
 
   if (request.dateRange && request.dateRange.startDate && request.dateRange.endDate) {
     queryParts.push('date_from=' + encodeURIComponent(request.dateRange.startDate));
@@ -213,11 +274,16 @@ function getData(request) {
     queryParts.push('source=' + encodeURIComponent(sources));
   }
 
+  if (clients) {
+    queryParts.push('client=' + encodeURIComponent(clients));
+  }
+
   if (accounts) {
     queryParts.push('select_accounts=' + encodeURIComponent(accounts));
   }
 
-  var url = baseUrl + '/api/v1/all?' + queryParts.join('&');
+  var endpointPath = dataset === 'breakdowns' ? '/api/v1/breakdowns?' : '/api/v1/all?';
+  var url = baseUrl + endpointPath + queryParts.join('&');
   var response = UrlFetchApp.fetch(url, {
     headers: {
       Authorization: 'Bearer ' + apiKey

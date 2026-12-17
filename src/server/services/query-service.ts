@@ -2,6 +2,7 @@ import type { ConnectorId, OverviewData, OverviewKpis } from '../../shared/types
 import { DEFAULT_WINDSOR_FIELDS, FIELD_CATALOG, formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import { isConnectorId } from '../../shared/connectors.js';
 import type { Repository } from '../db/repository.js';
+import { resolveQueryFx } from './fx-service.js';
 
 export interface MetricsQueryOptions {
   sources?: string[];
@@ -12,6 +13,7 @@ export interface MetricsQueryOptions {
   dateTo?: string;
   fields?: string[];
   groupBy?: string[];
+  reportingCurrency?: string;
   limit?: number;
   offset?: number;
 }
@@ -243,6 +245,9 @@ export class QueryService {
     dateFrom: string;
     dateTo: string;
     total: number;
+    reportingCurrency: string;
+    currenciesDetected: string[];
+    fxApplied: boolean;
   }> {
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset, options.dateFrom, options.dateTo);
 
@@ -284,14 +289,43 @@ export class QueryService {
       .map((g) => g.trim())
       .filter((g) => DIMENSION_FIELD_IDS.has(g));
 
+    // Detect distinct currencies in scope so multi-currency aggregations normalize accurately
+    const curRes = await this.repo.db.query<{ currency: string }>(
+      `SELECT DISTINCT UPPER(COALESCE(NULLIF(m.currency, ''), 'USD')) AS currency
+       FROM metrics_daily m
+       LEFT JOIN connections c ON c.id = m.connection_id
+       WHERE ${whereSql}`,
+      params
+    );
+    const detectedCurrencies = curRes.rows.map((r) => String(r.currency || 'USD'));
+    const shouldNormalizeFx =
+      Boolean(options.reportingCurrency) ||
+      (groupDimensions.length > 0 && !groupDimensions.includes('currency') && detectedCurrencies.length > 1);
+    const fx = shouldNormalizeFx
+      ? await resolveQueryFx(this.repo.db, detectedCurrencies, options.reportingCurrency)
+      : {
+          reportingCurrency: detectedCurrencies.length === 1 ? detectedCurrencies[0] : 'USD',
+          currenciesDetected: detectedCurrencies.length > 0 ? detectedCurrencies : ['USD'],
+          fxApplied: false,
+          sqlMultiplierExpr: '1.0',
+          ratesToUsd: {},
+        };
+
+    const spendExpr = fx.fxApplied ? `(m.spend * ${fx.sqlMultiplierExpr})` : 'm.spend';
+    const revenueExpr = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
+    const currencyOutExpr = fx.fxApplied ? `'${fx.reportingCurrency}'` : 'm.currency';
+
     let rawRows: Array<Record<string, unknown>>;
 
     if (groupDimensions.length > 0) {
-      const selectDims = groupDimensions.map((d) => `${dimSelectExpr(d)} AS ${d}`).join(', ');
+      const selectDims = groupDimensions
+        .map((d) => (d === 'currency' && fx.fxApplied ? `'${fx.reportingCurrency}' AS currency` : `${dimSelectExpr(d)} AS ${d}`))
+        .join(', ');
       const groupCols = groupDimensions.map((d) => dimSelectExpr(d)).join(', ');
       const sql = `
         SELECT
           ${selectDims},
+          ${!groupDimensions.includes('currency') ? `'${fx.reportingCurrency}' AS currency,` : ''}
           SUM(m.impressions) AS impressions,
           SUM(m.reach) AS reach,
           AVG(NULLIF(m.frequency, 0)) AS frequency,
@@ -300,7 +334,7 @@ export class QueryService {
           SUM(m.link_clicks) AS link_clicks,
           SUM(m.outbound_clicks) AS outbound_clicks,
           SUM(m.landing_page_views) AS landing_page_views,
-          SUM(m.spend) AS spend,
+          SUM(${spendExpr}) AS spend,
           SUM(m.engagements) AS engagements,
           SUM(m.reactions) AS reactions,
           SUM(m.comments) AS comments,
@@ -318,7 +352,7 @@ export class QueryService {
           SUM(m.conversions) AS conversions,
           SUM(m.post_click_conversions) AS post_click_conversions,
           SUM(m.post_view_conversions) AS post_view_conversions,
-          SUM(m.revenue) AS revenue,
+          SUM(${revenueExpr}) AS revenue,
           SUM(m.sessions) AS sessions,
           SUM(m.users) AS users,
           SUM(m.pageviews) AS pageviews,
@@ -334,7 +368,7 @@ export class QueryService {
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}
         GROUP BY ${groupCols}
-        ORDER BY ${groupDimensions.includes('date') ? 'm.date DESC' : 'SUM(m.spend) DESC, SUM(m.revenue) DESC'}
+        ORDER BY ${groupDimensions.includes('date') ? 'm.date DESC' : `SUM(${spendExpr}) DESC, SUM(${revenueExpr}) DESC`}
         LIMIT ${limit} OFFSET ${offset}
       `;
       const res = await this.repo.db.query<Record<string, unknown>>(sql, params);
@@ -345,18 +379,18 @@ export class QueryService {
           m.date, m.source, m.channel, COALESCE(c.client_name, '') AS client_name,
           m.account_id, m.account_name,
           m.campaign_group, m.campaign_id, m.campaign, m.objective, m.buying_type,
-          m.adgroup_id, m.adgroup_name, m.ad_id, m.ad_name, m.currency,
+          m.adgroup_id, m.adgroup_name, m.ad_id, m.ad_name, ${currencyOutExpr} AS currency,
           m.impressions, m.reach, m.frequency, m.clicks, m.unique_clicks, m.link_clicks, m.outbound_clicks, m.landing_page_views,
-          m.spend, m.engagements, m.reactions, m.comments, m.shares, m.saves, m.follows, m.company_page_clicks, m.other_engagements,
+          ${spendExpr} AS spend, m.engagements, m.reactions, m.comments, m.shares, m.saves, m.follows, m.company_page_clicks, m.other_engagements,
           m.video_views, m.video_thruplays, m.video_p25, m.video_p50, m.video_p75, m.video_p100,
-          m.conversions, m.post_click_conversions, m.post_view_conversions, m.revenue,
+          m.conversions, m.post_click_conversions, m.post_view_conversions, ${revenueExpr} AS revenue,
           m.sessions, m.users, m.pageviews, m.leads, m.lead_form_opens,
           m.add_to_cart, m.initiate_checkout, m.complete_registration, m.messaging_conversations,
           m.sends, m.opens
         FROM metrics_daily m
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}
-        ORDER BY m.date DESC, m.spend DESC, m.revenue DESC
+        ORDER BY m.date DESC, ${spendExpr} DESC, ${revenueExpr} DESC
         LIMIT ${limit} OFFSET ${offset}
       `;
       const res = await this.repo.db.query<Record<string, unknown>>(sql, params);
@@ -378,6 +412,9 @@ export class QueryService {
       dateFrom,
       dateTo,
       total: projected.length,
+      reportingCurrency: fx.reportingCurrency,
+      currenciesDetected: fx.currenciesDetected,
+      fxApplied: fx.fxApplied,
     };
   }
 
@@ -389,6 +426,7 @@ export class QueryService {
       clients?: string[];
       dateFrom?: string;
       dateTo?: string;
+      reportingCurrency?: string;
     }
   ): Promise<OverviewData> {
     const { dateFrom, dateTo } = resolveDateRange(datePreset, filters?.dateFrom, filters?.dateTo);
@@ -427,10 +465,26 @@ export class QueryService {
     const current = buildFilterClause(dateFrom, dateTo);
     const previous = buildFilterClause(previousFrom, previousTo);
 
+    // Resolve FX rates if multiple currencies exist in the filtered window or an explicit reportingCurrency was requested
+    const curCheckRes = await this.repo.db.query<{ currency: string }>(
+      `SELECT DISTINCT UPPER(COALESCE(NULLIF(m.currency, ''), 'USD')) AS currency
+       FROM metrics_daily m
+       LEFT JOIN connections c ON c.id = m.connection_id
+       WHERE (${current.whereSql})`,
+      current.params
+    );
+    const fx = await resolveQueryFx(
+      this.repo.db,
+      curCheckRes.rows.map((r) => String(r.currency || 'USD')),
+      filters?.reportingCurrency
+    );
+    const spendSql = fx.fxApplied ? `(m.spend * ${fx.sqlMultiplierExpr})` : 'm.spend';
+    const revenueSql = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
+
     const kpiSelectSql = `
       SELECT
-        COALESCE(SUM(m.spend), 0) AS spend,
-        COALESCE(SUM(m.revenue), 0) AS revenue,
+        COALESCE(SUM(${spendSql}), 0) AS spend,
+        COALESCE(SUM(${revenueSql}), 0) AS revenue,
         COALESCE(SUM(m.impressions), 0) AS impressions,
         COALESCE(SUM(m.reach), 0) AS reach,
         COALESCE(SUM(m.clicks), 0) AS clicks,
@@ -463,14 +517,15 @@ export class QueryService {
       totalRowsRes,
       filteredRowsRes,
       recentRuns,
+      periodRollups,
     ] = await Promise.all([
       this.repo.db.query<Record<string, unknown>>(`${kpiSelectSql} WHERE ${current.whereSql}`, current.params),
       this.repo.db.query<Record<string, unknown>>(`${kpiSelectSql} WHERE ${previous.whereSql}`, previous.params),
       this.repo.db.query<Record<string, unknown>>(
         `SELECT
           m.date,
-          COALESCE(SUM(m.spend), 0) AS spend,
-          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(${spendSql}), 0) AS spend,
+          COALESCE(SUM(${revenueSql}), 0) AS revenue,
           COALESCE(SUM(m.clicks), 0) AS clicks,
           COALESCE(SUM(m.impressions), 0) AS impressions,
           COALESCE(SUM(m.reach), 0) AS reach,
@@ -489,8 +544,8 @@ export class QueryService {
       this.repo.db.query<Record<string, unknown>>(
         `SELECT
           m.source,
-          COALESCE(SUM(m.spend), 0) AS spend,
-          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(${spendSql}), 0) AS spend,
+          COALESCE(SUM(${revenueSql}), 0) AS revenue,
           COALESCE(SUM(m.clicks), 0) AS clicks,
           COALESCE(SUM(m.impressions), 0) AS impressions,
           COALESCE(SUM(m.reach), 0) AS reach,
@@ -504,7 +559,7 @@ export class QueryService {
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${current.whereSql}
         GROUP BY m.source
-        ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC, SUM(m.impressions) DESC`,
+        ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC, SUM(m.impressions) DESC`,
         current.params
       ),
       this.repo.db.query<Record<string, unknown>>(
@@ -513,8 +568,8 @@ export class QueryService {
           m.account_id,
           m.account_name,
           COALESCE(MAX(c.client_name), '') AS client_name,
-          COALESCE(SUM(m.spend), 0) AS spend,
-          COALESCE(SUM(m.revenue), 0) AS revenue,
+          COALESCE(SUM(${spendSql}), 0) AS spend,
+          COALESCE(SUM(${revenueSql}), 0) AS revenue,
           COALESCE(SUM(m.clicks), 0) AS clicks,
           COALESCE(SUM(m.impressions), 0) AS impressions,
           COALESCE(SUM(m.reach), 0) AS reach,
@@ -528,7 +583,7 @@ export class QueryService {
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${current.whereSql}
         GROUP BY m.source, m.account_id, m.account_name
-        ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC, SUM(m.impressions) DESC, m.account_name ASC`,
+        ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC, SUM(m.impressions) DESC, m.account_name ASC`,
         current.params
       ),
       this.repo.db.query<{ source: string }>(
@@ -562,7 +617,27 @@ export class QueryService {
         current.params
       ),
       this.repo.listSyncRuns(10),
+      this.repo.queryPeriodRollups({
+        dateFrom,
+        dateTo,
+        sources: validSources.length > 0 ? validSources : undefined,
+        accounts: validAccounts.length > 0 ? validAccounts : undefined,
+        clients: validClients.length > 0 ? validClients : undefined,
+      }),
     ]);
+
+    // Apply exact deduplicated period rollups for non-additive metrics (reach, users) when available for this window
+    const kpis = buildOverviewKpis(kpiRes.rows[0]);
+    const rollupReachTotal = periodRollups.reduce((s, r) => s + r.reach, 0);
+    const rollupUsersTotal = periodRollups.reduce((s, r) => s + r.users, 0);
+    const hasExactReach = days === 1 || rollupReachTotal > 0;
+    const hasExactUsers = days === 1 || rollupUsersTotal > 0;
+    if (days > 1 && rollupReachTotal > 0) {
+      kpis.reach = Math.round(rollupReachTotal);
+    }
+    if (days > 1 && rollupUsersTotal > 0) {
+      kpis.users = Math.round(rollupUsersTotal);
+    }
 
     return {
       dateRange: {
@@ -572,7 +647,20 @@ export class QueryService {
         previousTo,
         days,
       },
-      kpis: buildOverviewKpis(kpiRes.rows[0]),
+      currency: {
+        reportingCurrency: fx.reportingCurrency,
+        currenciesDetected: fx.currenciesDetected,
+        fxApplied: fx.fxApplied,
+      },
+      metricAccuracy: {
+        reach: hasExactReach ? 'exact_period' : 'daily_sum_estimate',
+        users: hasExactUsers ? 'exact_period' : 'daily_sum_estimate',
+        note:
+          !hasExactReach || !hasExactUsers
+            ? 'Multi-day reach/users without a matching period rollup reflect summed daily uniques and may exceed deduplicated platform totals.'
+            : undefined,
+      },
+      kpis,
       previousKpis: buildOverviewKpis(prevKpiRes.rows[0]),
       byDate: byDateRes.rows.map((r) => ({
         date: String(r.date),

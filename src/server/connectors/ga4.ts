@@ -1,4 +1,4 @@
-import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow, NormalizedPeriodRollup } from '../../shared/types.js';
 import { getGoogleServiceAccountAccessToken, refreshGoogleOAuthToken } from '../destinations/google-auth.js';
 import {
   type ConnectorAdapter,
@@ -304,6 +304,40 @@ export const ga4Connector: ConnectorAdapter = {
       }
     }
 
-    return { rows, breakdowns };
+    const periodRollups: NormalizedPeriodRollup[] = [];
+    if (dateFrom !== dateTo) {
+      try {
+        const rollupRes = await fetchJsonWithRetry<{
+          rows?: Array<{ metricValues: Array<{ value: string }> }>;
+        }>(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            dateRanges: [{ startDate: dateFrom, endDate: dateTo }],
+            metrics: [{ name: 'totalUsers' }],
+          }),
+        });
+        const exactUsers = Number(rollupRes.rows?.[0]?.metricValues?.[0]?.value || 0);
+        if (exactUsers > 0) {
+          periodRollups.push({
+            connectionId: connection.id,
+            source: 'ga4',
+            accountId: propertyId,
+            accountName: connection.accountName || `Property ${propertyId}`,
+            dateFrom,
+            dateTo,
+            reach: 0,
+            users: exactUsers,
+          });
+        }
+      } catch (err) {
+        console.warn('[ga4] Deduplicated period rollup skipped:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    return { rows, breakdowns, periodRollups };
   },
 };

@@ -261,6 +261,19 @@ export interface OverviewKpis {
   engagementRate: number;
 }
 
+export interface NormalizedPeriodRollup {
+  connectionId: string;
+  source: ConnectorId;
+  accountId: string;
+  accountName: string;
+  dateFrom: string;
+  dateTo: string;
+  reach: number;
+  users: number;
+  uniqueClicks?: number;
+  frequency?: number;
+}
+
 export interface OverviewData {
   dateRange?: {
     from: string;
@@ -268,6 +281,16 @@ export interface OverviewData {
     previousFrom: string;
     previousTo: string;
     days: number;
+  };
+  currency?: {
+    reportingCurrency: string;
+    currenciesDetected: string[];
+    fxApplied: boolean;
+  };
+  metricAccuracy?: {
+    reach: 'exact_period' | 'daily_sum_estimate';
+    users: 'exact_period' | 'daily_sum_estimate';
+    note?: string;
   };
   kpis: OverviewKpis;
   previousKpis?: OverviewKpis;

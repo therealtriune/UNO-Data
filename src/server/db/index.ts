@@ -13,6 +13,23 @@ export interface Database {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
   exec(sql: string): Promise<void>;
   close(): Promise<void>;
+  /**
+   * Acquires a non-blocking exclusive lock for `key` (Postgres session advisory lock on a dedicated
+   * PoolClient, or in-process lock set on PGlite) for the duration of `fn()`.
+   */
+  withAdvisoryLock<T>(key: string, fn: () => Promise<T>): Promise<{ acquired: boolean; result?: T }>;
+}
+
+const ADVISORY_LOCK_NAMESPACE = 847291;
+
+export function hashAdvisoryKey32(key: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  // Signed 32-bit int accepted by Postgres pg_try_advisory_lock(int4, int4)
+  return hash | 0;
 }
 
 export async function createDatabase(options: {
@@ -44,6 +61,32 @@ export async function createDatabase(options: {
       async close() {
         await pool.end();
       },
+      async withAdvisoryLock<T>(key: string, fn: () => Promise<T>) {
+        const lockId = hashAdvisoryKey32(key);
+        const client = await pool.connect();
+        let acquired = false;
+        try {
+          const lockRes = await client.query<{ locked: boolean }>(
+            'SELECT pg_try_advisory_lock($1, $2) AS locked',
+            [ADVISORY_LOCK_NAMESPACE, lockId]
+          );
+          acquired = Boolean(lockRes.rows[0]?.locked);
+          if (!acquired) {
+            return { acquired: false };
+          }
+          const result = await fn();
+          return { acquired: true, result };
+        } finally {
+          if (acquired) {
+            try {
+              await client.query('SELECT pg_advisory_unlock($1, $2)', [ADVISORY_LOCK_NAMESPACE, lockId]);
+            } catch (err) {
+              console.warn('[db] Failed to release advisory lock:', err instanceof Error ? err.message : String(err));
+            }
+          }
+          client.release();
+        }
+      },
     };
   }
 
@@ -53,6 +96,7 @@ export async function createDatabase(options: {
   }
   const pglite = target === 'memory://' ? new PGlite() : new PGlite(path.resolve(target));
   await pglite.waitReady;
+  const localLocks = new Set<string>();
 
   return {
     driver: 'pglite',
@@ -65,6 +109,18 @@ export async function createDatabase(options: {
     },
     async close() {
       await pglite.close();
+    },
+    async withAdvisoryLock<T>(key: string, fn: () => Promise<T>) {
+      if (localLocks.has(key)) {
+        return { acquired: false };
+      }
+      localLocks.add(key);
+      try {
+        const result = await fn();
+        return { acquired: true, result };
+      } finally {
+        localLocks.delete(key);
+      }
     },
   };
 }

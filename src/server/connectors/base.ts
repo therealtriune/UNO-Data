@@ -1,4 +1,9 @@
-import type { ConnectorId, NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import type {
+  ConnectorId,
+  NormalizedBreakdownRow,
+  NormalizedMetricRow,
+  NormalizedPeriodRollup,
+} from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { StoredConnection } from '../db/repository.js';
 import { formatIsoDate } from '../../shared/fields.js';
@@ -14,6 +19,7 @@ export interface OAuthExchangeResult {
 export interface ConnectorSyncResult {
   rows: NormalizedMetricRow[];
   breakdowns?: NormalizedBreakdownRow[];
+  periodRollups?: NormalizedPeriodRollup[];
   updatedCredentials?: Record<string, unknown>;
 }
 

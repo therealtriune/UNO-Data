@@ -7,7 +7,8 @@ import {
   mapWithConcurrency,
 } from './base.js';
 
-const META_GRAPH = 'https://graph.facebook.com/v21.0';
+const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION?.trim() || 'v22.0';
+const META_GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 
 interface MetaPageItem {
   id: string;
@@ -173,7 +174,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
       auth_type: 'rerequest',
       response_type: 'code',
     });
-    return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
+    return `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?${params.toString()}`;
   },
 
   async exchangeOAuthCode({ config, code, redirectUri }) {

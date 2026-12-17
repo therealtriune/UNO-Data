@@ -96,6 +96,13 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         accounts = scoped.accounts;
       }
 
+      const reportingCurrency =
+        typeof req.query.reporting_currency === 'string'
+          ? req.query.reporting_currency
+          : typeof req.query.currency === 'string'
+          ? req.query.currency
+          : undefined;
+
       const result = await queryService.queryMetrics({
         sources,
         accounts,
@@ -105,6 +112,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
         fields: splitCsvParam(req.query.fields),
         groupBy: splitCsvParam(req.query.group_by),
+        reportingCurrency,
         limit: req.query.limit ? Number(req.query.limit) : undefined,
         offset: req.query.offset ? Number(req.query.offset) : undefined,
       });
@@ -134,6 +142,9 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
           date_to: result.dateTo,
           fields: result.fields,
           row_count: result.total,
+          reporting_currency: result.reportingCurrency,
+          currencies_detected: result.currenciesDetected,
+          fx_applied: result.fxApplied,
         },
       });
     } catch (err) {

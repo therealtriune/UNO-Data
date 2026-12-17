@@ -1,4 +1,4 @@
-import type { BreakdownType, NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import type { BreakdownType, NormalizedBreakdownRow, NormalizedMetricRow, NormalizedPeriodRollup } from '../../shared/types.js';
 import {
   type ConnectorAdapter,
   fetchJsonWithRetry,
@@ -6,8 +6,83 @@ import {
   generateDemoMetrics,
 } from './base.js';
 
-const GRAPH_VERSION = 'v21.0';
+export const GRAPH_VERSION = process.env.META_GRAPH_VERSION?.trim() || 'v22.0';
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+
+export interface MetaConversionMappingConfig {
+  conversionEvent?: string;
+  leadEvent?: string;
+  attributionWindow?: string;
+}
+
+const DEFAULT_PURCHASE_EVENTS = [
+  'purchase',
+  'omni_purchase',
+  'offsite_conversion.fb_pixel_purchase',
+];
+const DEFAULT_LEAD_EVENTS = [
+  'lead',
+  'onsite_conversion.lead_grouped',
+  'offsite_conversion.fb_pixel_lead',
+];
+const VALID_ATTRIBUTION_WINDOWS = new Set([
+  '1d_click',
+  '7d_click',
+  '28d_click',
+  '1d_view',
+  '7d_view',
+  '28d_view',
+  'default',
+]);
+
+function parseEventPriority(custom: string | undefined, defaults: string[]): string[] {
+  const extras = (custom || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set([...extras, ...defaults]));
+}
+
+export function pickMetaAction(
+  rawList: unknown,
+  preferredTypes?: string[],
+  attributionWindow?: string
+): number {
+  if (!Array.isArray(rawList)) return 0;
+  const list = rawList as Array<Record<string, unknown>>;
+  const win =
+    attributionWindow && VALID_ATTRIBUTION_WINDOWS.has(attributionWindow) && attributionWindow !== 'default'
+      ? attributionWindow
+      : undefined;
+  const readVal = (entry: Record<string, unknown>): number => {
+    if (win && entry[win] !== undefined) return Number(entry[win] || 0);
+    return Number(entry.value || 0);
+  };
+  if (preferredTypes && preferredTypes.length > 0) {
+    for (const t of preferredTypes) {
+      const match = list.find((a) => a.action_type === t);
+      if (match && ((win && match[win] !== undefined) || match.value !== undefined)) {
+        return readVal(match);
+      }
+    }
+    return 0;
+  }
+  return list.reduce((sum, a) => sum + readVal(a), 0);
+}
+
+export function resolveMetaConversions(
+  item: Record<string, unknown>,
+  config?: MetaConversionMappingConfig
+): { conversions: number; revenue: number; leads: number } {
+  const convTypes = parseEventPriority(config?.conversionEvent, DEFAULT_PURCHASE_EVENTS);
+  const leadTypes = parseEventPriority(config?.leadEvent, DEFAULT_LEAD_EVENTS);
+  const win = config?.attributionWindow?.trim();
+  return {
+    conversions: pickMetaAction(item.actions, convTypes, win),
+    revenue: pickMetaAction(item.action_values, convTypes, win),
+    leads: pickMetaAction(item.actions, leadTypes, win),
+  };
+}
 
 export const metaAdsConnector: ConnectorAdapter = {
   id: 'meta_ads',
@@ -130,6 +205,24 @@ export const metaAdsConnector: ConnectorAdapter = {
       throw new Error('Meta Ads connection requires accessToken and accountId.');
     }
 
+    const mappingConfig: MetaConversionMappingConfig = {
+      conversionEvent: typeof connection.credentials.conversionEvent === 'string'
+        ? connection.credentials.conversionEvent.trim()
+        : undefined,
+      leadEvent: typeof connection.credentials.leadEvent === 'string'
+        ? connection.credentials.leadEvent.trim()
+        : undefined,
+      attributionWindow: typeof connection.credentials.attributionWindow === 'string'
+        ? connection.credentials.attributionWindow.trim()
+        : undefined,
+    };
+    const validAttrWin =
+      mappingConfig.attributionWindow &&
+      VALID_ATTRIBUTION_WINDOWS.has(mappingConfig.attributionWindow) &&
+      mappingConfig.attributionWindow !== 'default'
+        ? mappingConfig.attributionWindow
+        : undefined;
+
     const actId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
     const fields = [
       'date_start',
@@ -162,21 +255,8 @@ export const metaAdsConnector: ConnectorAdapter = {
       'video_p100_watched_actions',
     ].join(',');
 
-    const pickAction = (
-      rawList: unknown,
-      preferredTypes?: string[]
-    ): number => {
-      if (!Array.isArray(rawList)) return 0;
-      const list = rawList as Array<{ action_type?: string; value?: string | number }>;
-      if (preferredTypes && preferredTypes.length > 0) {
-        for (const t of preferredTypes) {
-          const match = list.find((a) => a.action_type === t);
-          if (match && match.value !== undefined) return Number(match.value || 0);
-        }
-        return 0;
-      }
-      return list.reduce((sum, a) => sum + Number(a.value || 0), 0);
-    };
+    const pickAction = (rawList: unknown, preferredTypes?: string[]): number =>
+      pickMetaAction(rawList, preferredTypes, validAttrWin);
 
     const rows: NormalizedMetricRow[] = [];
 
@@ -205,6 +285,9 @@ export const metaAdsConnector: ConnectorAdapter = {
         limit: '500',
         access_token: accessToken,
       });
+      if (validAttrWin) {
+        params.set('action_attribution_windows', JSON.stringify([validAttrWin, 'default']));
+      }
 
       let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
       let pageCount = 0;
@@ -221,21 +304,7 @@ export const metaAdsConnector: ConnectorAdapter = {
           const reach = Number(item.reach || 0);
           const frequency = Number(item.frequency || (reach > 0 ? impressions / reach : 0));
 
-          const conversions = pickAction(item.actions, [
-            'purchase',
-            'omni_purchase',
-            'offsite_conversion.fb_pixel_purchase',
-          ]);
-          const revenue = pickAction(item.action_values, [
-            'purchase',
-            'omni_purchase',
-            'offsite_conversion.fb_pixel_purchase',
-          ]);
-          const leads = pickAction(item.actions, [
-            'lead',
-            'onsite_conversion.lead_grouped',
-            'offsite_conversion.fb_pixel_lead',
-          ]);
+          const { conversions, revenue, leads } = resolveMetaConversions(item, mappingConfig);
           const linkClicks =
             Number(item.inline_link_clicks || 0) || pickAction(item.actions, ['link_click']);
           const outboundClicks = pickAction(item.outbound_clicks, ['outbound_click']) || pickAction(item.outbound_clicks);
@@ -378,6 +447,9 @@ export const metaAdsConnector: ConnectorAdapter = {
                 limit: '500',
                 access_token: accessToken,
               });
+              if (validAttrWin) {
+                params.set('action_attribution_windows', JSON.stringify([validAttrWin, 'default']));
+              }
               let nextUrl: string | null = `${GRAPH_BASE}/${actId}/insights?${params.toString()}`;
               let bdPages = 0;
               while (nextUrl && bdPages < 25) {
@@ -390,6 +462,7 @@ export const metaAdsConnector: ConnectorAdapter = {
                   const d1 = String(item[spec.dim1] || '').trim();
                   if (!d1) continue;
                   const d2 = spec.dim2 ? String(item[spec.dim2] || '').trim() : '';
+                  const bdConv = resolveMetaConversions(item, mappingConfig);
                   breakdowns.push({
                     source: 'meta_ads',
                     connectionId: connection.id,
@@ -406,21 +479,9 @@ export const metaAdsConnector: ConnectorAdapter = {
                     impressions: Number(item.impressions || 0),
                     reach: Number(item.reach || 0),
                     clicks: Number(item.clicks || 0),
-                    conversions: pickAction(item.actions, [
-                      'purchase',
-                      'omni_purchase',
-                      'offsite_conversion.fb_pixel_purchase',
-                    ]),
-                    revenue: pickAction(item.action_values, [
-                      'purchase',
-                      'omni_purchase',
-                      'offsite_conversion.fb_pixel_purchase',
-                    ]),
-                    leads: pickAction(item.actions, [
-                      'lead',
-                      'onsite_conversion.lead_grouped',
-                      'offsite_conversion.fb_pixel_lead',
-                    ]),
+                    conversions: bdConv.conversions,
+                    revenue: bdConv.revenue,
+                    leads: bdConv.leads,
                   });
                 }
                 nextUrl = page.paging?.next || null;
@@ -433,6 +494,46 @@ export const metaAdsConnector: ConnectorAdapter = {
       );
     }
 
-    return { rows, breakdowns };
+    const periodRollups: NormalizedPeriodRollup[] = [];
+    if (dateFrom !== dateTo) {
+      try {
+        const rollupParams = new URLSearchParams({
+          level: 'account',
+          time_range: JSON.stringify({ since: dateFrom, until: dateTo }),
+          fields: 'account_id,account_name,reach,frequency,unique_clicks',
+          limit: '10',
+          access_token: accessToken,
+        });
+        const rollupRes = await fetchJsonWithRetry<{
+          data?: Array<{
+            account_id?: string;
+            account_name?: string;
+            reach?: string | number;
+            frequency?: string | number;
+            unique_clicks?: string | number;
+          }>;
+        }>(`${GRAPH_BASE}/${actId}/insights?${rollupParams.toString()}`, {}, 2, 20_000);
+        const first = rollupRes.data?.[0];
+        const exactReach = Number(first?.reach || 0);
+        if (exactReach > 0) {
+          periodRollups.push({
+            connectionId: connection.id,
+            source: 'meta_ads',
+            accountId: String(first?.account_id || actId),
+            accountName: String(connection.accountName || first?.account_name || actId),
+            dateFrom,
+            dateTo,
+            reach: exactReach,
+            users: 0,
+            frequency: Number(first?.frequency || 0),
+            uniqueClicks: Number(first?.unique_clicks || 0),
+          });
+        }
+      } catch (err) {
+        console.warn('[meta_ads] Deduplicated period rollup skipped:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    return { rows, breakdowns, periodRollups };
   },
 };

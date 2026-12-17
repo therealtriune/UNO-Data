@@ -1,25 +1,33 @@
-# UNO Data — Self-Hosted Windsor.ai Replacement
+# UNO Data — Self-Hosted Marketing ETL, AI Dashboards & MCP Server
 
-A full-stack TypeScript marketing & analytics ETL platform designed to replace Windsor.ai subscriptions with a self-hosted, Railway-ready service.
+A full-stack TypeScript marketing & analytics ETL platform, interactive AI Dashboard Studio, and MCP server designed to replace Windsor.ai subscriptions with a self-hosted, Railway-ready agency stack.
 
 ## Features
 
-- **9 Built-In Data Source Connectors** (OAuth 2.0, API Token / Service Account, and 90-day Sandbox Demo Mode):
-  - **Paid Media:** Meta / Facebook Ads (Marketing API v21.0), Google Ads (API v18 GAQL), TikTok Ads (Business API v1.3), LinkedIn Ads (Marketing REST API)
-  - **Analytics:** Google Analytics 4 (GA4 Data API v1beta)
-  - **Commerce & Billing:** Shopify (Admin REST API), Stripe (Charges & Invoices)
-  - **CRM:** HubSpot (CRM v3 Deals), Salesforce (REST SOQL v61.0)
-- **Windsor-Compatible Unified REST API:**
-  - `GET /api/v1/all` and `GET /api/v1/:connector`
-  - Supports `api_key`, `date_preset` (`last_7d`, `last_30d`, `last_90d`, `this_month`, `last_month`, etc.), `date_from`/`date_to`, `fields`, `group_by`, `select_accounts`, and `format=json|csv|ndjson`
-  - Computes derived metrics (`roas`, `ctr`, `cpc`, `cpm`, `cpa`, `conversion_rate`, `aov`) on the fly
-- **4 Built-In Destinations:**
-  - **Google Sheets:** Direct Google Sheets API v4 push (replace/append) AND zero-auth `=IMPORTDATA(".../api/v1/all?...&format=csv")` formula generator
-  - **Looker Studio:** Ready-to-deploy Google Apps Script Community Connector (`apps-script/looker-studio-connector/Code.gs`)
-  - **PostgreSQL / Supabase / Neon:** Auto-DDL + batched composite-key `ON CONFLICT DO UPDATE` upserts
-  - **Google BigQuery:** Native RS256 Service Account JWT + multipart NDJSON Load Jobs with auto-schema
-- **Scheduled Sync Engine:** Embedded `node-cron` scheduler plus standalone `npm run worker` entrypoint for horizontal scaling on Railway.
-- **Security:** AES-256-GCM encrypted credentials at rest, SHA-256 hashed API keys, OAuth CSRF state protection, and optional `ADMIN_PASSWORD` dashboard lock.
+- **23 Built-In Data Source Connectors** (OAuth 2.0, API Token / Service Account, and 90-day Sandbox Demo Mode):
+  - **Paid Media:** Meta Ads (Marketing API v22.0 + custom conversion/lead/attribution mapping), Google Ads (API v26 GAQL), Microsoft Ads (Bing), TikTok Ads, LinkedIn Ads, Pinterest Ads, Snapchat Ads, Reddit Ads, Amazon Ads
+  - **Analytics & Organic:** Google Analytics 4 (GA4 Data API), Google Search Console, Instagram & Facebook Organic (Graph API v22.0), LinkedIn Organic, YouTube Analytics, Google Business Profile
+  - **Commerce & Email:** Shopify, WooCommerce, Stripe, Klaviyo, Mailchimp
+  - **CRM & Attribution:** HubSpot, Salesforce, CallRail
+- **Windsor-Compatible Unified REST API + Multi-Currency FX & Rollups:**
+  - `GET /api/v1/all`, `GET /api/v1/:connector`, and `GET /api/v1/breakdowns`
+  - Supports `Authorization: Bearer <key>` (preferred) or `api_key`, `date_preset`, `date_from`/`date_to`, `fields`, `group_by`, `select_accounts`, `select_clients`, `reporting_currency` (automatic FX normalization across multi-currency ad accounts via daily ECB rates), and `format=json|csv|ndjson`
+  - Deduplicated multi-day period rollups (`metrics_period_rollups`) for non-additive metrics (`reach`, `users`) from Meta Ads & GA4
+  - Computes derived metrics (`roas`, `ctr`, `link_ctr`, `cpc`, `cpm`, `cpa`, `cpl`, `conversion_rate`, `engagement_rate`, `aov`) on the fly
+- **AI Dashboard Studio & Shareable Client Portals:**
+  - Live-data AI HTML Dashboard generator (Claude, OpenAI, Gemini, OpenRouter, Perplexity, Custom) rendered in a strict CSP (`connect-src 'none'`) sandboxed iframe backed by `/api/public/dashboards/:slug/sdk`
+  - Public, salted-passcode, or email-OTP gated client portals with rate limiting and brute-force lockout
+- **Native MCP Server (`/mcp`):**
+  - Streamable HTTP Model Context Protocol server for Claude, ChatGPT, and Cursor with scope-enforced read/sync/dashboard tools
+- **4 Built-In Destinations (Full 63-Column Warehouse Parity):**
+  - **Google Sheets:** Direct Google Sheets API v4 push (replace/append) AND `=IMPORTDATA(...)` formula generator
+  - **Looker Studio:** Ready-to-deploy Google Apps Script Community Connector (`apps-script/looker-studio-connector/Code.gs`) supporting `metrics` + `breakdowns` datasets, `client_name`, and `Authorization: Bearer` headers
+  - **PostgreSQL / Supabase / Neon:** Auto-DDL & schema evolution across all 63 metrics/dimensions, safe date-range transactional replace, and composite-key `ON CONFLICT DO UPDATE` upserts
+  - **Google BigQuery:** Native RS256 Service Account JWT + multipart NDJSON Load Jobs across all 63 columns with schema addition and date-range scoped replace
+- **HA Scheduled Sync Engine:**
+  - Embedded `node-cron` scheduler plus standalone `npm run worker` entrypoint protected by PostgreSQL advisory locks (`pg_try_advisory_lock`) so multi-replica deploys never run duplicate syncs, plus daily FX rate refresh and proactive 7-day OAuth token-expiry alerts.
+- **Enterprise Security:**
+  - AES-256-GCM encrypted credentials at rest (fail-closed `ENCRYPTION_KEY` in production), SHA-256 hashed API keys with granular scopes (`read`, `mcp:read`, `sync:write`, `dashboards:write`, `admin`) and `allowed_clients`/`allowed_accounts` isolation, DNS-verified SSRF protection, OAuth CSRF state protection, and rate-limited auth endpoints.
 
 ---
 
@@ -42,8 +50,10 @@ npm run dev
 2. Add a **PostgreSQL** service in Railway so `DATABASE_URL` is injected automatically.
 3. Configure required environment variables:
    - `APP_URL=https://<your-railway-domain>.up.railway.app`
-   - `ENCRYPTION_KEY` (generate via `openssl rand -hex 32`)
+   - `ENCRYPTION_KEY` (generate via `openssl rand -hex 32` — required in production)
    - `ADMIN_PASSWORD` (locks the web UI and management API)
+   - *(Optional)* `SYNC_ALERT_WEBHOOK_URL` (Slack/Discord webhook for sync failure & expiring OAuth token alerts)
+   - *(Optional)* `META_GRAPH_VERSION` (defaults to `v22.0`)
 4. Add OAuth credentials only for the platforms you want to connect via OAuth (see `.env.example` or **Settings > OAuth Developer App Setup** in the UI for exact redirect URIs).
 5. *(Optional)* To run the cron scheduler in a separate Railway worker service, set `ENABLE_EMBEDDED_WORKER=false` on the web service and start a second service with `npm run worker`.
 
@@ -58,12 +68,13 @@ https://connectors.windsor.ai/all?api_key=OLD_KEY&date_preset=last_30d&fields=da
 
 With:
 ```
-https://<your-domain>/api/v1/all?api_key=YOUR_UNO_KEY&date_preset=last_30d&fields=date,source,campaign,spend,clicks,revenue
+https://<your-domain>/api/v1/all?date_preset=last_30d&reporting_currency=USD&fields=date,source,client_name,campaign,spend,clicks,revenue
+# Pass header: Authorization: Bearer YOUR_UNO_KEY
 ```
 
 For Google Sheets:
 ```excel
-=IMPORTDATA("https://<your-domain>/api/v1/all?api_key=YOUR_UNO_KEY&date_preset=last_30d&fields=date,source,campaign,spend,clicks,conversions,revenue,roas&format=csv")
+=IMPORTDATA("https://<your-domain>/api/v1/all?api_key=YOUR_UNO_KEY&date_preset=last_30d&reporting_currency=USD&fields=date,source,campaign,spend,clicks,conversions,revenue,roas&format=csv")
 ```
 
 ## Scripts

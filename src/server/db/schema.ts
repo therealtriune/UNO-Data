@@ -433,6 +433,34 @@ ALTER TABLE dashboard_auth_codes ADD COLUMN IF NOT EXISTS failed_attempts INTEGE
 
 CREATE INDEX IF NOT EXISTS idx_dashboard_auth_codes_lookup ON dashboard_auth_codes (dashboard_id, email);
 
+CREATE TABLE IF NOT EXISTS fx_rates (
+  currency TEXT PRIMARY KEY,
+  rate_to_usd DOUBLE PRECISION NOT NULL,
+  source TEXT NOT NULL DEFAULT 'fallback',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS metrics_period_rollups (
+  id BIGSERIAL PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  date_from TEXT NOT NULL,
+  date_to TEXT NOT NULL,
+  reach DOUBLE PRECISION NOT NULL DEFAULT 0,
+  users DOUBLE PRECISION NOT NULL DEFAULT 0,
+  unique_clicks DOUBLE PRECISION NOT NULL DEFAULT 0,
+  frequency DOUBLE PRECISION NOT NULL DEFAULT 0,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_period_rollups_grain
+  ON metrics_period_rollups (connection_id, source, account_id, date_from, date_to);
+
+CREATE INDEX IF NOT EXISTS idx_metrics_period_rollups_range
+  ON metrics_period_rollups (date_from, date_to);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
