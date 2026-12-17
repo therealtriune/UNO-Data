@@ -561,14 +561,34 @@ async function executeReportData(
       dateFrom,
       dateTo,
       groupBy: ['source', 'campaign', 'dimension_1', 'dimension_2'],
-      limit: 60,
+      limit: 250,
     });
     contentRows = contentBdRes.rows;
   } catch (err) {
     console.warn('[ai-sdk-query] Content breakdown skipped:', err instanceof Error ? err.message : String(err));
   }
 
-  const byContent = contentRows.map((r) => {
+  // Keep up to 50 items per channel so a high-volume source (e.g. YouTube) never crowds out Instagram or Facebook
+  const perChannelCount = new Map<string, number>();
+  const balancedContentRows: Array<Record<string, unknown>> = [];
+  for (const r of contentRows) {
+    const src = String(r.source || '');
+    const fmt = String(r.campaign || '');
+    const bucket =
+      src === 'youtube_analytics'
+        ? 'youtube'
+        : /facebook/i.test(fmt)
+        ? 'facebook'
+        : /instagram/i.test(fmt)
+        ? 'instagram'
+        : src || 'other';
+    const count = perChannelCount.get(bucket) || 0;
+    if (count >= 50) continue;
+    perChannelCount.set(bucket, count + 1);
+    balancedContentRows.push(r);
+  }
+
+  const byContent = balancedContentRows.map((r) => {
     const impressions = Math.round(Number(r.impressions || 0));
     const reach = Math.round(Number(r.reach || 0));
     const views = Math.round(Number(r.video_views || r.impressions || 0));

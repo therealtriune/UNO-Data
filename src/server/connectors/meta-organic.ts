@@ -658,45 +658,83 @@ export const metaOrganicConnector: ConnectorAdapter = {
 
       const fetchFbPosts = async () => {
         try {
-          const postsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/posts`);
-          postsUrl.searchParams.set(
-            'fields',
-            'id,message,story,full_picture,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)'
-          );
-          postsUrl.searchParams.set('limit', '25');
-          postsUrl.searchParams.set('access_token', pageToken);
-          const postsRes = await fetchJsonWithRetry<{
-            data?: Array<{
-              id: string;
-              message?: string;
-              story?: string;
-              full_picture?: string;
-              created_time?: string;
-              permalink_url?: string;
-              shares?: { count?: number };
-              reactions?: { summary?: { total_count?: number } };
-              comments?: { summary?: { total_count?: number } };
-            }>;
-          }>(postsUrl.toString(), {}, 0, 15_000);
+          type FbPostItem = {
+            id: string;
+            message?: string;
+            story?: string;
+            full_picture?: string;
+            created_time?: string;
+            permalink_url?: string;
+            shares?: { count?: number };
+            reactions?: { summary?: { total_count?: number } };
+            comments?: { summary?: { total_count?: number } };
+          };
 
-          const fbPosts = (postsRes.data || []).slice(0, 25);
+          let fbPosts: FbPostItem[] = [];
+          const endpoints = [
+            {
+              path: `${META_GRAPH}/${encodeURIComponent(pageId)}/posts`,
+              fields:
+                'id,message,story,full_picture,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)',
+            },
+            {
+              path: `${META_GRAPH}/${encodeURIComponent(pageId)}/published_posts`,
+              fields: 'id,message,story,full_picture,created_time,permalink_url,shares',
+            },
+            {
+              path: `${META_GRAPH}/${encodeURIComponent(pageId)}/posts`,
+              fields: 'id,message,story,full_picture,created_time,permalink_url',
+            },
+          ];
+
+          for (const ep of endpoints) {
+            try {
+              const postsUrl = new URL(ep.path);
+              postsUrl.searchParams.set('fields', ep.fields);
+              postsUrl.searchParams.set('limit', '25');
+              postsUrl.searchParams.set('access_token', pageToken);
+              const postsRes = await fetchJsonWithRetry<{ data?: FbPostItem[] }>(
+                postsUrl.toString(),
+                {},
+                0,
+                15_000
+              );
+              if (Array.isArray(postsRes.data)) {
+                fbPosts = postsRes.data.slice(0, 25);
+                break;
+              }
+            } catch {
+              // Try next endpoint / lighter field set
+            }
+          }
+
           await mapWithConcurrency(fbPosts, 6, async (post) => {
             let postViews = 0;
             let postReach = 0;
-            try {
-              const pInsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(post.id)}/insights`);
-              pInsUrl.searchParams.set('metric', 'post_impressions_unique,post_media_view');
-              pInsUrl.searchParams.set('access_token', pageToken);
-              const pInsRes = await fetchJsonWithRetry<{
-                data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
-              }>(pInsUrl.toString(), {}, 0, 12_000);
-              for (const m of pInsRes.data || []) {
-                const v = Math.round(Number(m.values?.[0]?.value || 0));
-                if (m.name === 'post_media_view') postViews = v;
-                else if (m.name === 'post_impressions_unique') postReach = v;
+            const insightAttempts = [
+              'post_media_view,post_impressions_unique',
+              'post_media_view',
+              'post_impressions_unique',
+              'post_impressions',
+            ];
+            for (const metricList of insightAttempts) {
+              try {
+                const pInsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(post.id)}/insights`);
+                pInsUrl.searchParams.set('metric', metricList);
+                pInsUrl.searchParams.set('access_token', pageToken);
+                const pInsRes = await fetchJsonWithRetry<{
+                  data?: Array<{ name: string; values?: Array<{ value?: number }> }>;
+                }>(pInsUrl.toString(), {}, 0, 12_000);
+                for (const m of pInsRes.data || []) {
+                  const v = Math.round(Number(m.values?.[0]?.value || 0));
+                  if (m.name === 'post_media_view') postViews = Math.max(postViews, v);
+                  else if (m.name === 'post_impressions_unique') postReach = Math.max(postReach, v);
+                  else if (m.name === 'post_impressions') postViews = Math.max(postViews, v);
+                }
+                if (postViews > 0 || postReach > 0) break;
+              } catch {
+                // Try next supported post insight metric
               }
-            } catch {
-              // Keep reactions/comments/shares from the post object
             }
 
             const likes = Math.round(Number(post.reactions?.summary?.total_count || 0));
@@ -724,7 +762,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
               currency,
               impressions,
               reach: postReach,
-              videoViews: 0,
+              videoViews: postViews,
               engagements,
               reactions: likes,
               comments,
