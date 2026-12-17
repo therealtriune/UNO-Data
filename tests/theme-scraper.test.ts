@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeAndValidateUrl, synthesizeThemeFromSource } from '../src/server/services/theme-scraper.js';
+import {
+  detectSocialPlatform,
+  extractThemeFromImageDataUri,
+  normalizeAndValidateUrl,
+  synthesizeThemeFromSource,
+} from '../src/server/services/theme-scraper.js';
 
 describe('Website brand theme scraper', () => {
   it('validates public URLs and blocks private/internal SSRF addresses', () => {
@@ -125,5 +130,22 @@ describe('Website brand theme scraper', () => {
     expect(result.theme.headerBg).toBe('#0F2C59');
     expect(result.theme.headerText).toBe('#FFFFFF');
     expect(result.theme.pageBg).toBe('#F4F6F9');
+  });
+
+  it('detects social channel URLs and extracts brand theme directly from logo/avatar artwork without host CSS pollution', () => {
+    expect(detectSocialPlatform(new URL('https://www.youtube.com/channel/UCYax2233Xx9_wSqW_mBvddw'))).toBe('youtube');
+    expect(detectSocialPlatform(new URL('https://www.instagram.com/theworsttakesportsshow/'))).toBe('instagram');
+    expect(detectSocialPlatform(new URL('https://keckmedicine.org/'))).toBeNull();
+
+    // Synthesize theme directly from an inline SVG logo (black + crimson red + white, like Worst Take)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#000000"/><path d="M20 40 L90 160 L140 40" fill="#C80000"/><rect x="130" y="50" width="40" height="40" fill="#FFFFFF"/></svg>`;
+    const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf-8').toString('base64')}`;
+    const res = extractThemeFromImageDataUri(dataUri, 'Worst Take Sports Show');
+
+    expect(res.meta.brandName).toBe('Worst Take Sports Show');
+    expect(res.theme.accentPrimary).toBe('#C80000');
+    expect(res.theme.logoUrl).toBe(dataUri);
+    expect(res.theme.palette.length).toBe(6);
+    expect(res.theme.palette[0]).toBe('#C80000');
   });
 });

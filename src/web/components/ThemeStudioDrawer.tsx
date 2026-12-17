@@ -25,6 +25,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
   onClose,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const brandImgRef = useRef<HTMLInputElement | null>(null);
   const [siteUrl, setSiteUrl] = useState('');
   const [scraping, setScraping] = useState(false);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
@@ -45,6 +46,19 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
     onChangeTheme({ ...theme, ...patch });
   };
 
+  const applyExtractedResult = (res: Awaited<ReturnType<typeof api.extractDashboardTheme>>) => {
+    setPreviousTheme(theme);
+    setScrapedMeta(res.meta);
+    onChangeTheme({
+      ...res.theme,
+      logoUrl: res.theme.logoUrl || res.meta.logoUrl || theme.logoUrl,
+      brandName: theme.brandName || '',
+      footerText: theme.footerText || '',
+      headerSubtitle: theme.headerSubtitle,
+      headerEyebrow: theme.headerEyebrow,
+    });
+  };
+
   const handleScrapeTheme = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!siteUrl.trim() || scraping) return;
@@ -52,23 +66,38 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
     setScrapeError(null);
     try {
       const res = await api.extractDashboardTheme(siteUrl.trim());
-      setPreviousTheme(theme);
-      setScrapedMeta(res.meta);
-      // Apply scraped palette, surfaces, header banner, typography, corner radius, AND detected site logo
-      // (still keeps Header Brand Name and Footer Text empty unless user entered them)
-      onChangeTheme({
-        ...res.theme,
-        logoUrl: res.theme.logoUrl || res.meta.logoUrl || theme.logoUrl,
-        brandName: theme.brandName || '',
-        footerText: theme.footerText || '',
-        headerSubtitle: theme.headerSubtitle,
-        headerEyebrow: theme.headerEyebrow,
-      });
+      applyExtractedResult(res);
     } catch (err) {
-      setScrapeError(err instanceof Error ? err.message : 'Could not extract theme from that website.');
+      setScrapeError(err instanceof Error ? err.message : 'Could not extract theme from that URL.');
     } finally {
       setScraping(false);
     }
+  };
+
+  const handleScrapeFromImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 500_000) {
+      setScrapeError('Please choose a logo or profile picture under 500 KB (PNG, JPG, or SVG).');
+      return;
+    }
+    setScraping(true);
+    setScrapeError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        if (typeof reader.result !== 'string') return;
+        const label = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+        const res = await api.extractDashboardThemeFromImage(reader.result, label);
+        applyExtractedResult(res);
+      } catch (err) {
+        setScrapeError(err instanceof Error ? err.message : 'Could not extract colors from that image.');
+      } finally {
+        setScraping(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -132,7 +161,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
             </span>
           </div>
 
-          {/* Match Website Brand Theme from URL */}
+          {/* Match Website Brand Theme from URL or Uploaded Logo/Profile Pic */}
           <div
             className="field-group"
             style={{
@@ -143,17 +172,36 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
               gap: 8,
             }}
           >
-            <div className="flex-row" style={{ gap: 6 }}>
-              <Globe size={14} style={{ color: 'var(--coral)' }} />
-              <label className="field-label" style={{ margin: 0 }}>
-                Match Theme &amp; Logo from Website URL
-              </label>
+            <div className="flex-between" style={{ gap: 6 }}>
+              <div className="flex-row" style={{ gap: 6 }}>
+                <Globe size={14} style={{ color: 'var(--coral)' }} />
+                <label className="field-label" style={{ margin: 0 }}>
+                  Match Brand Theme &amp; Logo
+                </label>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '2px 7px', fontSize: 11.5 }}
+                disabled={scraping}
+                onClick={() => brandImgRef.current?.click()}
+                title="Upload a logo or profile picture to extract its brand colors and apply it to the report"
+              >
+                <Upload size={11} /> From Logo / Pic
+              </button>
+              <input
+                ref={brandImgRef}
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleScrapeFromImage(e)}
+              />
             </div>
             <form onSubmit={(e) => void handleScrapeTheme(e)} style={{ display: 'flex', gap: 6 }}>
               <input
                 className="input"
                 style={{ flex: 1, fontSize: 12.5, padding: '7px 10px' }}
-                placeholder="e.g. keckmedicine.org"
+                placeholder="Website or YouTube channel URL…"
                 value={siteUrl}
                 onChange={(e) => setSiteUrl(e.target.value)}
                 disabled={scraping}
@@ -169,7 +217,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
               </button>
             </form>
             <span className="field-help" style={{ margin: 0 }}>
-              Extracts the site&apos;s logo, brand colors, header banner, light/dark surface, typography, and corner style and applies them straight to this report.
+              Pulls the logo or channel profile pic, brand colors, header banner, and typography from any website, YouTube channel, or uploaded logo image.
             </span>
 
             {scrapeError && (

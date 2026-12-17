@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   Wand2,
   X,
 } from 'lucide-react';
@@ -491,48 +492,77 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     }
   };
 
+  const applyExtractedBrand = async (res: Awaited<ReturnType<typeof api.extractDashboardTheme>>) => {
+    const nextBrand = {
+      ...res.theme,
+      brandName: res.meta.brandName || res.theme.brandName,
+      logoUrl: res.theme.logoUrl || res.meta.logoUrl || undefined,
+      logoOriginalUrl: res.meta.logoOriginalUrl,
+      headingFont: res.meta.headingFont,
+      bodyFont: res.meta.bodyFont,
+      googleFontsUrl: res.meta.googleFontsUrl || undefined,
+      headerBg: res.meta.headerBg || undefined,
+      headerText: res.meta.headerText || undefined,
+      mode: res.meta.mode,
+      sourceUrl: res.meta.url,
+    };
+    setBrandContext(nextBrand);
+    if (draft) {
+      try {
+        const updated = await api.updateDashboard(draft.id, {
+          theme: {
+            ...res.theme,
+            logoUrl: res.theme.logoUrl || res.meta.logoUrl || draft.theme?.logoUrl,
+          },
+        });
+        setDraft(updated.dashboard);
+        setDashboards((prev) => prev.map((d) => (d.id === updated.dashboard.id ? updated.dashboard : d)));
+      } catch {
+        // Non-fatal if theme save fails; brandContext is still ready for generation
+      }
+    }
+    onToast(
+      `Matched ${res.meta.brandName || res.meta.url}${res.meta.logoUrl ? ' (logo & theme ready)' : ' (theme ready)'}!`,
+      'success'
+    );
+  };
+
   const handleExtractBrand = async () => {
     if (!brandUrlInput.trim()) return;
     setExtractingBrand(true);
     try {
       const res = await api.extractDashboardTheme(brandUrlInput.trim());
-      const nextBrand = {
-        ...res.theme,
-        brandName: res.meta.brandName || res.theme.brandName,
-        logoUrl: res.theme.logoUrl || res.meta.logoUrl || undefined,
-        logoOriginalUrl: res.meta.logoOriginalUrl,
-        headingFont: res.meta.headingFont,
-        bodyFont: res.meta.bodyFont,
-        googleFontsUrl: res.meta.googleFontsUrl || undefined,
-        headerBg: res.meta.headerBg || undefined,
-        headerText: res.meta.headerText || undefined,
-        mode: res.meta.mode,
-        sourceUrl: res.meta.url,
-      };
-      setBrandContext(nextBrand);
-      if (draft) {
-        try {
-          const updated = await api.updateDashboard(draft.id, {
-            theme: {
-              ...res.theme,
-              logoUrl: res.theme.logoUrl || res.meta.logoUrl || draft.theme?.logoUrl,
-            },
-          });
-          setDraft(updated.dashboard);
-          setDashboards((prev) => prev.map((d) => (d.id === updated.dashboard.id ? updated.dashboard : d)));
-        } catch {
-          // Non-fatal if theme save fails; brandContext is still ready for generation
-        }
-      }
-      onToast(
-        `Matched ${res.meta.brandName || res.meta.url}${res.meta.logoUrl ? ' (logo & theme ready)' : ' (theme ready)'}!`,
-        'success'
-      );
+      await applyExtractedBrand(res);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to extract website theme', 'error');
     } finally {
       setExtractingBrand(false);
     }
+  };
+
+  const handleExtractBrandFromImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 500_000) {
+      onToast('Please choose a logo or profile picture under 500 KB (PNG, JPG, or SVG).', 'error');
+      return;
+    }
+    setExtractingBrand(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        if (typeof reader.result !== 'string') return;
+        const label = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+        const res = await api.extractDashboardThemeFromImage(reader.result, label);
+        await applyExtractedBrand(res);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Could not extract colors from that image', 'error');
+      } finally {
+        setExtractingBrand(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleGenerate = async (
@@ -1491,14 +1521,14 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </button>
             </div>
 
-            {/* Brand Website Extractor Strip (shared across Chat & BYO) */}
+            {/* Brand Website / Channel / Logo Extractor Strip (shared across Chat & BYO) */}
             {studioTab !== 'code' && (
               <div className="ai-brand-strip">
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 5 }}>
                   <input
                     className="input"
-                    style={{ fontSize: 12, padding: '6px 9px', flex: 1 }}
-                    placeholder="Optional: match client brand URL (e.g. nike.com)"
+                    style={{ fontSize: 12, padding: '6px 9px', flex: 1, minWidth: 0 }}
+                    placeholder="Website or YouTube channel URL…"
                     value={brandUrlInput}
                     onChange={(e) => setBrandUrlInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1516,6 +1546,20 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   >
                     <Globe size={12} /> {extractingBrand ? '…' : 'Pull'}
                   </button>
+                  <label
+                    className="btn btn-secondary btn-sm"
+                    style={{ cursor: extractingBrand ? 'wait' : 'pointer', margin: 0, padding: '6px 8px' }}
+                    title="Upload a client logo or profile pic (PNG, JPG, SVG) to extract brand colors and apply the logo"
+                  >
+                    <Upload size={12} />
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml"
+                      style={{ display: 'none' }}
+                      disabled={extractingBrand}
+                      onChange={handleExtractBrandFromImage}
+                    />
+                  </label>
                 </div>
                 {brandContext && (
                   <div

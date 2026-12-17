@@ -1,4 +1,10 @@
 import { DEFAULT_DASHBOARD_THEME, type DashboardFontFamily, type DashboardTheme } from '../../shared/dashboards.js';
+import {
+  extractColorsFromDataUri,
+  extractColorsFromImageBuffer,
+  type ImageColorCluster,
+  type ImagePaletteAnalysis,
+} from './image-palette.js';
 
 export interface ExtractedThemeResult {
   theme: DashboardTheme;
@@ -35,6 +41,7 @@ interface LogoCandidate {
   url: string;
   score: number;
   source: string;
+  variant?: 'light' | 'dark' | 'neutral';
 }
 
 const FETCH_HEADERS = {
@@ -51,7 +58,7 @@ const CSS_HEADERS = {
 
 const IMAGE_HEADERS = {
   'User-Agent': FETCH_HEADERS['User-Agent'],
-  Accept: 'image/svg+xml,image/png,image/webp,image/jpeg,image/*,*/*;q=0.8',
+  Accept: 'image/png,image/jpeg,image/svg+xml,image/webp,image/*,*/*;q=0.8',
 };
 
 // Third-party social/platform icon colors that often appear in footers and shouldn't hijack a site's brand palette
@@ -66,6 +73,22 @@ const SOCIAL_NOISE_HEXES = new Set([
   '#E60023', // Pinterest
   '#E4405F', // Instagram pink
   '#1DB954', // Spotify
+]);
+
+// WordPress Gutenberg's 12 built-in core preset slugs (should be ignored; custom site theme.json slugs should be KEPT!)
+const WP_CORE_PRESET_SLUGS = new Set([
+  'black',
+  'cyan-bluish-gray',
+  'white',
+  'pale-pink',
+  'vivid-red',
+  'luminous-vivid-orange',
+  'luminous-vivid-amber',
+  'light-green-cyan',
+  'vivid-green-cyan',
+  'pale-cyan-blue',
+  'vivid-cyan-blue',
+  'vivid-purple',
 ]);
 
 // Common Tailwind background utility classes for body/header detection
@@ -101,7 +124,7 @@ const TAILWIND_BG_MAP: Record<string, string> = {
 export function normalizeAndValidateUrl(rawInput: string): URL {
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    throw new Error('Please enter a website URL (e.g. keckmedicine.org).');
+    throw new Error('Please enter a website or channel URL (e.g. keckmedicine.org).');
   }
   const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   let parsed: URL;
@@ -127,7 +150,6 @@ export function normalizeAndValidateUrl(rawInput: string): URL {
     throw new Error('Please enter a public website domain.');
   }
 
-  // Reject raw private/loopback/link-local IPv4 & IPv6 literals
   if (isBlockedIpLiteral(host)) {
     throw new Error('Private or internal network addresses cannot be scanned.');
   }
@@ -153,6 +175,21 @@ function isBlockedIpLiteral(host: string): boolean {
   if (a === 192 && b === 168) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   return false;
+}
+
+type SocialPlatform = 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'twitch' | 'threads';
+
+export function detectSocialPlatform(url: URL): SocialPlatform | null {
+  const h = url.hostname.replace(/^www\.|^m\./i, '').toLowerCase();
+  if (h === 'youtube.com' || h === 'youtu.be') return 'youtube';
+  if (h === 'instagram.com') return 'instagram';
+  if (h === 'facebook.com' || h === 'fb.com') return 'facebook';
+  if (h === 'tiktok.com') return 'tiktok';
+  if (h === 'x.com' || h === 'twitter.com') return 'x';
+  if (h === 'linkedin.com') return 'linkedin';
+  if (h === 'twitch.tv') return 'twitch';
+  if (h === 'threads.net' || h === 'threads.com') return 'threads';
+  return null;
 }
 
 // -----------------------------------------------------------------------------
@@ -279,12 +316,11 @@ const NAMED_COLORS: Record<string, string> = {
 
 function parseColorToken(raw: string, varMap?: Map<string, Rgb>, depth = 0): Rgb | null {
   if (!raw || depth > 4) return null;
-  let s = raw.trim().replace(/\s*!important\s*$/i, '').trim().toLowerCase();
+  const s = raw.trim().replace(/\s*!important\s*$/i, '').trim().toLowerCase();
   if (!s || s === 'transparent' || s === 'inherit' || s === 'initial' || s === 'none' || s === 'currentcolor') {
     return null;
   }
 
-  // Resolve CSS var(--name) or var(--name, fallback)
   const varMatch = /^var\(\s*(--[a-z0-9_-]+)\s*(?:,\s*([^)]+))?\)$/i.exec(s);
   if (varMatch) {
     const varName = varMatch[1].toLowerCase();
@@ -293,7 +329,6 @@ function parseColorToken(raw: string, varMap?: Map<string, Rgb>, depth = 0): Rgb
     return null;
   }
 
-  // Handle rgb(var(--x) / 0.9) or rgba(var(--x), 1)
   const fnVarMatch = /^(rgba?|hsla?)\(\s*var\(\s*(--[a-z0-9_-]+)\s*\)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(s);
   if (fnVarMatch) {
     const varName = fnVarMatch[2].toLowerCase();
@@ -341,7 +376,6 @@ function parseColorToken(raw: string, varMap?: Map<string, Rgb>, depth = 0): Rgb
     }
   }
 
-  // Modern Tailwind/Shopify raw RGB triplets inside CSS custom properties: "153 0 0" or "153, 0, 0"
   const rawTriplet = /^(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})$/.exec(s);
   if (rawTriplet) {
     const r = Number(rawTriplet[1]);
@@ -350,7 +384,6 @@ function parseColorToken(raw: string, varMap?: Map<string, Rgb>, depth = 0): Rgb
     if (r <= 255 && g <= 255 && b <= 255) return { r, g, b };
   }
 
-  // Raw HSL triplet in Shadcn/Tailwind custom properties: "222.2 84% 4.9%"
   const rawHslTriplet = /^([\d.]+)\s+([\d.]+)%\s+([\d.]+)%$/.exec(s);
   if (rawHslTriplet) {
     const h = parseFloat(rawHslTriplet[1]);
@@ -364,27 +397,87 @@ function parseColorToken(raw: string, varMap?: Map<string, Rgb>, depth = 0): Rgb
   return null;
 }
 
+/**
+ * Preserves authentic site brand colors (e.g. coral #FA6F61, gold #E8A33D) without distorting their hue.
+ * Only nudges lightness when a color is genuinely washed out (contrast < 2.2 on surface).
+ */
 function ensureReadableAccent(hex: string, surfaceBg: Rgb, isDark: boolean): string {
   const rgb = hexToRgb(hex);
   if (!rgb) return hex;
-  // Preserve exact site brand color whenever contrast is already solid (>= 3.0)
-  if (contrastRatio(rgb, surfaceBg) >= 3.0) return rgbToHex(rgb);
+  if (contrastRatio(rgb, surfaceBg) >= 2.2) return rgbToHex(rgb);
   const hsl = rgbToHsl(rgb);
   let nextL = hsl.l;
-  for (let i = 0; i < 14; i++) {
-    nextL = isDark ? clamp(nextL + 0.04, 0.45, 0.8) : clamp(nextL - 0.04, 0.2, 0.56);
-    const candidate = hslToRgb({ h: hsl.h, s: Math.max(hsl.s, 0.42), l: nextL });
-    if (contrastRatio(candidate, surfaceBg) >= 3.1) {
+  for (let i = 0; i < 12; i++) {
+    nextL = isDark ? clamp(nextL + 0.04, 0.45, 0.8) : clamp(nextL - 0.04, 0.24, 0.54);
+    const candidate = hslToRgb({ h: hsl.h, s: hsl.s, l: nextL });
+    if (contrastRatio(candidate, surfaceBg) >= 2.6) {
       return rgbToHex(candidate);
     }
   }
-  return rgbToHex(hslToRgb({ h: hsl.h, s: Math.max(hsl.s, 0.42), l: isDark ? 0.65 : 0.36 }));
+  return rgbToHex(hslToRgb({ h: hsl.h, s: hsl.s, l: isDark ? 0.64 : 0.4 }));
 }
 
 function pickContrastingText(bg: Rgb): string {
   const white = { r: 255, g: 255, b: 255 };
   const dark = { r: 17, g: 24, b: 39 };
   return contrastRatio(white, bg) >= contrastRatio(dark, bg) ? '#FFFFFF' : '#111827';
+}
+
+/**
+ * Builds a cohesive, on-brand 6-color chart palette from the extracted brand colors.
+ * Never invents unrelated rainbow hues (like neon green on a red/black brand) — instead derives
+ * tasteful tonal shades, warm/cool brand complements, and sleek dark/slate accents.
+ */
+function buildHarmoniousPalette(
+  accentPrimary: string,
+  accentSecondary: string,
+  extraChromatics: string[],
+  cardRgb: Rgb,
+  isDark: boolean
+): string[] {
+  const palette: string[] = [accentPrimary];
+  const pushUnique = (hex: string) => {
+    if (palette.length >= 6) return;
+    const rgb = hexToRgb(hex);
+    if (!rgb) return;
+    const tooClose = palette.some((existing) => {
+      const eRgb = hexToRgb(existing);
+      return eRgb ? colorDistance(eRgb, rgb) < 36 : false;
+    });
+    if (!tooClose) palette.push(rgbToHex(rgb));
+  };
+
+  pushUnique(accentSecondary);
+  for (const hex of extraChromatics) {
+    pushUnique(ensureReadableAccent(hex, cardRgb, isDark));
+  }
+
+  // Fill remaining slots with tasteful tonal & neutral/slate derivations of primary (NOT random +150° green!)
+  const pRgb = hexToRgb(accentPrimary) || { r: 200, g: 0, b: 0 };
+  const pHsl = rgbToHsl(pRgb);
+  const tonalFallbacks: string[] = [
+    // Deep rich shade of primary
+    rgbToHex(hslToRgb({ h: pHsl.h, s: clamp(pHsl.s * 0.9, 0.35, 0.85), l: isDark ? 0.42 : 0.28 })),
+    // Lighter vibrant tint of primary
+    rgbToHex(hslToRgb({ h: pHsl.h, s: clamp(pHsl.s * 0.78, 0.35, 0.8), l: isDark ? 0.7 : 0.56 })),
+    // Sleek charcoal/slate anchor
+    isDark ? '#94A3B8' : '#334155',
+    // Warm analogous accent (+30°)
+    rgbToHex(hslToRgb({ h: (pHsl.h + 32) % 360, s: clamp(pHsl.s * 0.72, 0.35, 0.75), l: isDark ? 0.62 : 0.45 })),
+    // Muted cool slate
+    isDark ? '#64748B' : '#64748B',
+    // Analogous -28°
+    rgbToHex(hslToRgb({ h: (pHsl.h - 28 + 360) % 360, s: clamp(pHsl.s * 0.72, 0.35, 0.75), l: isDark ? 0.6 : 0.44 })),
+  ];
+
+  for (const fb of tonalFallbacks) {
+    if (palette.length >= 6) break;
+    pushUnique(fb);
+  }
+  while (palette.length < 6) {
+    palette.push(DEFAULT_DASHBOARD_THEME.palette[palette.length % DEFAULT_DASHBOARD_THEME.palette.length]);
+  }
+  return palette.slice(0, 6);
 }
 
 // -----------------------------------------------------------------------------
@@ -425,7 +518,6 @@ function pickBestFromSrcset(srcset: string | null | undefined, baseUrl: URL): st
     .filter((e): e is { url: string; weight: number } => Boolean(e));
 
   if (entries.length === 0) return null;
-  // Prefer crisp medium-high resolution (not 4000w giant banners, not tiny 16w thumbnails)
   entries.sort((a, b) => {
     const aIdeal = a.weight >= 120 && a.weight <= 1200 ? 1 : 0;
     const bIdeal = b.weight >= 120 && b.weight <= 1200 ? 1 : 0;
@@ -464,22 +556,37 @@ function extractTagBlocks(html: string, tagName: string, limit = 6): string[] {
   return out;
 }
 
-function extractBrandName(html: string, baseUrl: URL): string {
-  // 1. JSON-LD Organization / WebSite name
-  const jsonLdNames = extractJsonLdInfo(html, baseUrl).names;
-  for (const name of jsonLdNames) {
-    if (name.length >= 2 && name.length <= 50) return name;
-  }
-
+function getMetaContent(html: string, names: string[]): string | null {
+  const wanted = new Set(names.map((n) => n.toLowerCase()));
   const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
   for (const tag of metaTags) {
-    const prop = (getAttr(tag, 'property') || getAttr(tag, 'name') || '').toLowerCase();
-    if (prop === 'og:site_name' || prop === 'application-name') {
+    const key = (getAttr(tag, 'property') || getAttr(tag, 'name') || '').toLowerCase();
+    if (wanted.has(key)) {
       const content = getAttr(tag, 'content');
-      if (content && content.length >= 2 && content.length <= 60) {
-        return content;
-      }
+      if (content && content.trim()) return content.trim();
     }
+  }
+  return null;
+}
+
+function cleanSocialProfileTitle(raw: string): string {
+  return raw
+    .replace(/\s*[-|•·]\s*(YouTube|Instagram|Facebook|TikTok|LinkedIn|Twitch|X|Twitter).*$/i, '')
+    .replace(/\s*\(@[^)]+\)\s*•?\s*Instagram.*$/i, '')
+    .replace(/\s+on\s+(Instagram|TikTok|X|Facebook)\s*$/i, '')
+    .trim();
+}
+
+function extractBrandName(html: string, baseUrl: URL): string {
+  const jsonLdNames = extractJsonLdInfo(html, baseUrl).names;
+  for (const name of jsonLdNames) {
+    const cleaned = name.replace(/^(.+?)\s+-\s+\1$/i, '$1').trim();
+    if (cleaned.length >= 2 && cleaned.length <= 50) return cleaned;
+  }
+
+  const ogSite = getMetaContent(html, ['og:site_name', 'application-name']);
+  if (ogSite && ogSite.length >= 2 && ogSite.length <= 60) {
+    return ogSite;
   }
 
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
@@ -506,7 +613,7 @@ function extractBrandName(html: string, baseUrl: URL): string {
 }
 
 // -----------------------------------------------------------------------------
-// JSON-LD Structured Data Extraction (Official Organization Logos & Brand Name)
+// JSON-LD Structured Data Extraction
 // -----------------------------------------------------------------------------
 
 function extractJsonLdInfo(html: string, baseUrl: URL): { logos: string[]; names: string[] } {
@@ -553,10 +660,9 @@ function extractJsonLdInfo(html: string, baseUrl: URL): { logos: string[]; names
     const inner = script.replace(/^<script\b[^>]*>|<\/script>$/gi, '').trim();
     if (!inner || inner.length > 300_000) continue;
     try {
-      const parsed = JSON.parse(inner);
-      visit(parsed);
+      visit(JSON.parse(inner));
     } catch {
-      // Ignore invalid JSON-LD
+      // Ignore malformed JSON-LD
     }
   }
 
@@ -571,13 +677,12 @@ function inlineSvgToDataUri(svgRaw: string, fallbackInkHex: string): string | nu
   const trimmed = svgRaw.trim();
   if (!trimmed.toLowerCase().startsWith('<svg') || trimmed.length > 90_000) return null;
 
-  // Reject tiny UI icons (hamburger menus, search magnifiers, chevrons, social icons)
   const openTagMatch = /^<svg\b[^>]*>/i.exec(trimmed);
   if (!openTagMatch) return null;
   const openTag = openTagMatch[0];
   const clsId = `${getAttr(openTag, 'class') || ''} ${getAttr(openTag, 'id') || ''} ${getAttr(openTag, 'aria-label') || ''}`.toLowerCase();
 
-  if (/\b(menu|hamburger|search|close|caret|chevron|arrow|cart|bag|user|account|facebook|twitter|instagram|youtube|linkedin|tiktok|pinterest)\b/.test(clsId)) {
+  if (/\b(menu|hamburger|search|close|caret|chevron|arrow|cart|bag|user|account|sun|moon|theme-icon|facebook|twitter|instagram|youtube|linkedin|tiktok|pinterest)\b/.test(clsId)) {
     return null;
   }
 
@@ -587,12 +692,10 @@ function inlineSvgToDataUri(svgRaw: string, fallbackInkHex: string): string | nu
     return null;
   }
 
-  // Must actually contain drawing primitives (skip empty <use> sprite references that won't render standalone)
   const hasPrimitives = /<(?:path|rect|circle|ellipse|polygon|polyline|text|g)\b/i.test(trimmed);
   const onlyUseRef = /<use\b/i.test(trimmed) && !/<(?:path|rect|circle|polygon|text)\b/i.test(trimmed);
   if (!hasPrimitives || onlyUseRef) return null;
 
-  // Ensure xmlns and viewBox
   let normalized = trimmed
     .replace(/<script\b[\s\S]*?<\/script>/gi, '')
     .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
@@ -607,14 +710,15 @@ function inlineSvgToDataUri(svgRaw: string, fallbackInkHex: string): string | nu
 }
 
 // -----------------------------------------------------------------------------
-// Ranked Multi-Source Logo Candidate Extractor
+// Ranked Multi-Source Logo Candidate Extractor (with Dark/Light Variant Awareness)
 // -----------------------------------------------------------------------------
 
 function extractLogoCandidates(
   html: string,
   baseUrl: URL,
   brandName: string,
-  svgFallbackInk: string
+  svgFallbackInk: string,
+  preferDarkSurfaceLogo: boolean
 ): LogoCandidate[] {
   const candidates: LogoCandidate[] = [];
   const seen = new Set<string>();
@@ -624,13 +728,17 @@ function extractLogoCandidates(
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length >= 3);
 
-  const pushCandidate = (url: string | null, score: number, source: string) => {
+  const pushCandidate = (url: string | null, score: number, source: string, variant: 'light' | 'dark' | 'neutral' = 'neutral') => {
     if (!url || seen.has(url)) return;
     seen.add(url);
-    candidates.push({ url, score, source });
+    candidates.push({ url, score, source, variant });
   };
 
-  const scoreImgTag = (tag: string, inHeader: boolean, inHomeLink: boolean): { url: string; score: number } | null => {
+  const scoreImgTag = (
+    tag: string,
+    inHeader: boolean,
+    inHomeLink: boolean
+  ): { url: string; score: number; variant: 'light' | 'dark' | 'neutral' } | null => {
     const rawSrc =
       getAttr(tag, 'src') ||
       getAttr(tag, 'data-src') ||
@@ -656,7 +764,6 @@ function extractLogoCandidates(
       return null;
     }
 
-    // Reject tiny 1x1 tracking images
     const w = parseInt(getAttr(tag, 'width') || '', 10);
     const h = parseInt(getAttr(tag, 'height') || '', 10);
     if ((Number.isFinite(w) && w <= 4) || (Number.isFinite(h) && h <= 4)) return null;
@@ -672,20 +779,26 @@ function extractLogoCandidates(
     if (/\.svg(\?|$)/i.test(lowerUrl)) score += 14;
     else if (/\.png(\?|$)/i.test(lowerUrl)) score += 8;
     else if (/\.webp(\?|$)/i.test(lowerUrl)) score += 6;
-    else if (/\.jpe?g(\?|$)/i.test(lowerUrl)) score -= 6; // Logos are rarely JPEGs with solid boxes
+    else if (/\.jpe?g(\?|$)/i.test(lowerUrl)) score -= 4;
 
-    // Slight preference for primary/dark/color logos over explicit white-only variants unless header is dark
-    if (/(?:^|[-_/])(white|inverse|reverse|light)(?:[-_.]|$)/i.test(lowerUrl)) score -= 4;
+    // Detect explicit light-mode vs dark-mode logo pairs (e.g. logo-dark-mode vs logo-light-mode)
+    let variant: 'light' | 'dark' | 'neutral' = 'neutral';
+    if (/logo-dark-mode|(?:^|[-_/])(white|inverse|reverse)(?:[-_.]|$)/i.test(`${cls} ${lowerUrl}`)) {
+      variant = 'dark'; // designed for dark backgrounds
+      score += preferDarkSurfaceLogo ? 12 : -10;
+    } else if (/logo-light-mode|logo-dark(?:\.|-)/i.test(`${cls} ${lowerUrl}`)) {
+      variant = 'light'; // designed for light backgrounds
+      score += preferDarkSurfaceLogo ? -8 : 12;
+    }
 
-    return { url, score };
+    return { url, score, variant };
   };
 
-  // 1. Inspect <header> and <nav> regions first (highest accuracy!)
+  // 1. Inspect <header> and <nav> regions first
   const headerBlocks = [...extractTagBlocks(html, 'header', 4), ...extractTagBlocks(html, 'nav', 3)];
   const headerCombined = headerBlocks.join('\n');
 
   if (headerCombined) {
-    // 1a. Anchor links pointing to home ("/" or brand origin) inside header/nav
     const homeLinks = headerCombined.match(/<a\b[^>]*href\s*=\s*["'](?:\/|https?:\/\/[^"']*?\/?)["'][^>]*>[\s\S]*?<\/a>/gi) || [];
     for (const link of homeLinks.slice(0, 6)) {
       const href = (getAttr(link, 'href') || '').trim();
@@ -697,39 +810,35 @@ function extractLogoCandidates(
         /logo|brand/i.test(link);
       if (!isHome) continue;
 
-      // Check <picture><source> or <img> inside home link
       const imgs = link.match(/<img\b[^>]*>/gi) || [];
-      for (const img of imgs.slice(0, 3)) {
+      for (const img of imgs.slice(0, 4)) {
         const scored = scoreImgTag(img, true, true);
-        if (scored && scored.score >= 30) {
-          pushCandidate(scored.url, scored.score + 15, 'header-home-img');
+        if (scored && scored.score >= 28) {
+          pushCandidate(scored.url, scored.score + 15, 'header-home-img', scored.variant);
         }
       }
 
       const sources = link.match(/<source\b[^>]*>/gi) || [];
       for (const srcTag of sources.slice(0, 3)) {
         const srcUrl = pickBestFromSrcset(getAttr(srcTag, 'srcset'), baseUrl);
-        if (srcUrl) pushCandidate(srcUrl, 72, 'header-home-picture');
+        if (srcUrl) pushCandidate(srcUrl, 70, 'header-home-picture');
       }
 
-      // Check inline <svg> inside home link
       const svgs = link.match(/<svg\b[\s\S]*?<\/svg>/gi) || [];
       for (const svg of svgs.slice(0, 2)) {
         const dataUri = inlineSvgToDataUri(svg, svgFallbackInk);
-        if (dataUri) pushCandidate(dataUri, 88, 'header-home-svg');
+        if (dataUri) pushCandidate(dataUri, 86, 'header-home-svg');
       }
     }
 
-    // 1b. Any <img> inside <header>/<nav>
     const headerImgs = headerCombined.match(/<img\b[^>]*>/gi) || [];
     for (const img of headerImgs.slice(0, 16)) {
       const scored = scoreImgTag(img, true, false);
-      if (scored && scored.score >= 34) {
-        pushCandidate(scored.url, scored.score, 'header-img');
+      if (scored && scored.score >= 32) {
+        pushCandidate(scored.url, scored.score, 'header-img', scored.variant);
       }
     }
 
-    // 1c. Any logo-classed inline <svg> inside <header>/<nav>
     const headerSvgs = headerCombined.match(/<svg\b[\s\S]*?<\/svg>/gi) || [];
     for (const svg of headerSvgs.slice(0, 8)) {
       const openTag = /^<svg\b[^>]*>/i.exec(svg)?.[0] || '';
@@ -744,29 +853,23 @@ function extractLogoCandidates(
   const jsonLd = extractJsonLdInfo(html, baseUrl);
   for (const logoUrl of jsonLd.logos) {
     const bonus = /\.svg(\?|$)/i.test(logoUrl) ? 10 : /\.png(\?|$)/i.test(logoUrl) ? 6 : 0;
-    pushCandidate(logoUrl, 78 + bonus, 'json-ld');
+    pushCandidate(logoUrl, 76 + bonus, 'json-ld');
   }
 
-  // 3. Page-wide <img> tags (top 80)
+  // 3. Page-wide <img> tags
   const imgTags = html.match(/<img\b[^>]*>/gi) || [];
   for (const tag of imgTags.slice(0, 80)) {
     const scored = scoreImgTag(tag, false, false);
     if (scored && scored.score >= 28) {
-      pushCandidate(scored.url, scored.score, 'page-img');
+      pushCandidate(scored.url, scored.score, 'page-img', scored.variant);
     }
   }
 
   // 4. Meta og:logo
-  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
-  for (const tag of metaTags) {
-    const prop = (getAttr(tag, 'property') || getAttr(tag, 'name') || '').toLowerCase();
-    if (prop === 'og:logo' || prop === 'twitter:image:logo') {
-      const url = resolveAssetUrl(getAttr(tag, 'content'), baseUrl);
-      if (url) pushCandidate(url, 65, 'meta-logo');
-    }
-  }
+  const ogLogo = resolveAssetUrl(getMetaContent(html, ['og:logo', 'twitter:image:logo']), baseUrl);
+  if (ogLogo) pushCandidate(ogLogo, 65, 'meta-logo');
 
-  // 5. High-resolution link icons (apple-touch-icon, SVG favicon, >= 96px PNG icon)
+  // 5. High-resolution link icons (apple-touch-icon, SVG icon, large PNG icon)
   const linkTags = html.match(/<link\b[^>]*>/gi) || [];
   for (const tag of linkTags) {
     const rel = (getAttr(tag, 'rel') || '').toLowerCase();
@@ -785,6 +888,10 @@ function extractLogoCandidates(
     pushCandidate(url, score, 'link-icon');
   }
 
+  // 6. Last-resort fallback: og:image (if site has no explicit logo/touch-icon)
+  const ogImg = resolveAssetUrl(getMetaContent(html, ['og:image', 'twitter:image']), baseUrl);
+  if (ogImg) pushCandidate(ogImg, 12, 'og-image-fallback');
+
   candidates.sort((a, b) => b.score - a.score);
   return candidates;
 }
@@ -794,7 +901,7 @@ function extractLogoCandidates(
 // -----------------------------------------------------------------------------
 
 const NOISE_STYLESHEET_RE =
-  /fonts\.googleapis\.com|font-awesome|fontawesome|bootstrap-icons|wp-block-library|wp-includes\/css|woocommerce|elementor-icons|eicons|swiper|slick-theme|slick\.css|owl\.carousel|animate\.min\.css|normalize\.css|cookie|onetrust|cookiebot|hubspot|intercom|zendesk|recaptcha|magnific-popup|fancybox|lightbox|dashicons|genericons/i;
+  /fonts\.googleapis\.com|font-awesome|fontawesome|bootstrap-icons|wp-block-library|wp-includes\/css|woocommerce|elementor-icons|eicons|swiper|slick-theme|slick\.css|owl\.carousel|animate\.min\.css|normalize\.css|cookie|onetrust|cookiebot|complianz|hubspot|intercom|zendesk|recaptcha|magnific-popup|fancybox|lightbox|dashicons|genericons|revslider|fotorama|paypal/i;
 
 function extractStylesheetUrls(html: string, baseUrl: URL): string[] {
   const candidates: Array<{ url: string; priority: number }> = [];
@@ -805,6 +912,8 @@ function extractStylesheetUrls(html: string, baseUrl: URL): string[] {
     const resolved = resolveAssetUrl(rawHref, baseUrl);
     if (!resolved || seen.has(resolved)) return;
     if (NOISE_STYLESHEET_RE.test(resolved)) return;
+    // Skip WordPress third-party plugins (keep wp-content/themes and Elementor kit/post CSS!)
+    if (/\/wp-content\/plugins\//i.test(resolved)) return;
     seen.add(resolved);
 
     let priority = 10;
@@ -813,12 +922,12 @@ function extractStylesheetUrls(html: string, baseUrl: URL): string[] {
       const h = parsed.hostname.replace(/^www\./i, '').toLowerCase();
       if (h === siteHost || h.endsWith(`.${siteHost}`)) priority += 30;
       if (/cdn\.shopify\.com|website-files\.com|squarespace\.com|_next\/static\/css/i.test(resolved)) priority += 25;
+      if (/wp-content\/themes\//i.test(parsed.pathname)) priority += 34;
+      if (/elementor\/css\/(post-|global)/i.test(parsed.pathname)) priority += 28;
       if (/theme|brand|main|app|style|custom|global|site|tokens|variables|design/i.test(parsed.pathname)) priority += 20;
-      if (/wp-content\/themes\//i.test(parsed.pathname)) priority += 28;
-      if (/wp-content\/plugins\//i.test(parsed.pathname)) priority -= 18;
-      if (/bootstrap(?:\.min)?\.css/i.test(parsed.pathname)) priority -= 25;
+      if (/bootstrap(?:\.min)?\.css/i.test(parsed.pathname)) priority -= 30;
     } catch {
-      // keep default priority
+      // keep default
     }
     candidates.push({ url: resolved, priority });
   };
@@ -832,7 +941,6 @@ function extractStylesheetUrls(html: string, baseUrl: URL): string[] {
     }
   }
 
-  // Also discover @import url(...) inside inline <style> tags
   const inlineStyleMatches = html.match(/<style\b[^>]*>([\s\S]*?)<\/style>/gi) || [];
   for (const block of inlineStyleMatches) {
     const importRe = /@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?/gi;
@@ -847,7 +955,7 @@ function extractStylesheetUrls(html: string, baseUrl: URL): string[] {
 }
 
 // -----------------------------------------------------------------------------
-// Typography Extraction (Exact Webfont Names + DashboardFontFamily Bucket)
+// Typography Extraction (Sanitized! No CSS Units/Sizes or Wix Shorthand Junk!)
 // -----------------------------------------------------------------------------
 
 const GENERIC_FONTS = new Set([
@@ -866,6 +974,11 @@ const GENERIC_FONTS = new Set([
   'inherit',
   'initial',
   'unset',
+  'normal',
+  'bold',
+  'italic',
+  'auto',
+  'none',
   'ui-sans-serif',
   'ui-serif',
   'ui-monospace',
@@ -874,11 +987,26 @@ const GENERIC_FONTS = new Set([
 ]);
 
 function cleanFirstFontName(rawList: string): string | null {
-  const parts = rawList.split(',').map((p) => p.trim().replace(/^['"]|['"]$/g, '').trim());
+  let cleanedInput = rawList.trim();
+  // Handle CSS shorthand like Wix's "normal normal normal 90px/1.4em questrial, sans-serif"
+  const shorthandMatch = /\b\d+(?:\.\d+)?(?:px|em|rem|pt|%)(?:\/[\d.]+(?:px|em|rem|%)?)?\s+(.+)$/i.exec(cleanedInput);
+  if (shorthandMatch) {
+    cleanedInput = shorthandMatch[1].trim();
+  }
+
+  const parts = cleanedInput.split(',').map((p) => p.trim().replace(/^['"]|['"]$/g, '').trim());
   for (const p of parts) {
-    if (!p || p.startsWith('var(') || p.length > 48) continue;
+    if (!p || p.startsWith('var(') || p.length < 2 || p.length > 44) continue;
+    // Reject pure numbers, CSS lengths/units (0px, 0em, 1.5rem, 400, 100%)
+    if (/^-?[\d.]+\s*(?:px|em|rem|%|pt|vh|vw|ch|ms|s)?$/i.test(p)) continue;
+    if (/^[0-9]/.test(p) && !/^[0-9]\d*\s+[a-z]/i.test(p)) continue;
+    if (/[{}();:]/.test(p)) continue;
     if (GENERIC_FONTS.has(p.toLowerCase())) continue;
-    if (/fontawesome|icomoon|dashicons|material icons|bootstrap-icons|swiper/i.test(p)) continue;
+    if (/fontawesome|icomoon|dashicons|material icons|material symbols|bootstrap-icons|swiper|eicons|slick/i.test(p)) continue;
+    // Capitalize lowercase font names cleanly (e.g. "questrial" -> "Questrial")
+    if (p === p.toLowerCase()) {
+      return p.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    }
     return p;
   }
   return null;
@@ -905,7 +1033,6 @@ function extractTypography(
     if (!gfLinks.includes(clean)) gfLinks.push(clean);
   }
 
-  // Extract family names listed in Google Fonts URLs
   const googleFontNames: string[] = [];
   for (const gf of gfLinks) {
     const famRe = /[?&]family=([^&:]+)/gi;
@@ -921,12 +1048,13 @@ function extractTypography(
     }
   }
 
-  // Extract CSS font variables
+  // Only inspect CSS font-family variables (skip font-size, font-weight, line-height, letter-spacing!)
   const fontVarMap = new Map<string, string>();
-  const fontVarRe = /(--[a-z0-9_-]*font[a-z0-9_-]*)\s*:\s*([^;}{]+);/gi;
+  const fontVarRe = /(--[a-z0-9_-]*(?:font|serif|sans|mono)[a-z0-9_-]*)\s*:\s*([^;}{]+);/gi;
   let m: RegExpExecArray | null;
   while ((m = fontVarRe.exec(combinedCss)) !== null) {
     const k = m[1].toLowerCase();
+    if (/size|weight|height|spacing|style|stretch|feature|variation|scale|ratio|line|letter|kerning/.test(k)) continue;
     const cleaned = cleanFirstFontName(m[2]);
     if (cleaned) fontVarMap.set(k, cleaned);
   }
@@ -957,7 +1085,7 @@ function extractTypography(
 
   if (!headingFont) {
     for (const [k, v] of fontVarMap.entries()) {
-      if (/heading|display|title|serif|primary/.test(k)) {
+      if (/heading|display|title|serif|primary|font_0|font_2/.test(k)) {
         headingFont = v;
         break;
       }
@@ -965,7 +1093,7 @@ function extractTypography(
   }
   if (!bodyFont) {
     for (const [k, v] of fontVarMap.entries()) {
-      if (/body|text|base|sans|secondary/.test(k)) {
+      if (/body|text|base|sans|secondary|font_7|font_8/.test(k)) {
         bodyFont = v;
         break;
       }
@@ -976,7 +1104,6 @@ function extractTypography(
   if (!bodyFont && googleFontNames.length > 1) bodyFont = googleFontNames[1];
   else if (!bodyFont && googleFontNames.length === 1) bodyFont = googleFontNames[0];
 
-  // Build clean Google Fonts URL if site loaded one (prefer the first clean css2 link)
   let googleFontsUrl: string | null = null;
   if (gfLinks.length > 0) {
     const preferred = gfLinks.find((u) => !/material/i.test(u)) || gfLinks[0];
@@ -994,13 +1121,13 @@ function extractTypography(
   if (/jetbrains|fira\s*code|space\s*mono|ibm\s*plex\s*mono|roboto\s*mono|source\s*code/i.test(joined)) {
     fontFamily = 'mono';
   } else if (
-    /playfair|merriweather|lora|cormorant|baskerville|garamond|fraunces|dm\s*serif|crimson|bodoni|editorial|georgia|times\s*new\s*roman|libre\s*caslon|source\s*serif|bitter|eb\s*garamond|noticia|pt\s*serif|spectral|newsreader/i.test(
+    /playfair|merriweather|lora|cormorant|baskerville|garamond|fraunces|dm\s*serif|crimson|bodoni|didot|editorial|georgia|times\s*new\s*roman|libre\s*caslon|source\s*serif|bitter|eb\s*garamond|noticia|pt\s*serif|spectral|newsreader/i.test(
       joined
     )
   ) {
     fontFamily = 'editorial';
   } else if (
-    /montserrat|poppins|futura|outfit|space\s*grotesk|proxima\s*nova|raleway|dm\s*sans|manrope|jost|urbanist|sora|circular|quicksand|nunito|plus\s*jakarta|syne|lexend|figtree/i.test(
+    /montserrat|poppins|futura|outfit|space\s*grotesk|proxima\s*nova|raleway|dm\s*sans|manrope|jost|urbanist|sora|circular|quicksand|nunito|plus\s*jakarta|syne|lexend|figtree|questrial|rubik/i.test(
       joined
     )
   ) {
@@ -1025,7 +1152,6 @@ function detectBorderRadius(combinedCss: string): number {
   return Math.round(clamp(median, 4, 20) / 2) * 2;
 }
 
-// Extract background/text color from an HTML opening tag's inline style or Tailwind utility classes
 function extractColorsFromElementTag(
   openTag: string,
   varMap: Map<string, Rgb>
@@ -1067,15 +1193,35 @@ function extractColorsFromElementTag(
 }
 
 function isFrameworkNoiseVar(varName: string): boolean {
-  return (
-    varName.startsWith('--wp--preset--') ||
+  // WordPress admin/block/editor internals (single hyphen AND double hyphen!)
+  if (
+    varName.startsWith('--wp-admin-') ||
+    varName.startsWith('--wp-block-') ||
+    varName.startsWith('--wp-editor-') ||
     varName.startsWith('--wp--style--') ||
+    varName.startsWith('--wp--preset--gradient--') ||
+    varName.startsWith('--wp--preset--duotone--')
+  ) {
+    return true;
+  }
+
+  // WordPress --wp--preset--color--*: ONLY ignore the 12 core Gutenberg defaults; KEEP custom theme.json brand colors!
+  if (varName.startsWith('--wp--preset--color--')) {
+    const slug = varName.slice('--wp--preset--color--'.length);
+    return WP_CORE_PRESET_SLUGS.has(slug);
+  }
+
+  // Wix internal booking/UI library (--wbu-*), Bootstrap (--bs-*), Tailwind (--tw-*), etc.
+  return (
+    varName.startsWith('--wbu-') ||
+    varName.startsWith('--wix-') ||
     varName.startsWith('--bs-') ||
     varName.startsWith('--tw-') ||
     varName.startsWith('--swiper-') ||
     varName.startsWith('--woocommerce') ||
     varName.startsWith('--wc-') ||
     varName.startsWith('--gf-') ||
+    varName.startsWith('--cmplz-') ||
     varName.startsWith('--chakra-') ||
     varName.startsWith('--mantine-') ||
     /^--(gray|grey|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}$/.test(
@@ -1085,24 +1231,230 @@ function isFrameworkNoiseVar(varName: string): boolean {
 }
 
 // -----------------------------------------------------------------------------
-// Core Theme Synthesis (pure function for fast deterministic unit testing)
+// Image-to-Theme Synthesis (Used for Social Profiles + Uploaded Logos/Avatars!)
+// -----------------------------------------------------------------------------
+
+export function synthesizeThemeFromImagePalettes(input: {
+  url: string;
+  brandName: string;
+  logoUrl: string | null;
+  logoOriginalUrl: string | null;
+  avatarPalette: ImagePaletteAnalysis | null;
+  bannerPalette?: ImagePaletteAnalysis | null;
+  presetPrefix?: string;
+}): ExtractedThemeResult {
+  const { url, brandName, logoUrl, logoOriginalUrl, avatarPalette, bannerPalette, presetPrefix = 'brand' } = input;
+
+  // Combine chromatic colors from banner + avatar (both represent the creator's exact visual identity!)
+  const combinedChromatic: Array<{ hex: string; rgb: Rgb; h: number; s: number; l: number; weight: number }> = [];
+  const pushClusters = (clusters: ImageColorCluster[] | undefined, multiplier: number) => {
+    if (!clusters) return;
+    for (const c of clusters) {
+      const existing = combinedChromatic.find((x) => colorDistance(x.rgb, c.rgb) < 32);
+      const w = Math.sqrt(c.pct) * (0.65 + c.s) * multiplier;
+      if (existing) {
+        existing.weight += w;
+      } else {
+        combinedChromatic.push({ hex: c.hex, rgb: c.rgb, h: c.h, s: c.s, l: c.l, weight: w });
+      }
+    }
+  };
+
+  pushClusters(avatarPalette?.chromatic, 1.35);
+  pushClusters(bannerPalette?.chromatic, 1.15);
+  combinedChromatic.sort((a, b) => b.weight - a.weight);
+
+  const primaryCluster = combinedChromatic[0];
+  const rawPrimaryHex = primaryCluster?.hex || '#C80000';
+  const rawPrimaryRgb = primaryCluster?.rgb || hexToRgb(rawPrimaryHex) || { r: 200, g: 0, b: 0 };
+  const primaryHsl = rgbToHsl(rawPrimaryRgb);
+
+  // Pick dark ground (e.g. jet black #000000 in avatar/banner) & light ground (e.g. warm off-white #EDEBE8 in banner)
+  const darkBase = bannerPalette?.darks[0] || avatarPalette?.darks[0] || null;
+  const lightBase = bannerPalette?.lights[0] || avatarPalette?.lights[0] || null;
+
+  // Decide Light vs Dark canvas:
+  // If banner has a clean light surface (>25% light), use a crisp light report with a bold dark/brand header bar (super readable for client decks & PDFs!).
+  // If both avatar and banner (or avatar alone) are overwhelmingly dark with no light surface, build a sleek dark-mode theme!
+  const bannerHasLightSurface = Boolean(bannerPalette && bannerPalette.lightShare >= 0.25 && lightBase);
+  const overallDarkShare = bannerPalette
+    ? (bannerPalette.darkShare + (avatarPalette?.darkShare ?? 0)) / 2
+    : avatarPalette?.darkShare ?? 0;
+  const isDark = !bannerHasLightSurface && overallDarkShare >= 0.58;
+
+  let pageBg: string;
+  let cardBg: string;
+  let borderColor: string;
+  let textPrimary: string;
+  let textMuted: string;
+  let headerBg: string;
+  let headerText: string;
+
+  if (isDark) {
+    const baseDark = darkBase
+      ? mixRgb(darkBase.rgb, { r: 16, g: 18, b: 22 }, 0.35)
+      : { r: 14, g: 15, b: 19 };
+    pageBg = rgbToHex(baseDark);
+    cardBg = rgbToHex(mixRgb(baseDark, { r: 255, g: 255, b: 255 }, 0.065));
+    borderColor = rgbToHex(mixRgb(baseDark, { r: 255, g: 255, b: 255 }, 0.14));
+    textPrimary = '#F8FAFC';
+    textMuted = '#9CA3AF';
+    headerBg = rgbToHex(darkBase ? darkBase.rgb : { r: 10, g: 11, b: 14 });
+    headerText = '#FFFFFF';
+  } else {
+    const baseLight =
+      lightBase && relativeLuminance(lightBase.rgb) >= 0.8 && relativeLuminance(lightBase.rgb) < 0.99
+        ? lightBase.rgb
+        : mixRgb({ r: 245, g: 245, b: 244 }, rawPrimaryRgb, 0.02);
+    pageBg = rgbToHex(baseLight);
+    cardBg = '#FFFFFF';
+    borderColor = rgbToHex(mixRgb({ r: 226, g: 228, b: 232 }, rawPrimaryRgb, 0.08));
+    textPrimary = '#141518';
+    textMuted = '#5C616B';
+    // Use the brand's actual bold dark background (e.g. jet black #0D0D0F) for the header banner if present, else primary accent!
+    const bannerHeaderRgb = darkBase
+      ? mixRgb(darkBase.rgb, { r: 18, g: 18, b: 20 }, 0.25)
+      : rawPrimaryRgb;
+    headerBg = rgbToHex(bannerHeaderRgb);
+    headerText = pickContrastingText(bannerHeaderRgb);
+  }
+
+  const cardRgb = hexToRgb(cardBg) || { r: 255, g: 255, b: 255 };
+  const accentPrimary = ensureReadableAccent(rawPrimaryHex, cardRgb, isDark);
+
+  // Pick secondary accent ONLY from a genuinely distinct second chromatic color in the artwork,
+  // or else a sleek charcoal/slate (for light mode) / light silver (for dark mode) — NEVER random neon green!
+  const secondChromatic = combinedChromatic.find(
+    (c, idx) => idx > 0 && hueDistance(c.h, primaryHsl.h) >= 34 && c.weight >= combinedChromatic[0].weight * 0.25
+  );
+  const accentSecondary = secondChromatic
+    ? ensureReadableAccent(secondChromatic.hex, cardRgb, isDark)
+    : isDark
+    ? '#E2E8F0'
+    : darkBase
+    ? rgbToHex(mixRgb(darkBase.rgb, { r: 30, g: 34, b: 42 }, 0.5))
+    : '#1F2937';
+
+  const palette = buildHarmoniousPalette(
+    accentPrimary,
+    accentSecondary,
+    combinedChromatic.slice(1).map((c) => c.hex),
+    cardRgb,
+    isDark
+  );
+
+  const theme: DashboardTheme = {
+    presetId: `${presetPrefix}:${brandName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`,
+    pageBg,
+    cardBg,
+    textPrimary,
+    textMuted,
+    borderColor,
+    accentPrimary,
+    accentSecondary,
+    palette,
+    fontFamily: 'geometric',
+    borderRadius: 10,
+    cardStyle: isDark ? 'subtle' : 'elevated',
+    headerBg,
+    headerText,
+    logoUrl: logoUrl || undefined,
+    brandName: '',
+    footerText: '',
+    showHeader: true,
+    showFooter: true,
+  };
+
+  return {
+    theme,
+    meta: {
+      url,
+      brandName,
+      mode: isDark ? 'dark' : 'light',
+      detectedColors: palette,
+      fontFamily: 'geometric',
+      headingFont: null,
+      bodyFont: null,
+      googleFontsUrl: null,
+      headerBg,
+      headerText,
+      logoUrl,
+      logoOriginalUrl,
+      stylesheetsScanned: 0,
+    },
+  };
+}
+
+// -----------------------------------------------------------------------------
+// YouTube & Social Profile Specialized Extraction
+// -----------------------------------------------------------------------------
+
+function parseYouTubeChannelData(html: string): {
+  title: string | null;
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+} {
+  let title: string | null = null;
+  let avatarUrl: string | null = null;
+  let bannerUrl: string | null = null;
+
+  const initMatch = /var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/i.exec(html);
+  if (initMatch) {
+    try {
+      const data = JSON.parse(initMatch[1]);
+      const headerVm = data?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel;
+      const metaRenderer = data?.metadata?.channelMetadataRenderer;
+
+      title =
+        headerVm?.title?.dynamicTextViewModel?.text?.content ||
+        metaRenderer?.title ||
+        null;
+
+      const avatarSources: Array<{ url?: string; width?: number }> =
+        headerVm?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources ||
+        metaRenderer?.avatar?.thumbnails ||
+        [];
+      if (avatarSources.length > 0) {
+        const sorted = [...avatarSources].sort((a, b) => (b.width || 0) - (a.width || 0));
+        avatarUrl = sorted[0]?.url || null;
+      }
+
+      const bannerSources: Array<{ url?: string; width?: number }> =
+        headerVm?.banner?.imageBannerViewModel?.image?.sources ||
+        data?.header?.c4TabbedHeaderRenderer?.banner?.thumbnails ||
+        [];
+      if (bannerSources.length > 0) {
+        // Pick ~1060w crisp banner (fast to download, high detail)
+        const sorted = [...bannerSources].sort((a, b) => Math.abs((a.width || 0) - 1060) - Math.abs((b.width || 0) - 1060));
+        bannerUrl = sorted[0]?.url || null;
+      }
+    } catch {
+      // Fall back to OG tags
+    }
+  }
+
+  return { title, avatarUrl, bannerUrl };
+}
+
+// -----------------------------------------------------------------------------
+// Core Website Theme Synthesis (Pure Function — Fast Unit Testing!)
 // -----------------------------------------------------------------------------
 
 export function synthesizeThemeFromSource(input: {
   url: URL;
   html: string;
   stylesheets: string[];
+  logoColors?: ImageColorCluster[];
 }): ExtractedThemeResult & { logoCandidates: LogoCandidate[] } {
-  const { url, html, stylesheets } = input;
+  const { url, html, stylesheets, logoColors = [] } = input;
   const brandName = extractBrandName(html, url);
 
   const inlineStyles = (html.match(/<style\b[^>]*>([\s\S]*?)<\/style>/gi) || [])
     .map((s) => s.replace(/^<style\b[^>]*>|<\/style>$/gi, ''))
     .join('\n');
-  // Put external theme stylesheets BEFORE inline styles so inline overrides win in cascading rules
   const combinedCss = `${stylesheets.join('\n')}\n${inlineStyles}`;
 
-  // 1. Build CSS custom property resolution map first (including RGB/HSL triplets)
+  // 1. Build CSS custom property resolution map
   const varMap = new Map<string, Rgb>();
   const varRegex = /(--[a-z0-9_-]+)\s*:\s*([^;}{]+);/gi;
   let m: RegExpExecArray | null;
@@ -1114,7 +1466,6 @@ export function synthesizeThemeFromSource(input: {
     const rgb = parseColorToken(val);
     if (rgb) varMap.set(varName, rgb);
   }
-  // Second pass for chained variables like --accent: var(--brand-primary);
   for (const decl of varDeclarations) {
     if (!varMap.has(decl.name)) {
       const rgb = parseColorToken(decl.raw, varMap);
@@ -1138,22 +1489,29 @@ export function synthesizeThemeFromSource(input: {
     }
   };
 
-  // 2. Meta theme-color / msapplication-TileColor (explicit author brand signal)
+  // Boost chromatic colors directly sampled from the site's actual logo!
+  for (let i = 0; i < Math.min(logoColors.length, 3); i++) {
+    const lc = logoColors[i];
+    addColorVote(lc.rgb, i === 0 ? 48 : 30, true);
+  }
+
+  // 2. Meta theme-color / msapplication-TileColor
   const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
   for (const tag of metaTags) {
     const name = (getAttr(tag, 'name') || '').toLowerCase();
     if (name === 'theme-color' || name === 'msapplication-tilecolor') {
       const content = getAttr(tag, 'content');
-      if (content) addColorVote(content, 52, true);
+      if (content) addColorVote(content, 48, true);
     }
   }
 
-  // 3. Real brand CSS custom properties (filtering out Bootstrap/WP/Tailwind default palettes!)
+  // 3. Site CSS custom properties (filtering out WP admin/core, Wix UI, Bootstrap, Tailwind noise!)
   let explicitPageBg: Rgb | null = null;
   let explicitCardBg: Rgb | null = null;
   let explicitTextPrimary: Rgb | null = null;
   let explicitHeaderBg: Rgb | null = null;
   let explicitHeaderText: Rgb | null = null;
+  const isWixSite = varMap.has('--color_11') && varMap.has('--color_15') && varMap.has('--color_18');
 
   for (const decl of varDeclarations) {
     if (isFrameworkNoiseVar(decl.name)) continue;
@@ -1161,25 +1519,46 @@ export function synthesizeThemeFromSource(input: {
     if (!rgb) continue;
     const v = decl.name;
 
+    // Wix real site palette mapping (--color_11 bg, --color_15 text, --color_18..20 primary, --color_23..25 secondary)
+    if (isWixSite && /^--color_\d+$/.test(v)) {
+      if (v === '--color_11') explicitPageBg = rgb;
+      else if (v === '--color_15') explicitTextPrimary = rgb;
+      else if (v === '--color_18' || v === '--color_19') addColorVote(rgb, 42, true);
+      else if (v === '--color_23' || v === '--color_24') addColorVote(rgb, 32, true);
+      continue;
+    }
+
+    // WordPress custom theme.json brand colors (already filtered out the 12 core WP defaults above!)
+    if (v.startsWith('--wp--preset--color--')) {
+      const slug = v.slice('--wp--preset--color--'.length);
+      if (/gray|grey|dark|light|white|black/.test(slug)) {
+        if (/light-gray|light-grey|off-white|cream/.test(slug) && !explicitPageBg) explicitPageBg = rgb;
+      } else {
+        // Earlier custom colors in theme.json (like cardinal #990000, gold #FFCC00) are primary/secondary!
+        addColorVote(rgb, 36, true);
+      }
+      continue;
+    }
+
     if (
-      /^--(brand|primary|color-primary|theme-primary|site-primary|main-color|accent-primary|e-global-color-primary|global-palette1|ast-global-color-0)$/.test(
+      /^--(brand|primary|color-primary|theme-primary|site-primary|main-color|accent-primary|e-global-color-primary|e-global-color-accent|global-palette1|ast-global-color-0)$/.test(
         v
       ) ||
       /(?:^|-)(brand-primary|primary-color|theme-color|brand-color|accent-color)(?:$|-)/.test(v)
     ) {
-      addColorVote(rgb, 44, true);
+      addColorVote(rgb, 46, true);
     } else if (
-      /^--(secondary|accent|color-secondary|color-accent|accent-secondary|e-global-color-secondary|e-global-color-accent|global-palette2|ast-global-color-1)$/.test(
+      /^--(secondary|accent|color-secondary|color-accent|accent-secondary|e-global-color-secondary|e-global-color-accentsecondary|global-palette2|ast-global-color-1)$/.test(
         v
       ) ||
       /(?:^|-)(brand-secondary|secondary-color|cta-bg|button-bg|btn-bg)(?:$|-)/.test(v)
     ) {
-      addColorVote(rgb, 30, true);
+      addColorVote(rgb, 34, true);
     } else if (/primary|brand|accent|cta|highlight|hero/.test(v) && !/bg|surface|border|muted|text|ink/.test(v)) {
-      addColorVote(rgb, 24, true);
-    } else if (/^--(bg|page-bg|background|site-bg|body-bg|color-bg|color-background|canvas-bg|global-palette8|ast-global-color-5)$/.test(v)) {
+      addColorVote(rgb, 26, true);
+    } else if (/^--(bg|page-bg|background|site-bg|body-bg|color-bg|color-background|canvas-bg|cream|global-palette8|ast-global-color-5)$/.test(v)) {
       explicitPageBg = rgb;
-    } else if (/^--(card-bg|surface|surface-bg|panel-bg|color-surface|global-palette9)$/.test(v)) {
+    } else if (/^--(card-bg|surface|surface-bg|panel-bg|color-surface|warm-white|global-palette9)$/.test(v)) {
       explicitCardBg = rgb;
     } else if (/^--(text|ink|foreground|body-color|text-primary|color-text|e-global-color-text|global-palette3|ast-global-color-2)$/.test(v)) {
       explicitTextPrimary = rgb;
@@ -1187,7 +1566,21 @@ export function synthesizeThemeFromSource(input: {
       explicitHeaderBg = rgb;
     } else if (/^--(header-text|header-color|nav-color|navbar-color)$/.test(v)) {
       explicitHeaderText = rgb;
+    } else {
+      // Custom semantic brand color variables in :root (e.g. --coral, --teal, --amber, --crimson, --navy)
+      const hsl = rgbToHsl(rgb);
+      if (hsl.s >= 0.25 && hsl.l >= 0.14 && hsl.l <= 0.8 && !/error|danger|warning|success|info|muted|border|shadow/.test(v)) {
+        addColorVote(rgb, 24, true);
+      }
     }
+  }
+
+  // Elementor dark-site detection: if --e-global-color-text is very light (#F5F5F4) and secondary is dark (#1B1B1B)
+  const eText = varMap.get('--e-global-color-text');
+  const eSec = varMap.get('--e-global-color-secondary');
+  if (!explicitPageBg && eText && relativeLuminance(eText) > 0.7 && eSec && relativeLuminance(eSec) < 0.12) {
+    explicitPageBg = eSec;
+    explicitTextPrimary = eText;
   }
 
   // 4. Inspect CSS rules for html / body (last-wins cascade with var() resolution!)
@@ -1206,7 +1599,6 @@ export function synthesizeThemeFromSource(input: {
     }
   }
 
-  // Also inspect inline style / Tailwind classes directly on <html> and <body> tags (highest override priority)
   const htmlOpen = /<html\b[^>]*>/i.exec(html)?.[0];
   const bodyOpen = /<body\b[^>]*>/i.exec(html)?.[0];
   for (const tag of [htmlOpen, bodyOpen]) {
@@ -1216,7 +1608,7 @@ export function synthesizeThemeFromSource(input: {
     if (text) explicitTextPrimary = text;
   }
 
-  // 5. Inspect <header> / <nav> CSS rules and HTML elements for brand header bar colors
+  // 5. Inspect <header> / <nav> CSS rules and HTML elements
   const headerRuleRegex =
     /(?:^|[}\s,])(?:header|nav|\.site-header|\.main-header|\.navbar|\.nav-bar|#header|#masthead|\.topbar|\.header-wrapper)[^{}]{0,60}\{([^}]*)\}/gi;
   while ((m = headerRuleRegex.exec(combinedCss)) !== null) {
@@ -1227,9 +1619,7 @@ export function synthesizeThemeFromSource(input: {
       if (candidate) {
         explicitHeaderBg = candidate;
         const h = rgbToHsl(candidate);
-        if (h.s >= 0.22 && h.l >= 0.12 && h.l <= 0.78) {
-          addColorVote(candidate, 30, true);
-        }
+        if (h.s >= 0.22 && h.l >= 0.12 && h.l <= 0.78) addColorVote(candidate, 30, true);
       }
     }
     const textMatch = /(?:^|[;\s])color\s*:\s*([^;]+)/i.exec(decls);
@@ -1252,7 +1642,6 @@ export function synthesizeThemeFromSource(input: {
       if (text) explicitHeaderText = text;
     }
 
-    // Inline <svg> logo fills/strokes inside <header>/<nav> are pure brand colors!
     const svgs = block.match(/<svg\b[\s\S]*?<\/svg>/gi) || [];
     for (const svg of svgs.slice(0, 4)) {
       const svgColors = svg.match(/(?:fill|stroke)\s*[:=]\s*["']?(#[0-9a-f]{3,8}|rgba?\([^)]+\))/gi) || [];
@@ -1268,7 +1657,7 @@ export function synthesizeThemeFromSource(input: {
     }
   }
 
-  // 6. Primary CTA buttons & Hero sections (strong brand accent signals)
+  // 6. Primary CTA buttons & Tailwind arbitrary colors
   const ctaRuleRegex =
     /(?:\.btn-primary|\.button-primary|\.wp-block-button__link|\.elementor-button|\.cta|\.hero-cta|button\[type=["']?submit["']?\]|\.primary-btn)[^{}]{0,60}\{([^}]*)\}/gi;
   while ((m = ctaRuleRegex.exec(combinedCss)) !== null) {
@@ -1280,7 +1669,6 @@ export function synthesizeThemeFromSource(input: {
     }
   }
 
-  // Tailwind arbitrary brand colors directly in the HTML markup (e.g. bg-[#990000], text-[#FFCC00])
   const twArbRe = /(?:bg|text|border|from|to)-\[(#[0-9a-f]{3,8})\]/gi;
   let twCount = 0;
   while ((m = twArbRe.exec(html)) !== null && twCount < 150) {
@@ -1288,34 +1676,33 @@ export function synthesizeThemeFromSource(input: {
     addColorVote(m[1], 10, true);
   }
 
-  // Inline styles in HTML body (top 35KB of markup)
   const topHtml = html.slice(0, 35_000);
   const inlineColorRe = /(?:background(?:-color)?|color|border-color)\s*:\s*(#[0-9a-f]{3,8}\b|rgba?\([^)]+\))/gi;
   let inlineCount = 0;
   while ((m = inlineColorRe.exec(topHtml)) !== null && inlineCount < 120) {
     inlineCount++;
-    addColorVote(m[1], 6, false);
+    addColorVote(m[1], 5, false);
   }
 
-  // 7. General high-signal UI selectors (buttons, links, headings, accents)
+  // 7. General UI selectors
   const uiRuleRegex = /(?:button|\.btn|h1|h2|a:hover|\ba\b|\.badge|\.tag)[^{}]{0,60}\{([^}]*)\}/gi;
   let uiCount = 0;
   while ((m = uiRuleRegex.exec(combinedCss)) !== null && uiCount < 400) {
     uiCount++;
     const decls = m[1];
     const tokens = decls.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\)|var\(--[a-z0-9_-]+\)/gi) || [];
-    for (const tok of tokens) addColorVote(tok, 4, false);
+    for (const tok of tokens) addColorVote(tok, 3, false);
   }
 
-  // 8. Low-weight general CSS frequency fallback (kept very low so giant vendor bundles can't drown out real brand tokens)
+  // 8. Low-weight general CSS frequency fallback
   const allColorRegex = /#[0-9a-f]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\)/gi;
   let scannedCount = 0;
   while ((m = allColorRegex.exec(combinedCss)) !== null && scannedCount < 2500) {
     scannedCount++;
-    addColorVote(m[0], 0.5, false);
+    addColorVote(m[0], 0.35, false);
   }
 
-  // Cluster near-duplicate colors by Euclidean RGB distance
+  // Cluster near-duplicate colors
   const sortedEntries = Array.from(colorScores.entries())
     .map(([hex, entry]) => ({ hex, ...entry, hsl: rgbToHsl(entry.rgb) }))
     .sort((a, b) => b.score - a.score);
@@ -1330,22 +1717,15 @@ export function synthesizeThemeFromSource(input: {
       clusters.push({ ...item });
     }
   }
-  // Prefer high-signal brand colors strongly over background CSS noise
   clusters.sort((a, b) => {
-    const aRank = a.score * (a.highSignal ? 1.8 : 1);
-    const bRank = b.score * (b.highSignal ? 1.8 : 1);
+    const aRank = a.score * (a.highSignal ? 2.2 : 1);
+    const bRank = b.score * (b.highSignal ? 2.2 : 1);
     return bRank - aRank;
   });
 
-  // Filter chromatic brand accents (exclude near-whites, near-blacks, pure grays)
-  const chromatic = clusters.filter(
-    (c) => c.hsl.s >= 0.2 && c.hsl.l >= 0.12 && c.hsl.l <= 0.84
-  );
-
-  // Detect light vs. dark mode from explicit page background
+  const chromatic = clusters.filter((c) => c.hsl.s >= 0.2 && c.hsl.l >= 0.12 && c.hsl.l <= 0.84);
   const isDark = explicitPageBg ? relativeLuminance(explicitPageBg) < 0.18 : false;
 
-  // Synthesize refined pageBg, cardBg, borderColor, textPrimary, textMuted, headerBg, headerText
   const rawPrimaryHex = chromatic[0]?.hex || DEFAULT_DASHBOARD_THEME.accentPrimary;
   const rawPrimaryRgb = hexToRgb(rawPrimaryHex) || { r: 31, g: 107, b: 92 };
 
@@ -1370,9 +1750,6 @@ export function synthesizeThemeFromSource(input: {
         : '#F4F5F7';
     textMuted = '#9CA3AF';
   } else {
-    // Respect the site's actual light background!
-    // If the site uses a distinct warm/tinted light background (e.g. #FAF8F5, #F5F6F8), preserve it verbatim.
-    // If it uses pure #FFFFFF or none, use a clean neutral #F6F7F9 canvas so crisp #FFFFFF cards pop like a real agency deck.
     const hasDistinctLightBg =
       explicitPageBg &&
       relativeLuminance(explicitPageBg) >= 0.78 &&
@@ -1398,13 +1775,11 @@ export function synthesizeThemeFromSource(input: {
   const pageRgb = hexToRgb(pageBg) || { r: 247, g: 248, b: 250 };
   const accentPrimary = ensureReadableAccent(rawPrimaryHex, cardRgb, isDark);
 
-  // Determine authentic header banner color if the website has a distinct colored or dark header bar
   let headerBg: string | null = null;
   let headerText: string | null = null;
   if (explicitHeaderBg && colorDistance(explicitHeaderBg, pageRgb) >= 24) {
     const hdrLum = relativeLuminance(explicitHeaderBg);
     const hdrHsl = rgbToHsl(explicitHeaderBg);
-    // Keep if dark header OR saturated brand header
     if (hdrLum < 0.35 || hdrHsl.s >= 0.25) {
       headerBg = rgbToHex(explicitHeaderBg);
       headerText =
@@ -1414,60 +1789,31 @@ export function synthesizeThemeFromSource(input: {
     }
   }
 
-  // Choose hue-distinct secondary accent (prefer real extracted secondary brand color!)
   const primaryHsl = rgbToHsl(hexToRgb(accentPrimary) || rawPrimaryRgb);
-  const secondaryCandidate = chromatic.find(
-    (c, idx) => idx > 0 && hueDistance(c.hsl.h, primaryHsl.h) >= 28
+  // Prefer high-signal secondary brand colors over stray CSS noise!
+  const secondaryCandidate =
+    chromatic.find((c, idx) => idx > 0 && c.highSignal && hueDistance(c.hsl.h, primaryHsl.h) >= 28) ||
+    chromatic.find((c, idx) => idx > 0 && hueDistance(c.hsl.h, primaryHsl.h) >= 32);
+  const accentSecondary = secondaryCandidate
+    ? ensureReadableAccent(secondaryCandidate.hex, cardRgb, isDark)
+    : isDark
+    ? '#94A3B8'
+    : '#1F2937';
+
+  const palette = buildHarmoniousPalette(
+    accentPrimary,
+    accentSecondary,
+    chromatic.slice(1).map((c) => c.hex),
+    cardRgb,
+    isDark
   );
-  const rawSecondaryHex = secondaryCandidate
-    ? secondaryCandidate.hex
-    : rgbToHex(
-        hslToRgb({
-          h: (primaryHsl.h + 150) % 360,
-          s: clamp(primaryHsl.s * 0.85, 0.38, 0.72),
-          l: isDark ? 0.62 : 0.38,
-        })
-      );
-  const accentSecondary = ensureReadableAccent(rawSecondaryHex, cardRgb, isDark);
-
-  // Build 6-color harmonious chart palette anchored in the site's actual extracted brand colors
-  const palette: string[] = [accentPrimary, accentSecondary];
-  for (const c of chromatic) {
-    if (palette.length >= 6) break;
-    const candidateHex = ensureReadableAccent(c.hex, cardRgb, isDark);
-    const candidateRgb = hexToRgb(candidateHex);
-    if (!candidateRgb) continue;
-    const tooClose = palette.some((existing) => {
-      const eRgb = hexToRgb(existing);
-      return eRgb ? colorDistance(eRgb, candidateRgb) < 40 : false;
-    });
-    if (!tooClose) palette.push(candidateHex);
-  }
-
-  const fallbackOffsets = [42, -42, 195, 115, 265];
-  let offsetIdx = 0;
-  while (palette.length < 6 && offsetIdx < fallbackOffsets.length) {
-    const derived = rgbToHex(
-      hslToRgb({
-        h: (primaryHsl.h + fallbackOffsets[offsetIdx]) % 360,
-        s: clamp(primaryHsl.s * 0.8, 0.4, 0.68),
-        l: isDark ? 0.62 : 0.44,
-      })
-    );
-    const adjusted = ensureReadableAccent(derived, cardRgb, isDark);
-    if (!palette.includes(adjusted)) palette.push(adjusted);
-    offsetIdx++;
-  }
-  while (palette.length < 6) {
-    palette.push(DEFAULT_DASHBOARD_THEME.palette[palette.length % DEFAULT_DASHBOARD_THEME.palette.length]);
-  }
 
   const typo = extractTypography(html, combinedCss);
   const borderRadius = detectBorderRadius(combinedCss);
 
-  // Extract ranked logo candidates (using headerText or textPrimary for inline SVG currentColor)
+  const preferDarkLogo = isDark || Boolean(headerBg && relativeLuminance(hexToRgb(headerBg) || pageRgb) < 0.25);
   const svgInk = headerText || (isDark ? '#FFFFFF' : accentPrimary);
-  const logoCandidates = extractLogoCandidates(html, url, brandName, svgInk);
+  const logoCandidates = extractLogoCandidates(html, url, brandName, svgInk, preferDarkLogo);
   const topLogoUrl = logoCandidates[0]?.url || null;
 
   const theme: DashboardTheme = {
@@ -1479,7 +1825,7 @@ export function synthesizeThemeFromSource(input: {
     borderColor,
     accentPrimary,
     accentSecondary,
-    palette: palette.slice(0, 6),
+    palette,
     fontFamily: typo.fontFamily,
     borderRadius,
     cardStyle: isDark ? 'subtle' : 'elevated',
@@ -1501,7 +1847,7 @@ export function synthesizeThemeFromSource(input: {
       url: url.toString(),
       brandName,
       mode: isDark ? 'dark' : 'light',
-      detectedColors: palette.slice(0, 6),
+      detectedColors: palette,
       fontFamily: typo.fontFamily,
       headingFont: typo.headingFont,
       bodyFont: typo.bodyFont,
@@ -1517,7 +1863,26 @@ export function synthesizeThemeFromSource(input: {
 }
 
 // -----------------------------------------------------------------------------
-// Live HTTP Scraper Entry Point (with Server-Side Logo Verification & Inlining)
+// Direct Image / Logo Upload -> Brand Theme Extractor
+// -----------------------------------------------------------------------------
+
+export function extractThemeFromImageDataUri(dataUri: string, brandLabel?: string): ExtractedThemeResult {
+  const analysis = extractColorsFromDataUri(dataUri);
+  if (!analysis || analysis.pixelCount === 0) {
+    throw new Error('Could not read colors from that image. Please upload a PNG, JPG, or SVG logo.');
+  }
+  return synthesizeThemeFromImagePalettes({
+    url: 'uploaded-image',
+    brandName: brandLabel?.trim() || 'Uploaded Brand Logo',
+    logoUrl: dataUri,
+    logoOriginalUrl: null,
+    avatarPalette: analysis,
+    presetPrefix: 'logo',
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Live HTTP Scraper Entry Point (Social Channels + Regular Websites + Logo Pixel Fusion)
 // -----------------------------------------------------------------------------
 
 async function fetchTextCapped(
@@ -1532,77 +1897,169 @@ async function fetchTextCapped(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
-    throw new Error(`Website responded with HTTP ${res.status}`);
+    throw new Error(`HTTP ${res.status}`);
   }
   const buf = await res.arrayBuffer();
   const sliced = buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf;
   return new TextDecoder('utf-8', { fatal: false }).decode(sliced);
 }
 
+async function fetchImageBuffer(
+  imageUrl: string,
+  refererOrigin: string,
+  timeoutMs = 5_000,
+  maxBytes = 2_000_000
+): Promise<{ buf: Buffer; mime: string } | null> {
+  try {
+    normalizeAndValidateUrl(imageUrl);
+    const res = await fetch(imageUrl, {
+      headers: { ...IMAGE_HEADERS, Referer: refererOrigin },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+
+    const rawCt = (res.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+    const lowerUrl = imageUrl.toLowerCase();
+    let mime = rawCt;
+    if (!mime.startsWith('image/')) {
+      if (lowerUrl.includes('.svg')) mime = 'image/svg+xml';
+      else if (lowerUrl.includes('.png')) mime = 'image/png';
+      else if (lowerUrl.includes('.webp')) mime = 'image/webp';
+      else if (lowerUrl.includes('.jpg') || lowerUrl.includes('.jpeg')) mime = 'image/jpeg';
+      else if (lowerUrl.includes('.ico')) mime = 'image/x-icon';
+      else return null;
+    }
+
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength < 32 || ab.byteLength > maxBytes) return null;
+    const buf = Buffer.from(ab);
+
+    if (mime === 'image/svg+xml') {
+      const preview = buf.slice(0, 512).toString('utf-8').toLowerCase();
+      if (!preview.includes('<svg')) return null;
+    } else {
+      const preview = buf.slice(0, 64).toString('utf-8').trim().toLowerCase();
+      if (preview.startsWith('<!doctype') || preview.startsWith('<html')) return null;
+    }
+
+    return { buf, mime };
+  } catch {
+    return null;
+  }
+}
+
 async function resolveWorkingLogo(
   candidates: LogoCandidate[],
   refererOrigin: string
-): Promise<{ logoUrl: string | null; logoOriginalUrl: string | null }> {
+): Promise<{
+  logoUrl: string | null;
+  logoOriginalUrl: string | null;
+  palette: ImagePaletteAnalysis | null;
+}> {
   for (const cand of candidates.slice(0, 6)) {
     if (cand.url.startsWith('data:image/')) {
-      return { logoUrl: cand.url, logoOriginalUrl: null };
-    }
-    try {
-      normalizeAndValidateUrl(cand.url);
-      const res = await fetch(cand.url, {
-        headers: { ...IMAGE_HEADERS, Referer: refererOrigin },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(4_500),
-      });
-      if (!res.ok) continue;
-
-      const rawCt = (res.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
-      const lowerUrl = cand.url.toLowerCase();
-      let mime = rawCt;
-      if (!mime.startsWith('image/')) {
-        if (lowerUrl.includes('.svg')) mime = 'image/svg+xml';
-        else if (lowerUrl.includes('.png')) mime = 'image/png';
-        else if (lowerUrl.includes('.webp')) mime = 'image/webp';
-        else if (lowerUrl.includes('.jpg') || lowerUrl.includes('.jpeg')) mime = 'image/jpeg';
-        else if (lowerUrl.includes('.ico')) mime = 'image/x-icon';
-        else continue;
-      }
-
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength < 32) continue;
-
-      // Guard against HTML error pages masquerading with wrong MIME
-      if (mime === 'image/svg+xml') {
-        const preview = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, 512)).toLowerCase();
-        if (!preview.includes('<svg')) continue;
-      } else {
-        const preview = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, 64)).trim().toLowerCase();
-        if (preview.startsWith('<!doctype') || preview.startsWith('<html')) continue;
-      }
-
-      // Inline images <= 200 KB as base64 data URIs so they NEVER break in sandboxed iframes, hotlink guards, or PDF exports
-      if (buf.byteLength <= 200_000) {
-        const b64 = Buffer.from(buf).toString('base64');
-        return {
-          logoUrl: `data:${mime};base64,${b64}`,
-          logoOriginalUrl: cand.url,
-        };
-      }
-
-      // Larger verified image: keep direct verified HTTPS URL
       return {
         logoUrl: cand.url,
-        logoOriginalUrl: cand.url,
+        logoOriginalUrl: null,
+        palette: extractColorsFromDataUri(cand.url),
       };
-    } catch {
-      // Try next candidate
     }
+    const fetched = await fetchImageBuffer(cand.url, refererOrigin, 4_500);
+    if (!fetched) continue;
+
+    const palette = extractColorsFromImageBuffer(fetched.buf, fetched.mime);
+    const inlined =
+      fetched.buf.byteLength <= 220_000
+        ? `data:${fetched.mime};base64,${fetched.buf.toString('base64')}`
+        : cand.url;
+
+    return {
+      logoUrl: inlined,
+      logoOriginalUrl: cand.url,
+      palette,
+    };
   }
-  return { logoUrl: null, logoOriginalUrl: null };
+  return { logoUrl: null, logoOriginalUrl: null, palette: null };
+}
+
+async function extractThemeFromSocialProfile(url: URL, platform: SocialPlatform): Promise<ExtractedThemeResult> {
+  let html: string;
+  try {
+    html = await fetchTextCapped(url.toString(), FETCH_HEADERS, 10_000, 1_800_000);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const label = platform.charAt(0).toUpperCase() + platform.slice(1);
+    throw new Error(
+      `${label} blocked automated profile access (${msg}). Paste the brand's website URL instead, or upload their logo / profile pic to extract the exact theme.`
+    );
+  }
+
+  let profileName = cleanSocialProfileTitle(
+    getMetaContent(html, ['og:title', 'twitter:title']) || ''
+  );
+  let avatarUrl = resolveAssetUrl(getMetaContent(html, ['og:image', 'twitter:image']), url);
+  let bannerUrl: string | null = null;
+
+  if (platform === 'youtube') {
+    const yt = parseYouTubeChannelData(html);
+    if (yt.title) profileName = yt.title;
+    if (!avatarUrl && yt.avatarUrl) avatarUrl = yt.avatarUrl;
+    if (yt.bannerUrl) bannerUrl = yt.bannerUrl;
+  }
+
+  // Reject login walls / generic platform placeholders that have no real profile image
+  const lowerAvatar = (avatarUrl || '').toLowerCase();
+  if (
+    !avatarUrl ||
+    /youtube\.com\/img|facebook\.com\/images|static\.cdninstagram|instagram\.com\/static|static\.licdn\.com\/aero-v1\/assets\/.*favicon|abs\.twimg\.com\/responsive-web/i.test(
+      lowerAvatar
+    )
+  ) {
+    const label = platform.charAt(0).toUpperCase() + platform.slice(1);
+    throw new Error(
+      `${label} returned a login wall instead of the profile picture. Paste the brand's website URL or upload their logo / profile pic directly.`
+    );
+  }
+
+  // Fetch profile picture and optional channel banner in parallel
+  const [avatarImg, bannerImg] = await Promise.all([
+    fetchImageBuffer(avatarUrl, url.origin, 6_000),
+    bannerUrl ? fetchImageBuffer(bannerUrl, url.origin, 6_000) : Promise.resolve(null),
+  ]);
+
+  if (!avatarImg) {
+    throw new Error('Could not download the profile picture from that channel URL. Try uploading the logo or profile pic directly.');
+  }
+
+  const avatarPalette = extractColorsFromImageBuffer(avatarImg.buf, avatarImg.mime);
+  const bannerPalette = bannerImg ? extractColorsFromImageBuffer(bannerImg.buf, bannerImg.mime) : null;
+
+  const inlinedAvatar =
+    avatarImg.buf.byteLength <= 220_000
+      ? `data:${avatarImg.mime};base64,${avatarImg.buf.toString('base64')}`
+      : avatarUrl;
+
+  return synthesizeThemeFromImagePalettes({
+    url: url.toString(),
+    brandName: profileName || url.pathname.replace(/^\/+/, '') || 'Social Channel',
+    logoUrl: inlinedAvatar,
+    logoOriginalUrl: avatarUrl,
+    avatarPalette,
+    bannerPalette,
+    presetPrefix: platform,
+  });
 }
 
 export async function extractThemeFromWebsite(rawUrl: string): Promise<ExtractedThemeResult> {
   const url = normalizeAndValidateUrl(rawUrl);
+
+  // Social channels (YouTube, Instagram, Facebook, TikTok, LinkedIn, X, Twitch):
+  // Extract brand identity from the creator's profile pic + banner pixels — NEVER from YouTube/IG platform CSS!
+  const socialPlatform = detectSocialPlatform(url);
+  if (socialPlatform) {
+    return extractThemeFromSocialProfile(url, socialPlatform);
+  }
 
   let html: string;
   try {
@@ -1624,20 +2081,32 @@ export async function extractThemeFromWebsite(rawUrl: string): Promise<Extracted
     .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
     .map((r) => r.value);
 
-  const synthesized = synthesizeThemeFromSource({ url, html, stylesheets });
+  // First pass: synthesize CSS/HTML theme & rank logo candidates
+  const initial = synthesizeThemeFromSource({ url, html, stylesheets });
 
-  // Verify and inline the best working logo candidate
-  const resolvedLogo = await resolveWorkingLogo(synthesized.logoCandidates, url.origin);
-  const finalLogoUrl = resolvedLogo.logoUrl || synthesized.meta.logoUrl;
-  const finalOriginalUrl = resolvedLogo.logoOriginalUrl || synthesized.meta.logoOriginalUrl;
+  // Verify, inline, and pixel-analyze the site's actual logo!
+  const resolvedLogo = await resolveWorkingLogo(initial.logoCandidates, url.origin);
+  const finalLogoUrl = resolvedLogo.logoUrl || initial.meta.logoUrl;
+  const finalOriginalUrl = resolvedLogo.logoOriginalUrl || initial.meta.logoOriginalUrl;
+
+  // Second pass: fuse the site logo's own pixel colors into the color ranking so the palette anchors on the brand's real logo!
+  const finalResult =
+    resolvedLogo.palette && resolvedLogo.palette.chromatic.length > 0
+      ? synthesizeThemeFromSource({
+          url,
+          html,
+          stylesheets,
+          logoColors: resolvedLogo.palette.chromatic,
+        })
+      : initial;
 
   return {
     theme: {
-      ...synthesized.theme,
+      ...finalResult.theme,
       logoUrl: finalLogoUrl || undefined,
     },
     meta: {
-      ...synthesized.meta,
+      ...finalResult.meta,
       logoUrl: finalLogoUrl,
       logoOriginalUrl: finalOriginalUrl,
     },

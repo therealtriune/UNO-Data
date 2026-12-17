@@ -56,8 +56,10 @@ function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?:
 function detectWebsiteUrlInPrompt(text: string): string | null {
   const explicit = text.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s),.;"']*)?/i);
   if (explicit) return explicit[0];
-  const bare = text.match(/\b(?:www\.)?[a-z0-9-]+\.(?:com|org|net|io|co|ai|edu|gov|health|agency|studio|design|app|dev)\b(?:\/[^\s),.;"']*)?/i);
-  if (bare && !bare[0].includes('@')) return bare[0];
+  const bare = text.match(/\b(?:www\.)?[a-z0-9-]+\.(?:com|org|net|io|co|ai|edu|gov|health|agency|studio|design|app|dev|tv)\b(?:\/[^\s),.;"']*)?/i);
+  if (bare && (bare.index === undefined || bare.index === 0 || text[bare.index - 1] !== '@')) {
+    return bare[0];
+  }
   return null;
 }
 

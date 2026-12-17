@@ -23,7 +23,7 @@ import type { Repository } from '../db/repository.js';
 import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
-import { extractThemeFromWebsite } from '../services/theme-scraper.js';
+import { extractThemeFromImageDataUri, extractThemeFromWebsite } from '../services/theme-scraper.js';
 import { isAdminAuthenticated } from './auth.js';
 
 const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
@@ -159,14 +159,32 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  // POST /api/dashboards/extract-theme — scrapes colors, typography, and corner style from any public website URL
+  // POST /api/dashboards/extract-theme — scrapes colors, typography, and logo from any public website or social channel URL
   router.post('/extract-theme', async (req, res) => {
     try {
       const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
       if (!url) {
-        return res.status(400).json({ error: 'Please enter a website URL (e.g. keckmedicine.org).' });
+        return res.status(400).json({ error: 'Please enter a website or channel URL (e.g. keckmedicine.org).' });
       }
       const extracted = await extractThemeFromWebsite(url);
+      return res.json(extracted);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // POST /api/dashboards/extract-theme-from-image — extracts brand colors directly from an uploaded logo or profile pic
+  router.post('/extract-theme-from-image', async (req, res) => {
+    try {
+      const imageDataUri = typeof req.body?.imageDataUri === 'string' ? req.body.imageDataUri.trim() : '';
+      const brandName = typeof req.body?.brandName === 'string' ? req.body.brandName.trim() : undefined;
+      if (!imageDataUri || !imageDataUri.startsWith('data:image/')) {
+        return res.status(400).json({ error: 'Please upload a PNG, JPG, or SVG logo or profile picture.' });
+      }
+      if (imageDataUri.length > 750_000) {
+        return res.status(400).json({ error: 'Image is too large. Please upload an image under 500 KB.' });
+      }
+      const extracted = extractThemeFromImageDataUri(imageDataUri, brandName);
       return res.json(extracted);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });

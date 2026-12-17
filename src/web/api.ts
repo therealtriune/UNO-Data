@@ -232,6 +232,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ url }),
     }),
+  extractDashboardThemeFromImage: (imageDataUri: string, brandName?: string) =>
+    request<{
+      theme: import('../shared/dashboards').DashboardTheme;
+      meta: {
+        url: string;
+        brandName: string;
+        mode: 'light' | 'dark';
+        detectedColors: string[];
+        fontFamily: import('../shared/dashboards').DashboardFontFamily;
+        headingFont: string | null;
+        bodyFont: string | null;
+        googleFontsUrl: string | null;
+        headerBg: string | null;
+        headerText: string | null;
+        logoUrl: string | null;
+        logoOriginalUrl: string | null;
+        stylesheetsScanned: number;
+      };
+    }>('/api/dashboards/extract-theme-from-image', {
+      method: 'POST',
+      body: JSON.stringify({ imageDataUri, brandName }),
+    }),
   getDashboard: (id: string) =>
     request<{
       dashboard: import('../shared/dashboards').DashboardSummary;
