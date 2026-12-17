@@ -517,4 +517,36 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(okSchemaRes.status).toBe(400);
     expect(okSchemaRes.body.error).toMatch(/No AI model connected/i);
   });
+
+  it('validates live UNO scripts across optional chaining & aliasing and survives inner backticks in HTML extraction', async () => {
+    const { extractHtmlFromLlmResponse, validateDashboardHtml } = await import('../src/server/services/llm-client.js');
+
+    // Inner backticks in JS template literal must not prematurely truncate ```html extraction
+    const replyWithInnerBackticks = [
+      'Here is your bespoke report.',
+      '```html',
+      '<!DOCTYPE html><html><body><div id="app"></div><script>',
+      'const sample = "```note```";',
+      'async function run() { const data = await window.UNO?.reportData(); document.getElementById("app").textContent = data?.meta?.title || sample; }',
+      'run();',
+      '</script></body></html>',
+      '```',
+    ].join('\n');
+
+    const extracted = extractHtmlFromLlmResponse(replyWithInnerBackticks);
+    expect(extracted.htmlCode).toContain('</html>');
+    expect(validateDashboardHtml(extracted.htmlCode)).toBeNull();
+
+    // Destructured / aliased window.UNO must also pass validation
+    const aliasedHtml =
+      '<!DOCTYPE html><html><body><script>const uno = window.UNO; uno.reportData().then(console.log);</script></body></html>';
+    expect(validateDashboardHtml(aliasedHtml)).toBeNull();
+
+    // Static HTML with no UNO call or unclosed script must be caught before saving
+    const staticOnly = '<!DOCTYPE html><html><body><h1>Static Mock</h1><script>console.log("hi");</script></body></html>';
+    expect(validateDashboardHtml(staticOnly)).toMatch(/window\.UNO/i);
+
+    const cutOff = '<!DOCTYPE html><html><body><script>async function load(){ await UNO.reportData();';
+    expect(validateDashboardHtml(cutOff)).toMatch(/cut off/i);
+  });
 });

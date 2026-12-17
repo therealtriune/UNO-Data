@@ -956,28 +956,29 @@ export function extractHtmlFromLlmResponse(
   let htmlCode = '';
   let summary = '';
 
-  // 1. Prefer fenced ```html ... ``` or ``` ... ``` block containing HTML
-  const fenceRegex = /```(?:html|htm)?\s*\n([\s\S]*?)```/gi;
-  let bestMatch: { full: string; code: string } | null = null;
-  let match: RegExpExecArray | null;
-  while ((match = fenceRegex.exec(trimmed)) !== null) {
-    const candidate = match[1].trim();
-    if (/<(?:!doctype|html|head|body|div|main|section|style|script)/i.test(candidate)) {
-      if (!bestMatch || candidate.length > bestMatch.code.length) {
-        bestMatch = { full: match[0], code: candidate };
+  // 1. Prefer a complete <!DOCTYPE html> ... </html> or <html ...> ... </html> document
+  //    (greedy to the LAST </html> so inner template literals or backticks inside <script> never truncate extraction).
+  const fullDocMatch = trimmed.match(/(<!doctype\s+html[\s\S]*<\/html>|<html\b[\s\S]*<\/html>)/i);
+  if (fullDocMatch) {
+    htmlCode = fullDocMatch[1].trim();
+    summary = trimmed.replace(fullDocMatch[0], '').trim();
+  } else {
+    // 2. Fall back to fenced ```html ... ``` or ``` ... ``` block containing HTML
+    const fenceRegex = /```(?:html|htm)?\s*\n([\s\S]*?)```/gi;
+    let bestMatch: { full: string; code: string } | null = null;
+    let match: RegExpExecArray | null;
+    while ((match = fenceRegex.exec(trimmed)) !== null) {
+      const candidate = match[1].trim();
+      if (/<(?:!doctype|html|head|body|div|main|section|style|script)/i.test(candidate)) {
+        if (!bestMatch || candidate.length > bestMatch.code.length) {
+          bestMatch = { full: match[0], code: candidate };
+        }
       }
     }
-  }
 
-  if (bestMatch) {
-    htmlCode = bestMatch.code;
-    summary = trimmed.replace(bestMatch.full, '').trim();
-  } else {
-    // 2. Look for complete <!DOCTYPE html> ... </html> or <html ...> ... </html>
-    const docMatch = trimmed.match(/(<!doctype\s+html[\s\S]*?<\/html>|<html[\s\S]*?<\/html>)/i);
-    if (docMatch) {
-      htmlCode = docMatch[1].trim();
-      summary = trimmed.replace(docMatch[0], '').trim();
+    if (bestMatch) {
+      htmlCode = bestMatch.code;
+      summary = trimmed.replace(bestMatch.full, '').trim();
     } else {
       // Check for truncated output (single reply hit its per-message length limit before closing </html> / ```)
       const hasUnclosedDoc = /```(?:html|htm)?\s*\n[\s\S]*<(?:!doctype|html)/i.test(trimmed) || /<!doctype\s+html/i.test(trimmed);
@@ -999,6 +1000,12 @@ export function extractHtmlFromLlmResponse(
     }
   }
 
+  // Strip any accidental leading/trailing markdown fence lines that leaked into htmlCode
+  htmlCode = htmlCode
+    .replace(/^```(?:html|htm)?\s*\r?\n/i, '')
+    .replace(/\r?\n```\s*$/i, '')
+    .trim();
+
   // Catch truncated scripts inside an otherwise matched block
   const openScripts = (htmlCode.match(/<script\b[^>]*>/gi) || []).length;
   const closeScripts = (htmlCode.match(/<\/script>/gi) || []).length;
@@ -1016,6 +1023,7 @@ export function extractHtmlFromLlmResponse(
   // Clean up summary text
   const cleanSummary = summary
     .replace(/```[\s\S]*?```/g, '')
+    .replace(/```(?:html|htm)?/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, 600);
@@ -1161,6 +1169,44 @@ export function findInlineScriptSyntaxError(html: string): string | null {
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
+  }
+  return null;
+}
+
+/**
+ * Validates that a generated AI dashboard HTML document is complete, wired to the live
+ * window.UNO SDK, and has syntactically valid inline JavaScript. Returns null if healthy.
+ */
+export function validateDashboardHtml(html: string): string | null {
+  const trimmed = (html || '').trim();
+  if (!trimmed) return 'Generated HTML is empty.';
+  const openScripts = (trimmed.match(/<script\b[^>]*>/gi) || []).length;
+  const closeScripts = (trimmed.match(/<\/script>/gi) || []).length;
+  if (openScripts === 0) {
+    return 'Generated HTML is missing an inline <script> block wired to window.UNO.';
+  }
+  if (openScripts > closeScripts) {
+    return 'Generated HTML was cut off inside a <script> block before </script>.';
+  }
+  const inlineBodies: string[] = [];
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(trimmed)) !== null) {
+    const attrs = match[1] || '';
+    const body = (match[2] || '').trim();
+    if (body && !/\bsrc\s*=/i.test(attrs)) {
+      inlineBodies.push(body);
+    }
+  }
+  if (inlineBodies.length === 0) {
+    return 'Generated HTML has no inline <script> body to load live UNO Data.';
+  }
+  if (!/\bUNO\b|['"]UNO['"]/.test(inlineBodies.join('\n'))) {
+    return 'Generated HTML script never calls window.UNO (for example UNO.reportData()).';
+  }
+  const syntaxErr = findInlineScriptSyntaxError(trimmed);
+  if (syntaxErr) {
+    return `JavaScript syntax error in inline <script>: ${syntaxErr}`;
   }
   return null;
 }

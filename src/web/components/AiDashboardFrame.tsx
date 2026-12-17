@@ -402,11 +402,30 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         onRuntimeErrorRef.current?.(null);
         return;
       }
-      const hasScript = /<script\b/i.test(trimmed) && /<\/script>/i.test(trimmed);
-      const callsUno = /\bUNO\s*\./.test(trimmed);
-      if (!hasScript || !callsUno || /```html/i.test(trimmed)) {
+      const openScripts = (trimmed.match(/<script\b[^>]*>/gi) || []).length;
+      const closeScripts = (trimmed.match(/<\/script>/gi) || []).length;
+      if (openScripts === 0 || openScripts > closeScripts) {
         onRuntimeErrorRef.current?.(
           'This generated HTML was cut off before its live data script finished. Click "1-Click Auto-Fix" or "Restore Previous Version".'
+        );
+        return;
+      }
+      // Extract inline script bodies to check for any window.UNO reference (supports UNO., UNO?., const uno = window.UNO, destructuring, etc.)
+      const inlineBodies: string[] = [];
+      const scriptScanRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = scriptScanRe.exec(trimmed)) !== null) {
+        const attrs = m[1] || '';
+        const body = (m[2] || '').trim();
+        if (body && !/\bsrc\s*=/i.test(attrs)) {
+          inlineBodies.push(body);
+        }
+      }
+      const combinedInlineJs = inlineBodies.join('\n');
+      const usesUno = /\bUNO\b|['"]UNO['"]/.test(combinedInlineJs);
+      if (inlineBodies.length === 0 || !usesUno) {
+        onRuntimeErrorRef.current?.(
+          'This report is missing its live window.UNO data script. Click "1-Click Auto-Fix with AI" to connect it to live data.'
         );
         return;
       }

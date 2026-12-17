@@ -30,6 +30,7 @@ import {
   stitchContinuationText,
   stripInlineDataImages,
   testLlmProviderConnection,
+  validateDashboardHtml,
   validateLlmBaseUrl,
   type LlmChatInputMessage,
 } from '../services/llm-client.js';
@@ -834,16 +835,69 @@ try {
           executionMode = 'full';
         }
 
-        const finalHtmlCode = applyBrandLogoToHtml(
+        let finalHtmlCode = applyBrandLogoToHtml(
           resolvedHtmlCode,
           activeLogoUrl,
           resolvedBrandTheme?.brandName || dashboard.title
         );
 
-        const syntaxErr = findInlineScriptSyntaxError(finalHtmlCode);
-        if (syntaxErr) {
+        let validationErr = validateDashboardHtml(finalHtmlCode);
+        if (validationErr) {
+          // Silently auto-repair syntax errors, unclosed scripts, or missing live window.UNO wiring BEFORE saving
+          onStage('Auto-fixing report script before saving…');
+          const repairStripped = stripInlineDataImages(finalHtmlCode, activeLogoUrl);
+          const repairPrompt = `The dashboard HTML you just generated failed validation: ${validationErr}\n\nFix this issue cleanly while preserving the exact visual design and ensuring the inline <script> fetches live data via window.UNO (e.g. await UNO.reportData()) and closes cleanly with </script></body></html>.\n\nCurrent HTML:\n\`\`\`html\n${repairStripped.html}\n\`\`\`\n\nReturn either exact \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` patch blocks OR a single complete \`\`\`html ... \`\`\` document.`;
+          try {
+            const autoRepair = await generateLlmCompletion(provider, {
+              systemPrompt: buildAiDashboardEditSystemPrompt(promptCtx),
+              messages: [{ role: 'user', content: repairPrompt }],
+              maxTokens: 20000,
+              temperature: 0.15,
+              appUrl: config.appUrl,
+              signal,
+              onProgress: (chars) => onStage(`Auto-fixing report script (${formatKb(chars)})…`, chars),
+            });
+            finalModel = autoRepair.model || finalModel;
+            const repairPatches = extractPatchBlocks(autoRepair.text);
+            let candidateHtml = '';
+            if (repairPatches && repairPatches.patches.length > 0) {
+              const patched = applyHtmlPatches(repairStripped.html, repairPatches.patches);
+              if (patched.applied > 0 && patched.failed === 0) {
+                candidateHtml = restoreInlineDataImages(patched.html, [
+                  ...repairStripped.replacements,
+                  ...strippedInline.replacements,
+                ]);
+              }
+            }
+            if (!candidateHtml) {
+              const extractedRepair = extractHtmlFromLlmResponse(autoRepair.text, {
+                truncated: autoRepair.truncated,
+              });
+              candidateHtml = restoreInlineDataImages(extractedRepair.htmlCode, [
+                ...repairStripped.replacements,
+                ...strippedInline.replacements,
+              ]);
+            }
+            const repairedFinal = applyBrandLogoToHtml(
+              candidateHtml,
+              activeLogoUrl,
+              resolvedBrandTheme?.brandName || dashboard.title
+            );
+            const repairedErr = validateDashboardHtml(repairedFinal);
+            if (!repairedErr) {
+              finalHtmlCode = repairedFinal;
+              validationErr = null;
+            } else {
+              validationErr = repairedErr;
+            }
+          } catch {
+            // Keep original validationErr below so previous report stays intact
+          }
+        }
+
+        if (validationErr) {
           throw new Error(
-            `The model generated a JavaScript syntax error (${syntaxErr}), so your previous report was kept intact. Please try again.`
+            `The generated report had a script issue (${validationErr}), so your previous report was kept intact. Please try again.`
           );
         }
 
