@@ -503,6 +503,29 @@ export class Repository {
     }
 
     const batchList = Array.from(deduped.values());
+
+    // For window-aggregate breakdown snapshots (e.g. YouTube country/device/demographics or Meta Organic lifetime demographics),
+    // clear prior snapshot dates for the same (connection_id, breakdown_type, campaign_id) so daily syncs never double-count.
+    const aggKeys = new Map<string, { connectionId: string; breakdownType: string; campaignId: string }>();
+    for (const r of batchList) {
+      if (r.campaignId && r.campaignId.endsWith('_agg')) {
+        const key = `${r.connectionId}|${r.breakdownType}|${r.campaignId}`;
+        if (!aggKeys.has(key)) {
+          aggKeys.set(key, {
+            connectionId: r.connectionId,
+            breakdownType: r.breakdownType,
+            campaignId: r.campaignId,
+          });
+        }
+      }
+    }
+    for (const k of aggKeys.values()) {
+      await this.db.query(
+        'DELETE FROM metrics_breakdowns WHERE connection_id = $1 AND breakdown_type = $2 AND campaign_id = $3',
+        [k.connectionId, k.breakdownType, k.campaignId]
+      );
+    }
+
     const chunkSize = 80;
     const colsPerRow = 22;
     let total = 0;

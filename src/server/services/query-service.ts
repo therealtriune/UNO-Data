@@ -801,13 +801,17 @@ export class QueryService {
             ...groupDims,
             'spend',
             'impressions',
+            'reach',
             'clicks',
             'ctr',
             'cpc',
             'conversions',
             'revenue',
             'roas',
+            'leads',
             'sessions',
+            'users',
+            'pageviews',
             'avg_position',
           ]
         : [

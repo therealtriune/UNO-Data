@@ -19,7 +19,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
   const [tab, setTab] = useState<'oauth' | 'token' | 'demo'>(defaultTab);
   const [name, setName] = useState(`${connector.name} Production`);
   const [lookbackDays, setLookbackDays] = useState(connector.defaultLookbackDays);
-  const [includeBreakdowns, setIncludeBreakdowns] = useState(connector.id === 'google_search_console');
+  const [includeBreakdowns, setIncludeBreakdowns] = useState(Boolean(connector.supportsBreakdowns));
   const [shopDomain, setShopDomain] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);

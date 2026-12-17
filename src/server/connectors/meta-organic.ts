@@ -1,5 +1,5 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoBreakdowns, generateDemoMetrics } from './base.js';
 
 const META_GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -257,7 +257,10 @@ export const metaOrganicConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        breakdowns: connection.includeBreakdowns ? generateDemoBreakdowns(connection, dateFrom, dateTo) : [],
+      };
     }
 
     const userToken = String(connection.credentials.accessToken || '');
@@ -417,6 +420,126 @@ export const metaOrganicConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows };
+    // 3. Audience Geo & Demographic Breakdowns (when includeBreakdowns is enabled)
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      const currency = connection.currency || 'USD';
+
+      // 3a. Instagram Business audience country & age/gender demographics (Graph API v21+)
+      if (igId) {
+        const fetchIgDemo = async (
+          breakdown: 'country' | 'age,gender',
+          bdType: 'geo' | 'age_gender'
+        ): Promise<boolean> => {
+          const metricAttempts: Array<{ metric: string; timeframe?: string }> = [
+            { metric: 'reached_audience_demographics', timeframe: 'this_month' },
+            { metric: 'engaged_audience_demographics', timeframe: 'this_month' },
+            { metric: 'follower_demographics' },
+          ];
+
+          for (const attempt of metricAttempts) {
+            try {
+              const url = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/insights`);
+              url.searchParams.set('metric', attempt.metric);
+              url.searchParams.set('period', 'lifetime');
+              url.searchParams.set('metric_type', 'total_value');
+              url.searchParams.set('breakdown', breakdown);
+              if (attempt.timeframe) url.searchParams.set('timeframe', attempt.timeframe);
+              url.searchParams.set('access_token', pageToken);
+
+              const res = await fetchJsonWithRetry<{
+                data?: Array<{
+                  total_value?: {
+                    breakdowns?: Array<{
+                      results?: Array<{ dimension_values?: string[]; value?: number }>;
+                    }>;
+                  };
+                }>;
+              }>(url.toString(), {}, 0);
+
+              const results = res.data?.[0]?.total_value?.breakdowns?.[0]?.results || [];
+              if (results.length === 0) continue;
+
+              for (const item of results) {
+                const vals = item.dimension_values || [];
+                const val = Math.round(Number(item.value || 0));
+                if (val <= 0 || vals.length === 0) continue;
+                const d1 = bdType === 'geo' ? String(vals[0] || '').trim().toUpperCase() : String(vals[0] || '').trim();
+                const d2 = bdType === 'age_gender' ? String(vals[1] || '').trim().toLowerCase() : '';
+                if (!d1) continue;
+                breakdowns.push({
+                  source: 'meta_organic',
+                  connectionId: connection.id,
+                  accountId: pageId,
+                  accountName: pageName,
+                  date: dateTo,
+                  breakdownType: bdType,
+                  dimension1: d1,
+                  dimension2: d2 === 'm' ? 'male' : d2 === 'f' ? 'female' : d2,
+                  campaignId: `ig_${igId}_${bdType}_agg`,
+                  campaign: igLabel,
+                  currency,
+                  impressions: val,
+                  reach: val,
+                  users: val,
+                });
+              }
+              return true;
+            } catch {
+              // Try next demographic metric
+            }
+          }
+          return false;
+        };
+
+        await fetchIgDemo('country', 'geo');
+        await fetchIgDemo('age,gender', 'age_gender');
+      }
+
+      // 3b. Facebook Page country breakdown (lifetime fan/follower country distribution)
+      const fbGeoMetrics = ['page_follows_country', 'page_fans_country'];
+      for (const fbMetric of fbGeoMetrics) {
+        try {
+          const url = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/insights`);
+          url.searchParams.set('metric', fbMetric);
+          url.searchParams.set('period', 'lifetime');
+          url.searchParams.set('access_token', pageToken);
+          const res = await fetchJsonWithRetry<{ data?: InsightMetricSeries[] }>(url.toString(), {}, 0);
+          const values = res.data?.[0]?.values || [];
+          const latest = values[values.length - 1]?.value;
+          if (latest && typeof latest === 'object') {
+            const entries = Object.entries(latest);
+            if (entries.length > 0) {
+              for (const [countryRaw, countRaw] of entries) {
+                const country = String(countryRaw || '').trim().toUpperCase();
+                const val = Math.round(Number(countRaw || 0));
+                if (!country || val <= 0) continue;
+                breakdowns.push({
+                  source: 'meta_organic',
+                  connectionId: connection.id,
+                  accountId: pageId,
+                  accountName: pageName,
+                  date: dateTo,
+                  breakdownType: 'geo',
+                  dimension1: country,
+                  dimension2: '',
+                  campaignId: `fb_${pageId}_geo_agg`,
+                  campaign: 'Facebook Page Organic',
+                  currency,
+                  impressions: val,
+                  reach: val,
+                  users: val,
+                });
+              }
+              break;
+            }
+          }
+        } catch {
+          // Try next FB country metric
+        }
+      }
+    }
+
+    return { rows, breakdowns };
   },
 };

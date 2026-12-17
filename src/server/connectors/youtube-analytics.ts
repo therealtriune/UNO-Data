@@ -1,6 +1,6 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
 import { refreshGoogleOAuthToken } from '../destinations/google-auth.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoBreakdowns, generateDemoMetrics } from './base.js';
 
 const YT_SCOPES = [
   'https://www.googleapis.com/auth/yt-analytics.readonly',
@@ -24,6 +24,11 @@ async function resolveYoutubeAccessToken(
 interface YtChannelItem {
   id: string;
   snippet?: { title?: string; customUrl?: string };
+}
+
+interface YtReportResponse {
+  columnHeaders?: Array<{ name: string }>;
+  rows?: Array<Array<string | number>>;
 }
 
 export const youtubeAnalyticsConnector: ConnectorAdapter = {
@@ -114,7 +119,10 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        breakdowns: connection.includeBreakdowns ? generateDemoBreakdowns(connection, dateFrom, dateTo) : [],
+      };
     }
 
     const accessToken = await resolveYoutubeAccessToken(connection.credentials, config.oauth.google);
@@ -128,6 +136,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
     const idsParam = channelId ? `channel==${channelId}` : 'channel==MINE';
     const accountId = channelId || 'MINE';
     const accountName = connection.accountName || 'YouTube Channel';
+    const currency = connection.currency || 'USD';
 
     const params = new URLSearchParams({
       ids: idsParam,
@@ -138,19 +147,19 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
       sort: 'day',
     });
 
-    const res = await fetchJsonWithRetry<{
-      columnHeaders?: Array<{ name: string }>;
-      rows?: Array<Array<string | number>>;
-    }>(`https://youtubeanalytics.googleapis.com/v2/reports?${params.toString()}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const res = await fetchJsonWithRetry<YtReportResponse>(
+      `https://youtubeanalytics.googleapis.com/v2/reports?${params.toString()}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
 
     const cols = (res.columnHeaders || []).map((h) => h.name);
     const idx = (name: string) => cols.indexOf(name);
 
+    let totalChannelViews = 0;
     const rows: NormalizedMetricRow[] = (res.rows || []).map((r) => {
       const date = String(r[idx('day')] || dateTo);
       const views = Math.round(Number(r[idx('views')] || 0));
+      totalChannelViews += views;
       const minutesWatched = Number(r[idx('estimatedMinutesWatched')] || 0);
       const likes = Math.round(Number(r[idx('likes')] || 0));
       const comments = Math.round(Number(r[idx('comments')] || 0));
@@ -171,7 +180,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
         adId: '',
         adName: '',
         channel: 'Organic Video',
-        currency: connection.currency || 'USD',
+        currency,
         impressions: views,
         videoViews: views,
         videoThruplays: views,
@@ -198,6 +207,146 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
       };
     });
 
-    return { rows };
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      // 1. Country / Geo breakdown (YouTube Analytics API v2 supports dimensions=country across date range)
+      try {
+        const geoParams = new URLSearchParams({
+          ids: idsParam,
+          startDate: dateFrom,
+          endDate: dateTo,
+          dimensions: 'country',
+          metrics: 'views,estimatedMinutesWatched,likes,comments,shares,subscribersGained',
+          sort: '-views',
+          maxResults: '100',
+        });
+        const geoRes = await fetchJsonWithRetry<YtReportResponse>(
+          `https://youtubeanalytics.googleapis.com/v2/reports?${geoParams.toString()}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const gCols = (geoRes.columnHeaders || []).map((h) => h.name);
+        const gIdx = (name: string) => gCols.indexOf(name);
+        for (const r of geoRes.rows || []) {
+          const country = String(r[gIdx('country')] || '').trim().toUpperCase();
+          if (!country) continue;
+          const views = Math.round(Number(r[gIdx('views')] || 0));
+          const likes = Math.round(Number(r[gIdx('likes')] || 0));
+          const comments = Math.round(Number(r[gIdx('comments')] || 0));
+          const shares = Math.round(Number(r[gIdx('shares')] || 0));
+          const subs = Math.round(Number(r[gIdx('subscribersGained')] || 0));
+          breakdowns.push({
+            source: 'youtube_analytics',
+            connectionId: connection.id,
+            accountId,
+            accountName,
+            date: dateTo,
+            breakdownType: 'geo',
+            dimension1: country,
+            dimension2: '',
+            campaignId: `yt_${accountId}_geo_agg`,
+            campaign: accountName,
+            currency,
+            impressions: views,
+            reach: views,
+            pageviews: views,
+            clicks: likes + comments + shares,
+            conversions: subs,
+            users: views,
+          });
+        }
+      } catch (err) {
+        console.warn('[youtube_analytics] Geo breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+
+      // 2. Device Type breakdown (MOBILE, DESKTOP, TV, TABLET, GAME_CONSOLE)
+      try {
+        const devParams = new URLSearchParams({
+          ids: idsParam,
+          startDate: dateFrom,
+          endDate: dateTo,
+          dimensions: 'deviceType',
+          metrics: 'views,estimatedMinutesWatched',
+          sort: '-views',
+          maxResults: '25',
+        });
+        const devRes = await fetchJsonWithRetry<YtReportResponse>(
+          `https://youtubeanalytics.googleapis.com/v2/reports?${devParams.toString()}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const dCols = (devRes.columnHeaders || []).map((h) => h.name);
+        const dIdx = (name: string) => dCols.indexOf(name);
+        for (const r of devRes.rows || []) {
+          const device = String(r[dIdx('deviceType')] || '').trim().toLowerCase();
+          if (!device) continue;
+          const views = Math.round(Number(r[dIdx('views')] || 0));
+          breakdowns.push({
+            source: 'youtube_analytics',
+            connectionId: connection.id,
+            accountId,
+            accountName,
+            date: dateTo,
+            breakdownType: 'device',
+            dimension1: device,
+            dimension2: '',
+            campaignId: `yt_${accountId}_device_agg`,
+            campaign: accountName,
+            currency,
+            impressions: views,
+            reach: views,
+            pageviews: views,
+            users: views,
+          });
+        }
+      } catch (err) {
+        console.warn('[youtube_analytics] Device breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+
+      // 3. Age & Gender demographics (viewerPercentage scaled by channel views)
+      try {
+        const demoParams = new URLSearchParams({
+          ids: idsParam,
+          startDate: dateFrom,
+          endDate: dateTo,
+          dimensions: 'ageGroup,gender',
+          metrics: 'viewerPercentage',
+          sort: '-viewerPercentage',
+          maxResults: '50',
+        });
+        const demoRes = await fetchJsonWithRetry<YtReportResponse>(
+          `https://youtubeanalytics.googleapis.com/v2/reports?${demoParams.toString()}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const aCols = (demoRes.columnHeaders || []).map((h) => h.name);
+        const aIdx = (name: string) => aCols.indexOf(name);
+        for (const r of demoRes.rows || []) {
+          const rawAge = String(r[aIdx('ageGroup')] || '').trim();
+          const gender = String(r[aIdx('gender')] || '').trim().toLowerCase();
+          if (!rawAge) continue;
+          const ageLabel = rawAge.replace(/^age/i, '');
+          const pct = Number(r[aIdx('viewerPercentage')] || 0);
+          const estViews = totalChannelViews > 0 ? Math.round((totalChannelViews * pct) / 100) : Math.round(pct * 10);
+          breakdowns.push({
+            source: 'youtube_analytics',
+            connectionId: connection.id,
+            accountId,
+            accountName,
+            date: dateTo,
+            breakdownType: 'age_gender',
+            dimension1: ageLabel,
+            dimension2: gender,
+            campaignId: `yt_${accountId}_demo_agg`,
+            campaign: accountName,
+            currency,
+            impressions: estViews,
+            reach: estViews,
+            users: estViews,
+          });
+        }
+      } catch (err) {
+        console.warn('[youtube_analytics] Age/Gender breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    return { rows, breakdowns };
   },
 };

@@ -358,10 +358,12 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     name: 'Instagram & Facebook Organic',
     shortName: 'IG / FB Organic',
     category: 'analytics',
-    description: 'Organic Facebook Page & Instagram Business Account daily impressions, reach, engagements, video views, profile visits, and new followers via Graph API v21.0.',
+    description: 'Organic Facebook Page & Instagram Business Account daily impressions, reach, engagements, video views, profile visits, new followers, and audience geo/demographics via Graph API v21.0.',
     color: '#E1306C',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['geo', 'age_gender'],
     oauthEnvVars: ['META_CLIENT_ID', 'META_CLIENT_SECRET'],
     manualFields: [
       {
@@ -452,10 +454,12 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     name: 'YouTube Analytics',
     shortName: 'YouTube',
     category: 'analytics',
-    description: 'Daily channel video views, watch time, likes, comments, shares, and subscriber growth via YouTube Analytics API v2.',
+    description: 'Daily channel video views, watch time, likes, comments, shares, subscriber growth, and country/device/demographic breakdowns via YouTube Analytics API v2.',
     color: '#FF0000',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['geo', 'device', 'age_gender'],
     oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
       {

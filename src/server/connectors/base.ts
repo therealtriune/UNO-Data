@@ -846,6 +846,42 @@ export function generateDemoBreakdowns(
           pageviews: Math.round(5400 * g.weight * r),
         });
       }
+    } else if (connection.connectorId === 'youtube_analytics' || connection.connectorId === 'meta_organic') {
+      for (const g of geos) {
+        const views = Math.round(6400 * g.weight * r);
+        rows.push({
+          source: connection.connectorId, connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'geo', dimension1: g.d1, dimension2: '', currency,
+          impressions: views,
+          reach: Math.round(views * 0.8),
+          pageviews: views,
+          users: Math.round(views * 0.72),
+          clicks: Math.round(views * 0.045),
+        });
+      }
+      if (connection.connectorId === 'youtube_analytics') {
+        for (const dev of devices) {
+          const views = Math.round(6400 * dev.weight * r);
+          rows.push({
+            source: 'youtube_analytics', connectionId: connection.id, accountId, accountName, date,
+            breakdownType: 'device', dimension1: dev.d1, currency,
+            impressions: views,
+            reach: Math.round(views * 0.8),
+            pageviews: views,
+            users: Math.round(views * 0.72),
+          });
+        }
+      }
+      for (const ag of ageGenders) {
+        const views = Math.round(6400 * ag.weight * r);
+        rows.push({
+          source: connection.connectorId, connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'age_gender', dimension1: ag.d1, dimension2: ag.d2, currency,
+          impressions: views,
+          reach: Math.round(views * 0.8),
+          users: Math.round(views * 0.72),
+        });
+      }
     }
   }
 

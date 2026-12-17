@@ -428,4 +428,16 @@ export async function runMigrations(db: Database): Promise<void> {
     );
     await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [migId]);
   }
+
+  // One-time migration: enable granular geo/device/demographic breakdowns for existing breakdown-capable connections
+  const bdMigId = '20261217_enable_breakdowns_for_supported_connectors';
+  const bdCheck = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = $1', [bdMigId]);
+  if (bdCheck.rows.length === 0) {
+    await db.query(
+      `UPDATE connections
+       SET include_breakdowns = TRUE
+       WHERE connector_id IN ('meta_ads', 'google_ads', 'microsoft_ads', 'ga4', 'google_search_console', 'youtube_analytics', 'meta_organic')`
+    );
+    await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [bdMigId]);
+  }
 }
