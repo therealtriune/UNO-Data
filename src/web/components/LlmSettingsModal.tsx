@@ -11,7 +11,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Star,
   Trash2,
   X,
   XCircle,
@@ -35,10 +34,13 @@ interface Props {
 
 const CUSTOM_MODEL_SENTINEL = '__custom__';
 
+type ModalTab = 'connected' | 'add';
+
 export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, onChanged, onToast }) => {
+  const [tab, setTab] = useState<ModalTab>(() => (providers.length > 0 ? 'connected' : 'add'));
+
   // Add API Key form state
   const [provider, setProvider] = useState<LlmProviderId>('anthropic');
-  const [label, setLabel] = useState('');
   const [model, setModel] = useState(LLM_PROVIDER_MAP.anthropic.defaultModel);
   const [useCustomModel, setUseCustomModel] = useState(false);
   const [baseUrl, setBaseUrl] = useState('');
@@ -75,14 +77,23 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
 
   const preset = LLM_PROVIDER_MAP[provider];
 
+  // Reset active tab cleanly when modal opens
+  useEffect(() => {
+    if (!open) return;
+    setTab(providers.length > 0 ? 'connected' : 'add');
+    setEditingId(null);
+    setChatgptAuthUrl(null);
+    setChatgptReconnectLabel(null);
+    setChatgptCallbackUrl('');
+  }, [open, providers.length > 0]);
+
   useEffect(() => {
     if (!open) return;
     setModel(preset.defaultModel);
     setUseCustomModel(false);
     setBaseUrl(provider === 'custom' ? preset.defaultBaseUrl : '');
-    setLabel(preset.name);
     setDiscoveredModels([]);
-  }, [provider, open, preset.defaultBaseUrl, preset.defaultModel, preset.name]);
+  }, [provider, open, preset.defaultBaseUrl, preset.defaultModel]);
 
   // Listen for OpenRouter OAuth popup completion postMessage
   useEffect(() => {
@@ -99,6 +110,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
       setOpenRouterConnecting(false);
       if (d.ok) {
         onToast(`${d.label || 'OpenRouter'} connected via OAuth!`, 'success');
+        setTab('connected');
         void onChanged();
       } else {
         onToast(d.error || 'OpenRouter OAuth failed.', 'error');
@@ -161,10 +173,8 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
       setChatgptAuthUrl(null);
       setChatgptReconnectLabel(null);
       setChatgptCallbackUrl('');
-      onToast(
-        `Connected ${res.provider.label} (${res.provider.model}) via ChatGPT OAuth!`,
-        'success'
-      );
+      setTab('connected');
+      onToast(`Connected ${res.provider.label} (${res.provider.model}) via ChatGPT OAuth!`, 'success');
       await onChanged();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not complete ChatGPT sign-in', 'error');
@@ -179,7 +189,6 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
       const res = await api.startOpenRouterOAuth({ isDefault: providers.length === 0 });
       const popup = window.open(res.authorizeUrl, 'uno_openrouter_oauth', 'width=540,height=680');
       if (!popup) {
-        // Fallback if popup blocker intercepted
         window.location.href = res.authorizeUrl;
       }
     } catch (err) {
@@ -201,14 +210,14 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
         baseUrl: provider === 'custom' || baseUrl.trim() ? baseUrl.trim() : null,
       });
       if (res.models.length === 0) {
-        onToast('No models returned by this provider. You can still type a custom model ID.', 'error');
+        onToast('No models returned by this provider. You can still enter a custom model ID.', 'error');
       } else {
         setDiscoveredModels(res.models);
         if (!res.models.some((m) => m.id === model)) {
           setModel(res.models[0].id);
           setUseCustomModel(false);
         }
-        onToast(`Loaded ${res.models.length} live models from ${preset.name}!`, 'success');
+        onToast(`Loaded ${res.models.length} live models from ${preset.name}.`, 'success');
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to fetch live models', 'error');
@@ -227,7 +236,6 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     setEditModels(fallbackOpts);
     setEditUseCustom(!fallbackOpts.some((m) => m.id === p.model));
 
-    // Automatically fetch live models using the server-encrypted key or OAuth session
     if (pPreset?.supportsLiveDiscovery || p.authMode === 'oauth_chatgpt') {
       setEditDiscovering(true);
       try {
@@ -243,7 +251,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
           }
         }
       } catch {
-        // Keep presets if live list fails
+        // Keep preset list if live lookup fails
       } finally {
         setEditDiscovering(false);
       }
@@ -265,10 +273,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
       await api.updateLlmProvider(id, payload);
       setEditingId(null);
       setEditApiKey('');
-      onToast(
-        payload.apiKey ? 'Provider and encrypted key updated! Click Test to verify.' : 'Provider updated! Click Test to verify.',
-        'success'
-      );
+      onToast('Model settings saved.', 'success');
       await onChanged();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to update provider', 'error');
@@ -280,7 +285,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiKey.trim()) {
-      onToast('Enter your provider API key first.', 'error');
+      onToast('Paste your provider API key first.', 'error');
       return;
     }
     if (!model.trim()) {
@@ -291,7 +296,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     try {
       await api.createLlmProvider({
         provider,
-        label: label.trim() || preset.name,
+        label: preset.name,
         model: model.trim(),
         baseUrl: provider === 'custom' || baseUrl.trim() ? baseUrl.trim() : null,
         apiKey: apiKey.trim(),
@@ -299,10 +304,11 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
       });
       setApiKey('');
       setDiscoveredModels([]);
-      onToast('LLM API key encrypted and saved on the server.', 'success');
+      setTab('connected');
+      onToast(`${preset.name} saved and encrypted on the server.`, 'success');
       await onChanged();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to save LLM provider', 'error');
+      onToast(err instanceof Error ? err.message : 'Failed to save API key', 'error');
     } finally {
       setSaving(false);
     }
@@ -329,7 +335,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
   const handleSetDefault = async (id: string) => {
     try {
       await api.updateLlmProvider(id, { isDefault: true });
-      onToast('Default LLM model updated.', 'success');
+      onToast('Default model updated.', 'success');
       await onChanged();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to update default', 'error');
@@ -341,7 +347,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     try {
       await api.deleteLlmProvider(id);
       if (editingId === id) setEditingId(null);
-      onToast('LLM provider disconnected and removed.', 'success');
+      onToast('Model disconnected.', 'success');
       await onChanged();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to remove provider', 'error');
@@ -356,17 +362,96 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     ? model
     : CUSTOM_MODEL_SENTINEL;
 
+  const renderChatGptCallbackDrawer = () => {
+    if (!chatgptAuthUrl) return null;
+    return (
+      <form
+        onSubmit={handleCompleteChatGptOAuth}
+        style={{
+          padding: 14,
+          borderRadius: 13,
+          background: '#FAF8F5',
+          border: '1px solid var(--border-strong)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <strong style={{ fontSize: 13 }}>
+            {chatgptReconnectLabel ? `Reconnect ${chatgptReconnectLabel}` : 'Finish ChatGPT Sign-In'}
+          </strong>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <a
+              href={chatgptAuthUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-ghost btn-sm"
+              style={{ fontSize: 11.5 }}
+            >
+              Reopen tab <ExternalLink size={11} />
+            </a>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ fontSize: 11.5 }}
+              onClick={() => {
+                setChatgptAuthUrl(null);
+                setChatgptReconnectLabel(null);
+                setChatgptCallbackUrl('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+        <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+          <li>Approve access in the ChatGPT tab that opened.</li>
+          <li>
+            Copy the full <code>http://127.0.0.1:1455/auth/callback?...</code> URL from its address bar (the &ldquo;can&rsquo;t be reached&rdquo; page is normal).
+          </li>
+          <li>Paste it below to finish connecting.</li>
+        </ol>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            className="input mono"
+            style={{ flex: 1, minWidth: 0, fontSize: 12, background: 'var(--bg-surface)' }}
+            placeholder="http://127.0.0.1:1455/auth/callback?code=..."
+            value={chatgptCallbackUrl}
+            onChange={(e) => setChatgptCallbackUrl(e.target.value)}
+            autoFocus
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void handlePasteCallbackFromClipboard()}
+            title="Paste from clipboard"
+          >
+            <ClipboardPaste size={13} />
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={chatgptCompleting || !chatgptCallbackUrl.trim()}
+          >
+            <Check size={13} /> {chatgptCompleting ? 'Connecting…' : 'Finish'}
+          </button>
+        </div>
+      </form>
+    );
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 800 }}>
-        <div className="modal-header">
+      <div className="modal-dialog llm-modal-dialog" onClick={(e) => e.stopPropagation()}>
+        {/* Crisp Header */}
+        <div className="modal-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
           <div>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-              <Sparkles size={18} style={{ color: 'var(--coral)' }} />
-              Connect AI Subscriptions &amp; Models
+            <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650, letterSpacing: '-0.015em' }}>
+              AI Models
             </h3>
-            <p className="panel-sub" style={{ marginTop: 4 }}>
-              Sign in with your paid ChatGPT subscription via OAuth, connect OpenRouter in one click, or save encrypted API keys.
+            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--ink-muted)' }}>
+              Connect a subscription with OAuth or add a provider API key.
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -374,592 +459,524 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
           </button>
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {/* Primary OAuth Subscription Sign-In Panel */}
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 14,
-              background:
-                'linear-gradient(135deg, rgba(31, 107, 92, 0.07), rgba(250, 111, 97, 0.06))',
-              border: '1.5px solid rgba(31, 107, 92, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <div>
-                <strong style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Link2 size={15} style={{ color: 'var(--teal)' }} />
-                  Connect via OAuth (No API Key Needed)
-                </strong>
-                <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                  Use your existing paid ChatGPT Go, Plus, Pro, or Business subscription directly without buying separate API credits.
-                </div>
-              </div>
-              <a
-                href="https://chatgpt.com/settings/usage"
-                target="_blank"
-                rel="noreferrer"
-                style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--teal)', fontWeight: 600 }}
-              >
-                Manage ChatGPT limits <ExternalLink size={11} />
-              </a>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
+        <div className="modal-body" style={{ padding: '16px 20px 18px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Segmented Switcher */}
+          <div className="llm-modal-tabs">
+            <button
+              type="button"
+              className={`llm-modal-tab ${tab === 'connected' ? 'active' : ''}`}
+              onClick={() => setTab('connected')}
+            >
+              <span>Connected</span>
+              <span
                 style={{
-                  background: '#18181B',
-                  color: '#FFFFFF',
-                  justifyContent: 'center',
-                  padding: '10px 14px',
-                  fontWeight: 600,
-                }}
-                disabled={chatgptStarting}
-                onClick={() => void handleStartChatGptOAuth()}
-              >
-                <Sparkles size={14} />
-                {chatgptStarting ? 'Opening ChatGPT...' : 'Continue with ChatGPT'}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center', padding: '10px 14px', fontWeight: 600 }}
-                disabled={openRouterConnecting}
-                onClick={() => void handleConnectOpenRouterOAuth()}
-              >
-                <Link2 size={14} />
-                {openRouterConnecting ? 'Waiting for OpenRouter...' : 'Connect OpenRouter (1-Click OAuth)'}
-              </button>
-            </div>
-
-            {/* Guided Step-2 Callback Paste Box after clicking Continue with ChatGPT */}
-            {chatgptAuthUrl && (
-              <form
-                onSubmit={handleCompleteChatGptOAuth}
-                style={{
-                  padding: 14,
-                  borderRadius: 12,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-strong)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
+                  fontSize: 11,
+                  padding: '1px 6px',
+                  borderRadius: 99,
+                  background: tab === 'connected' ? 'var(--bg-canvas)' : 'rgba(24,24,27,0.06)',
+                  color: 'var(--ink-secondary)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <strong style={{ fontSize: 12.5 }}>
-                    {chatgptReconnectLabel
-                      ? `Finish Reconnecting ${chatgptReconnectLabel}`
-                      : 'Complete Sign in with ChatGPT'}
-                  </strong>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <a
-                      href={chatgptAuthUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-ghost btn-sm"
-                      style={{ fontSize: 11.5 }}
-                    >
-                      Reopen Sign-In Tab <ExternalLink size={11} />
-                    </a>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setChatgptAuthUrl(null);
-                        setChatgptReconnectLabel(null);
-                        setChatgptCallbackUrl('');
-                      }}
-                    >
-                      Cancel
-                    </button>
+                {providers.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`llm-modal-tab ${tab === 'add' ? 'active' : ''}`}
+              onClick={() => setTab('add')}
+            >
+              <Plus size={13} />
+              <span>Add Model</span>
+            </button>
+          </div>
+
+          {/* TAB 1: CONNECTED MODELS */}
+          {tab === 'connected' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {renderChatGptCallbackDrawer()}
+
+              {providers.length === 0 ? (
+                <div
+                  style={{
+                    padding: '28px 20px',
+                    borderRadius: 13,
+                    border: '1px dashed var(--border-strong)',
+                    textAlign: 'center',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                    No AI models connected yet
                   </div>
-                </div>
-                <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                  <li>In the ChatGPT tab that opened, sign in and approve <strong>Use your ChatGPT plan</strong>.</li>
-                  <li>
-                    Your browser will redirect to <code>http://127.0.0.1:1455/auth/callback?...</code> and show a &ldquo;This site can&rsquo;t be reached&rdquo; page. That is expected.
-                  </li>
-                  <li>Copy the entire URL from that tab&rsquo;s address bar, paste it below, and click <strong>Finish Connection</strong>.</li>
-                </ol>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input
-                    className="input mono"
-                    style={{ flex: 1, minWidth: 260, fontSize: 12 }}
-                    placeholder="http://127.0.0.1:1455/auth/callback?code=...&state=...&client_id=..."
-                    value={chatgptCallbackUrl}
-                    onChange={(e) => setChatgptCallbackUrl(e.target.value)}
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => void handlePasteCallbackFromClipboard()}
-                  >
-                    <ClipboardPaste size={13} /> Paste
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={chatgptCompleting || !chatgptCallbackUrl.trim()}
-                  >
-                    <Check size={13} /> {chatgptCompleting ? 'Connecting...' : 'Finish Connection'}
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-muted)', maxWidth: 360 }}>
+                    Sign in with your ChatGPT plan, connect OpenRouter in one click, or add an API key.
+                  </div>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('add')}>
+                    <Plus size={13} /> Add Model
                   </button>
                 </div>
-              </form>
-            )}
+              ) : (
+                <>
+                  {providers.map((p) => {
+                    const meta = LLM_PROVIDER_MAP[p.provider];
+                    const isEditing = editingId === p.id;
+                    const isChatGptOAuth = p.authMode === 'oauth_chatgpt';
+                    const isOpenRouterOAuth = p.authMode === 'oauth_openrouter';
+                    const editDropdownValue = editUseCustom
+                      ? CUSTOM_MODEL_SENTINEL
+                      : editModels.some((m) => m.id === editModel)
+                      ? editModel
+                      : CUSTOM_MODEL_SENTINEL;
 
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', lineHeight: 1.45 }}>
-              <strong>Note on Claude &amp; Gemini subscriptions:</strong> Anthropic and Google do not permit consumer OAuth in custom third-party web apps. If you have Claude Max/Ultra/Team or Google AI Pro/Ultra, claim your included monthly API credits in Claude Console or Google AI Studio and add the key below, or use the <strong>External Chat</strong> option in the Launchpad.
-            </div>
-          </div>
-
-          {/* Security Notice */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              padding: '10px 14px',
-              borderRadius: 12,
-              background: 'rgba(31, 107, 92, 0.06)',
-              border: '1px solid rgba(31, 107, 92, 0.18)',
-              fontSize: 12,
-              lineHeight: 1.5,
-            }}
-          >
-            <ShieldCheck size={16} style={{ color: 'var(--teal)', flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>Server-side AES-256-GCM Encryption &amp; Zero-Data-Leakage Architecture:</strong>{' '}
-              OAuth tokens and AI model keys are encrypted on the server inside UNO Data, never stored in browser{' '}
-              <code>localStorage</code>, and never returned to the client. When generating dashboards, the model only
-              receives schema metadata (metric/dimension IDs), never your raw account numbers.
-            </div>
-          </div>
-
-          {/* Saved Providers List */}
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', marginBottom: 8 }}>
-              Connected Models ({providers.length})
-            </div>
-            {providers.length === 0 ? (
-              <div
-                style={{
-                  padding: '16px 14px',
-                  borderRadius: 12,
-                  border: '1px dashed var(--border-strong)',
-                  color: 'var(--ink-muted)',
-                  fontSize: 13,
-                }}
-              >
-                No models connected yet. Click <strong>Continue with ChatGPT</strong> above, add an API key below, or use <strong>External Chat</strong> in UNO Data to paste HTML from your chat tab.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {providers.map((p) => {
-                  const meta = LLM_PROVIDER_MAP[p.provider];
-                  const isEditing = editingId === p.id;
-                  const isChatGptOAuth = p.authMode === 'oauth_chatgpt';
-                  const isOpenRouterOAuth = p.authMode === 'oauth_openrouter';
-                  const editDropdownValue = editUseCustom
-                    ? CUSTOM_MODEL_SENTINEL
-                    : editModels.some((m) => m.id === editModel)
-                    ? editModel
-                    : CUSTOM_MODEL_SENTINEL;
-
-                  return (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 10,
-                        padding: '12px 14px',
-                        borderRadius: 12,
-                        background: 'var(--bg-surface)',
-                        border: p.isDefault
-                          ? '1.5px solid var(--teal)'
-                          : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: 13.5 }}>{p.label}</strong>
-                            <span className="pill" style={{ fontSize: 11 }}>
-                              {isChatGptOAuth
-                                ? 'ChatGPT Plan OAuth'
-                                : isOpenRouterOAuth
-                                ? 'OpenRouter OAuth'
-                                : meta?.name || p.provider}
-                            </span>
-                            <code style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>{p.model}</code>
-                            {p.isDefault && (
-                              <span
+                    return (
+                      <div key={p.id} className="llm-provider-row">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 13.5, color: 'var(--ink-primary)' }}>{p.label}</strong>
+                              <code
                                 style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  color: 'var(--teal)',
-                                  background: 'rgba(31,107,92,0.12)',
-                                  padding: '2px 8px',
-                                  borderRadius: 99,
+                                  fontSize: 11.5,
+                                  padding: '1px 6px',
+                                  borderRadius: 6,
+                                  background: 'var(--bg-canvas)',
+                                  color: 'var(--ink-secondary)',
                                 }}
                               >
-                                <Star size={11} /> Default
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            {isChatGptOAuth ? (
-                              <span>Account: {p.accountEmail || p.keyHint}</span>
-                            ) : (
-                              <span className="mono">Key: {p.keyHint}</span>
-                            )}
-                            {p.lastTestStatus === 'ok' && (
-                              <span style={{ color: 'var(--teal)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <CheckCircle2 size={12} /> Verified {formatRelativeTime(p.lastTestedAt)}
-                              </span>
-                            )}
-                            {isChatGptOAuth && (
-                              <a
-                                href="https://chatgpt.com/settings/usage"
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ color: 'var(--teal)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                              >
-                                Usage &amp; limits <ExternalLink size={10} />
-                              </a>
-                            )}
-                          </div>
-                          {p.lastTestStatus === 'error' && p.lastTestError && (
+                                {p.model}
+                              </code>
+                              {p.isDefault && (
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 600,
+                                    color: 'var(--teal)',
+                                    background: 'rgba(31,107,92,0.10)',
+                                    padding: '2px 7px',
+                                    borderRadius: 99,
+                                  }}
+                                >
+                                  Default
+                                </span>
+                              )}
+                            </div>
+
                             <div
                               style={{
-                                marginTop: 6,
                                 fontSize: 11.5,
-                                color: 'var(--status-err)',
+                                color: 'var(--ink-muted)',
+                                marginTop: 4,
                                 display: 'flex',
-                                alignItems: 'flex-start',
-                                gap: 5,
-                                lineHeight: 1.4,
-                                wordBreak: 'break-word',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
                               }}
                             >
-                              <XCircle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
-                              <span>{p.lastTestError}</span>
+                              <span>
+                                {isChatGptOAuth
+                                  ? p.accountEmail || 'ChatGPT OAuth'
+                                  : isOpenRouterOAuth
+                                  ? 'OpenRouter OAuth'
+                                  : p.keyHint}
+                              </span>
+                              {p.lastTestStatus === 'ok' && (
+                                <span style={{ color: 'var(--teal)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  <CheckCircle2 size={11} /> Verified {formatRelativeTime(p.lastTestedAt)}
+                                </span>
+                              )}
+                              {isChatGptOAuth && (
+                                <a
+                                  href="https://chatgpt.com/settings/usage"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ color: 'var(--ink-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                >
+                                  Usage <ExternalLink size={10} />
+                                </a>
+                              )}
                             </div>
-                          )}
-                        </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
-                          {!p.isDefault && (
+                            {p.lastTestStatus === 'error' && p.lastTestError && (
+                              <div
+                                style={{
+                                  marginTop: 6,
+                                  fontSize: 11.5,
+                                  color: 'var(--status-err)',
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  gap: 5,
+                                  lineHeight: 1.4,
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                <XCircle size={12} style={{ flexShrink: 0, marginTop: 2 }} />
+                                <span>{p.lastTestError}</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            {!p.isDefault && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ fontSize: 11.5, padding: '4px 7px' }}
+                                onClick={() => handleSetDefault(p.id)}
+                              >
+                                Set default
+                              </button>
+                            )}
+                            {isChatGptOAuth && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '4px 7px' }}
+                                onClick={() => void handleStartChatGptOAuth(p)}
+                                title="Reconnect ChatGPT OAuth"
+                              >
+                                <Link2 size={13} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
-                              onClick={() => handleSetDefault(p.id)}
+                              style={{ padding: '4px 7px' }}
+                              onClick={() => (isEditing ? setEditingId(null) : void handleStartEditSaved(p))}
+                              title="Edit model or label"
                             >
-                              Make Default
+                              <Pencil size={13} />
                             </button>
-                          )}
-                          {isChatGptOAuth && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ fontSize: 11.5, padding: '4px 9px' }}
+                              disabled={testingId === p.id}
+                              onClick={() => handleTest(p.id)}
+                            >
+                              <RefreshCw size={11} className={testingId === p.id ? 'spin' : ''} />
+                              {testingId === p.id ? 'Testing' : 'Test'}
+                            </button>
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
-                              onClick={() => void handleStartChatGptOAuth(p)}
-                              title="Reauthorize your ChatGPT session"
+                              style={{ padding: '4px 6px', color: 'var(--ink-muted)' }}
+                              disabled={deletingId === p.id}
+                              onClick={() => handleDelete(p.id)}
+                              title="Disconnect and remove"
                             >
-                              <Link2 size={12} /> Reconnect
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => (isEditing ? setEditingId(null) : void handleStartEditSaved(p))}
-                            title="Edit label or model"
-                          >
-                            <Pencil size={12} /> {isEditing ? 'Cancel' : 'Edit'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={testingId === p.id}
-                            onClick={() => handleTest(p.id)}
-                          >
-                            <RefreshCw size={12} className={testingId === p.id ? 'spin' : ''} />
-                            {testingId === p.id ? 'Testing...' : 'Test'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={deletingId === p.id}
-                            onClick={() => handleDelete(p.id)}
-                            title="Disconnect and remove"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Inline Provider Editor */}
-                      {isEditing && (
-                        <div
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: 10,
-                            background: 'var(--bg-subtle)',
-                            border: '1px solid var(--border-subtle)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 8,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                              {editDiscovering
-                                ? `Fetching live models from ${isChatGptOAuth ? 'your ChatGPT plan' : meta?.name || p.provider}...`
-                                : `Edit Provider (${editModels.length} models available)`}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={editSaving}
-                              onClick={() => handleSaveEditSaved(p.id)}
-                            >
-                              <Check size={12} /> {editSaving ? 'Saving...' : 'Save Changes'}
+                              <Trash2 size={13} />
                             </button>
                           </div>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <input
-                              className="input"
-                              style={{ flex: 1, minWidth: 160 }}
-                              value={editLabel}
-                              onChange={(e) => setEditLabel(e.target.value)}
-                              placeholder="Display label"
-                            />
+                        </div>
+
+                        {/* Inline Model / Label Editor */}
+                        {isEditing && (
+                          <div
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 10,
+                              background: '#FAF8F5',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                              <input
+                                className="input"
+                                style={{ fontSize: 12.5, background: 'var(--bg-surface)' }}
+                                value={editLabel}
+                                onChange={(e) => setEditLabel(e.target.value)}
+                                placeholder="Display label"
+                              />
+                              <select
+                                className="input"
+                                style={{ fontSize: 12.5, background: 'var(--bg-surface)' }}
+                                value={editDropdownValue}
+                                onChange={(e) => {
+                                  if (e.target.value === CUSTOM_MODEL_SENTINEL) {
+                                    setEditUseCustom(true);
+                                  } else {
+                                    setEditUseCustom(false);
+                                    setEditModel(e.target.value);
+                                  }
+                                }}
+                              >
+                                {editModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                                <option value={CUSTOM_MODEL_SENTINEL}>Custom model ID…</option>
+                              </select>
+                            </div>
+                            {editUseCustom && (
+                              <input
+                                className="input mono"
+                                style={{ fontSize: 12, background: 'var(--bg-surface)' }}
+                                value={editModel}
+                                onChange={(e) => setEditModel(e.target.value)}
+                                placeholder="Exact model ID…"
+                              />
+                            )}
                             {!isChatGptOAuth && (
                               <input
                                 type="password"
                                 className="input mono"
-                                style={{ flex: 1, minWidth: 200 }}
+                                style={{ fontSize: 12, background: 'var(--bg-surface)' }}
                                 value={editApiKey}
                                 onChange={(e) => setEditApiKey(e.target.value)}
-                                placeholder="New API key (leave blank to keep current)"
+                                placeholder="Replace API key (leave blank to keep current)"
                                 autoComplete="off"
                               />
                             )}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                                {editDiscovering
+                                  ? `Refreshing models from ${isChatGptOAuth ? 'ChatGPT' : meta?.name || p.provider}…`
+                                  : `${editModels.length} models available`}
+                              </span>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => setEditingId(null)}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  disabled={editSaving}
+                                  onClick={() => handleSaveEditSaved(p.id)}
+                                >
+                                  <Check size={12} /> {editSaving ? 'Saving…' : 'Save'}
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <select
-                              className="input"
-                              style={{ flex: 1, minWidth: 220 }}
-                              value={editDropdownValue}
-                              onChange={(e) => {
-                                if (e.target.value === CUSTOM_MODEL_SENTINEL) {
-                                  setEditUseCustom(true);
-                                } else {
-                                  setEditUseCustom(false);
-                                  setEditModel(e.target.value);
-                                }
-                              }}
-                            >
-                              {editModels.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.label}
-                                </option>
-                              ))}
-                              <option value={CUSTOM_MODEL_SENTINEL}>Custom model ID...</option>
-                            </select>
-                            {editUseCustom && (
-                              <input
-                                className="input mono"
-                                style={{ flex: 1, minWidth: 200 }}
-                                value={editModel}
-                                onChange={(e) => setEditModel(e.target.value)}
-                                placeholder="Exact model ID..."
-                              />
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                        )}
+                      </div>
+                    );
+                  })}
 
-          {/* Add New API Key Provider Form */}
-          <form
-            onSubmit={handleSave}
-            style={{
-              padding: 16,
-              borderRadius: 14,
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <strong style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Plus size={15} /> Or Add API Key Provider
-              </strong>
-              <a
-                href={preset.docsUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              >
-                Get {preset.name} API Key <ExternalLink size={12} />
-              </a>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ alignSelf: 'flex-start', color: 'var(--ink-secondary)', marginTop: 2 }}
+                    onClick={() => setTab('add')}
+                  >
+                    <Plus size={13} /> Connect another model
+                  </button>
+                </>
+              )}
             </div>
+          )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label className="field">
-                <span>Provider</span>
+          {/* TAB 2: ADD MODEL (OAUTH + API KEY) */}
+          {tab === 'add' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* OAuth Cards */}
+              <div className="llm-oauth-grid">
+                <div className="llm-oauth-card">
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: 13.5 }}>ChatGPT Plan</strong>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          color: 'var(--teal)',
+                          background: 'rgba(31,107,92,0.10)',
+                          padding: '2px 7px',
+                          borderRadius: 99,
+                        }}
+                      >
+                        OAuth
+                      </span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ink-muted)', lineHeight: 1.4 }}>
+                      Use your Plus, Pro, or Business subscription directly.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ background: '#1E1C1A', color: '#FFFFFF', justifyContent: 'center', padding: '8px 12px' }}
+                    disabled={chatgptStarting}
+                    onClick={() => void handleStartChatGptOAuth()}
+                  >
+                    <Sparkles size={13} />
+                    {chatgptStarting ? 'Opening ChatGPT…' : 'Continue with ChatGPT'}
+                  </button>
+                </div>
+
+                <div className="llm-oauth-card">
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: 13.5 }}>OpenRouter</strong>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          color: 'var(--ink-secondary)',
+                          background: 'var(--bg-canvas)',
+                          padding: '2px 7px',
+                          borderRadius: 99,
+                        }}
+                      >
+                        1-Click
+                      </span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ink-muted)', lineHeight: 1.4 }}>
+                      25+ free models and 500+ paid models (Claude, Gemini, Grok).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'center', padding: '8px 12px' }}
+                    disabled={openRouterConnecting}
+                    onClick={() => void handleConnectOpenRouterOAuth()}
+                  >
+                    <Link2 size={13} />
+                    {openRouterConnecting ? 'Waiting…' : 'Connect OpenRouter'}
+                  </button>
+                </div>
+              </div>
+
+              {renderChatGptCallbackDrawer()}
+
+              <div className="llm-divider">or connect with an API key</div>
+
+              {/* Clean API Key Form */}
+              <form onSubmit={handleSave} className="llm-api-form">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>Provider</span>
+                  <a
+                    href={preset.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--coral-dark)', fontWeight: 500 }}
+                  >
+                    Get {preset.name} key <ExternalLink size={11} />
+                  </a>
+                </div>
                 <select
                   className="input"
+                  style={{ background: 'var(--bg-surface)', fontSize: 13 }}
                   value={provider}
                   onChange={(e) => setProvider(e.target.value as LlmProviderId)}
                 >
                   {LLM_PROVIDER_PRESETS.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} {p.hasFreeTier ? '(Free & Paid)' : '(API Key)'}
+                      {p.name} {p.hasFreeTier ? '(Free & Paid)' : ''}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="field">
-                <span>Display Label</span>
-                <input
-                  className="input"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder={preset.name}
-                />
-              </label>
-            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label className="field">
-                <span>
-                  <KeyRound size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  API Key (stored encrypted server-side)
-                </span>
-                <input
-                  className="input mono"
-                  type="password"
-                  autoComplete="new-password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={preset.keyPlaceholder}
-                />
-              </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="field" style={{ margin: 0 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>API Key</span>
+                    <input
+                      className="input mono"
+                      style={{ background: 'var(--bg-surface)', fontSize: 12.5 }}
+                      type="password"
+                      autoComplete="new-password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={preset.keyPlaceholder}
+                    />
+                  </label>
 
-              <label className="field">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                  <span style={{ fontWeight: 600, color: 'var(--ink-secondary)', fontSize: 12 }}>
-                    Model {discoveredModels.length > 0 ? `(${discoveredModels.length} live)` : ''}
-                  </span>
-                  {preset.supportsLiveDiscovery && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '1px 7px', fontSize: 11 }}
-                      disabled={discovering}
-                      onClick={handleDiscoverForForm}
+                  <label className="field" style={{ margin: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Model {discoveredModels.length > 0 ? `(${discoveredModels.length})` : ''}
+                      </span>
+                      {preset.supportsLiveDiscovery && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '0 4px', height: 'auto', fontSize: 11, color: 'var(--ink-muted)' }}
+                          disabled={discovering}
+                          onClick={handleDiscoverForForm}
+                          title="Fetch live available models from provider"
+                        >
+                          <RefreshCw size={11} className={discovering ? 'spin' : ''} />
+                          {discovering ? 'Loading' : 'Live list'}
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      className="input"
+                      style={{ background: 'var(--bg-surface)', fontSize: 12.5 }}
+                      value={selectedAddDropdownValue}
+                      onChange={(e) => {
+                        if (e.target.value === CUSTOM_MODEL_SENTINEL) {
+                          setUseCustomModel(true);
+                        } else {
+                          setUseCustomModel(false);
+                          setModel(e.target.value);
+                        }
+                      }}
                     >
-                      <RefreshCw size={11} className={discovering ? 'spin' : ''} />
-                      {discovering ? 'Fetching...' : 'Fetch Live Models'}
-                    </button>
-                  )}
+                      {addModelOptions.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_MODEL_SENTINEL}>Custom model ID…</option>
+                    </select>
+                  </label>
                 </div>
-                <select
-                  className="input"
-                  value={selectedAddDropdownValue}
-                  onChange={(e) => {
-                    if (e.target.value === CUSTOM_MODEL_SENTINEL) {
-                      setUseCustomModel(true);
-                    } else {
-                      setUseCustomModel(false);
-                      setModel(e.target.value);
-                    }
-                  }}
-                >
-                  {addModelOptions.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  <option value={CUSTOM_MODEL_SENTINEL}>Custom model ID...</option>
-                </select>
-              </label>
+
+                {useCustomModel && (
+                  <input
+                    className="input mono"
+                    style={{ background: 'var(--bg-surface)', fontSize: 12.5 }}
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder={preset.defaultModel}
+                  />
+                )}
+
+                {provider === 'custom' && (
+                  <input
+                    className="input mono"
+                    style={{ background: 'var(--bg-surface)', fontSize: 12.5 }}
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="Custom HTTPS Base URL (e.g. https://api.groq.com/openai/v1)"
+                  />
+                )}
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={isDefault}
+                      onChange={(e) => setIsDefault(e.target.checked)}
+                    />
+                    Set as default
+                  </label>
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '7px 14px' }} disabled={saving}>
+                    <KeyRound size={12} /> {saving ? 'Saving…' : 'Save Model'}
+                  </button>
+                </div>
+              </form>
             </div>
+          )}
+        </div>
 
-            {useCustomModel && (
-              <label className="field">
-                <span>Custom Model ID</span>
-                <input
-                  className="input mono"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={preset.defaultModel}
-                />
-              </label>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {preset.suggestedModels.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`btn btn-sm ${model === m ? 'btn-primary' : 'btn-ghost'}`}
-                  style={{ fontSize: 11.5, padding: '3px 9px' }}
-                  onClick={() => {
-                    setModel(m);
-                    setUseCustomModel(false);
-                  }}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-
-            {provider === 'custom' && (
-              <label className="field">
-                <span>Custom HTTPS Base URL (OpenAI-compatible)</span>
-                <input
-                  className="input mono"
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.groq.com/openai/v1"
-                />
-              </label>
-            )}
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={isDefault}
-                  onChange={(e) => setIsDefault(e.target.checked)}
-                />
-                Set as default model for AI Dashboards
-              </label>
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Encrypting & Saving...' : 'Save Encrypted Key'}
-              </button>
-            </div>
-          </form>
+        {/* Quiet 1-Line Trust Footer */}
+        <div className="llm-modal-trust">
+          <ShieldCheck size={14} style={{ color: 'var(--teal)', flexShrink: 0 }} />
+          <span>Encrypted server-side (AES-256) · Only schema metadata is sent to AI models, never raw client numbers.</span>
         </div>
       </div>
     </div>
