@@ -2315,6 +2315,64 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.studio-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: -6px;
+  font-family: inherit;
+  text-align: left;
+  cursor: text;
+  max-width: 100%;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.studio-inline-edit:hover {
+  background: rgba(128, 128, 128, 0.08);
+  border-color: rgba(128, 128, 128, 0.32);
+}
+
+.studio-inline-edit-icon {
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 120ms ease;
+}
+
+.studio-inline-edit:hover .studio-inline-edit-icon {
+  opacity: 0.65;
+}
+
+.studio-inline-placeholder {
+  opacity: 0.42;
+  font-style: italic;
+}
+
+.studio-inline-placeholder:hover {
+  opacity: 0.9;
+}
+
+.studio-inline-edit-input {
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid var(--accent-primary, #fa6f61);
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: -6px;
+  font-family: inherit;
+  outline: none;
+  max-width: 100%;
+}
+
+@media print {
+  .studio-inline-placeholder,
+  .studio-inline-edit-icon {
+    display: none !important;
+  }
+}
+
 .studio-sheet-footer {
   display: flex;
   align-items: center;

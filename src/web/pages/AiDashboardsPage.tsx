@@ -86,6 +86,36 @@ const STARTER_PROMPTS = [
     prompt:
       'Design a clean editorial traffic and organic search report combining UNO.reportData() and UNO.breakdowns({ breakdownType: "search_term" }): sticky date & compare bar, Sessions, Users, Pageviews, Conversions, Clicks, and CTR scorecards with sparklines, Daily Sessions & Conversions trend with prior-period overlay, Channel Mix donut, and sortable Top Campaigns & Search Terms tables.',
   },
+  {
+    title: 'Meta Ads & Creative Funnel',
+    prompt:
+      'Build a sleek paid social creative performance report powered by UNO.reportData() plus UNO.breakdowns({ breakdownType: "placement" }) and UNO.query({ groupBy: ["ad_name"], metrics: ["spend","impressions","reach","clicks","link_clicks","ctr","cpc","video_thruplays","leads","conversions"], sortBy: "spend", limit: 15 }). Include Spend, Reach, Frequency, Link Clicks, CTR, and Video ThruPlays KPIs with sparklines, daily delivery trend, Placement Mix donut, and a sortable Top Creatives leaderboard.',
+  },
+  {
+    title: 'Lead Gen, Calls & Local Clinic Report',
+    prompt:
+      'Create a crisp healthcare & local lead-generation client report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }). Focus on Spend, Total Leads, Cost per Lead (CPL, inverted delta), Conversions/Qualified Calls, Clicks, and CTR with sparklines, Daily Leads vs Spend trend with prior-period comparison, Monthly Spend Pacing bar, Top Geo Regions bar chart, and a cross-filterable Campaigns table.',
+  },
+  {
+    title: 'Social Media & Organic Growth',
+    prompt:
+      'Design a modern editorial organic social report powered by UNO.reportData() covering Instagram, Facebook, LinkedIn Organic, and YouTube. Showcase Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers with sparklines, Daily Impressions & Engagements momentum chart, Engagement Breakdown (Reactions, Comments, Shares, Saves), and a sortable Channel & Profile performance table.',
+  },
+  {
+    title: 'Ecommerce & Email Lifecycle',
+    prompt:
+      'Build an ecommerce & retention executive dashboard powered by UNO.reportData() blending paid media with Shopify/WooCommerce/Stripe and Klaviyo/Mailchimp email metrics. Highlight Total Revenue, Blended ROAS, Ad Spend, Orders/Conversions, AOV, and Email Sends/Open Rate with sparklines, Daily Revenue vs Spend trend, Revenue by Channel donut, and a sortable Campaigns & Flows performance table.',
+  },
+  {
+    title: 'Local SEO & Google Business Profile',
+    prompt:
+      'Create a clean local visibility & SEO briefing combining UNO.reportData() with UNO.breakdowns({ breakdownType: "search_term" }) and UNO.breakdowns({ breakdownType: "device" }). Feature Search & Maps Impressions, Website Clicks, Call Clicks/Leads, Direction Requests/Conversions, CTR, and Avg Position, plus a daily visibility trend, Device Split donut, and Top Search Queries table.',
+  },
+  {
+    title: 'Quarterly Client QBR Presentation',
+    prompt:
+      'Design a magazine-grade 16:9 presentation-ready Quarterly Business Review (QBR) deck powered by UNO.reportData() with print-clean section breaks: Section 1 Executive Summary (6 KPI scorecards with prior-period deltas and sparklines), Section 2 Channel & Pacing Analysis (daily combo trend, Platform Mix donut, Monthly Spend Pacing), and Section 3 Campaign Leaderboard & Automated Key Takeaways computed live from the top and bottom performers.',
+  },
 ];
 
 function toggleInList(list: string[], value: string): string[] {

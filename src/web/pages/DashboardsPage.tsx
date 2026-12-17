@@ -799,6 +799,26 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           results={results}
           loading={querying}
           editable
+          onUpdateTitle={(nextTitle) => {
+            setDraft((prev) => (prev ? { ...prev, title: nextTitle } : prev));
+            setDirty(true);
+          }}
+          onUpdateEyebrow={(nextEyebrow) => {
+            setDraft((prev) =>
+              prev ? { ...prev, theme: { ...prev.theme, headerEyebrow: nextEyebrow } } : prev
+            );
+            setDirty(true);
+          }}
+          onUpdatePageHeader={(pageId, patch) => {
+            setDraft((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                pages: prev.pages.map((p) => (p.id === pageId ? { ...p, ...patch } : p)),
+              };
+            });
+            setDirty(true);
+          }}
           onEditWidget={(w) => setEditingWidget(w)}
           onDuplicateWidget={handleDuplicateWidget}
           onDeleteWidget={(id) => updateActivePageWidgets((ws) => ws.filter((w) => w.id !== id))}

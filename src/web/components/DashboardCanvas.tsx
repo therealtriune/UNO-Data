@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pencil, Plus } from 'lucide-react';
 import type {
   DashboardLayoutMode,
   DashboardPage,
@@ -21,6 +21,9 @@ interface Props {
   results: Record<string, WidgetQueryResult>;
   loading?: boolean;
   editable?: boolean;
+  onUpdateTitle?: (nextTitle: string) => void;
+  onUpdateEyebrow?: (nextEyebrow: string) => void;
+  onUpdatePageHeader?: (pageId: string, patch: { title?: string; subtitle?: string }) => void;
   onEditWidget?: (widget: DashboardWidget) => void;
   onDuplicateWidget?: (widget: DashboardWidget) => void;
   onDeleteWidget?: (widgetId: string) => void;
@@ -28,6 +31,111 @@ interface Props {
   onReorderWidget?: (fromId: string, toId: string) => void;
   onAddWidget?: () => void;
 }
+
+interface InlineEditProps {
+  value: string;
+  placeholder: string;
+  editable: boolean;
+  onCommit: (next: string) => void;
+  style?: React.CSSProperties;
+  inputMinWidth?: number;
+  allowEmpty?: boolean;
+  ariaLabel: string;
+}
+
+const InlineEditableText: React.FC<InlineEditProps> = ({
+  value,
+  placeholder,
+  editable,
+  onCommit,
+  style,
+  inputMinWidth = 140,
+  allowEmpty = true,
+  ariaLabel,
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [localVal, setLocalVal] = useState(value);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editing) setLocalVal(value);
+  }, [value, editing]);
+
+  useEffect(() => {
+    if (editing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [editing]);
+
+  const commit = () => {
+    const trimmed = localVal.trim();
+    if (!allowEmpty && !trimmed) {
+      setLocalVal(value);
+      setEditing(false);
+      return;
+    }
+    if (trimmed !== value) {
+      onCommit(trimmed);
+    }
+    setEditing(false);
+  };
+
+  if (!editable) {
+    if (!value) return null;
+    return <span style={style}>{value}</span>;
+  }
+
+  if (editing) {
+    const charWidth = Math.max(localVal.length, placeholder.length, 10);
+    return (
+      <input
+        ref={inputRef}
+        type="text"
+        className="studio-inline-edit-input"
+        value={localVal}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        style={{
+          ...style,
+          minWidth: inputMinWidth,
+          width: `min(100%, ${charWidth + 3}ch)`,
+        }}
+        onChange={(e) => setLocalVal(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setLocalVal(value);
+            setEditing(false);
+          }
+        }}
+      />
+    );
+  }
+
+  const isEmpty = !value.trim();
+
+  return (
+    <button
+      type="button"
+      className={`studio-inline-edit${isEmpty ? ' studio-inline-placeholder' : ''}`}
+      style={style}
+      onClick={() => {
+        setLocalVal(value);
+        setEditing(true);
+      }}
+      title={`Click to edit ${ariaLabel.toLowerCase()}`}
+      aria-label={`Edit ${ariaLabel}`}
+    >
+      <span>{isEmpty ? placeholder : value}</span>
+      <Pencil size={11} className="studio-inline-edit-icon" aria-hidden="true" />
+    </button>
+  );
+};
 
 export function fontStackFor(family: DashboardTheme['fontFamily']): string {
   switch (family) {
@@ -81,6 +189,9 @@ export const DashboardCanvas: React.FC<Props> = ({
   results,
   loading,
   editable,
+  onUpdateTitle,
+  onUpdateEyebrow,
+  onUpdatePageHeader,
   onEditWidget,
   onDuplicateWidget,
   onDeleteWidget,
@@ -94,86 +205,149 @@ export const DashboardCanvas: React.FC<Props> = ({
   const fontStack = fontStackFor(theme.fontFamily);
   const activePage = pages.find((p) => p.id === activePageId) || pages[0];
 
-  const renderPageSheet = (page: DashboardPage, pageIndex: number, isPrintAll: boolean) => (
-    <section
-      key={`${page.id}-${isPrintAll ? 'print' : 'screen'}`}
-      className={`studio-canvas-sheet ${layoutMode === 'portrait_letter' ? 'mode-portrait' : 'mode-landscape'} ${
-        isPrintAll ? 'studio-print-sheet' : 'studio-screen-sheet'
-      }`}
-      style={{
-        background: theme.pageBg,
-        color: theme.textPrimary,
-        fontFamily: fontStack,
-        borderColor: theme.borderColor,
-      }}
-    >
-      {theme.showHeader !== false && (
-        <header
-          className="studio-sheet-header"
-          style={{ borderBottom: `1px solid ${theme.borderColor}` }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-            {theme.logoUrl && (
-              <img
-                src={theme.logoUrl}
-                alt={theme.brandName || title}
-                style={{ maxHeight: 38, maxWidth: 140, objectFit: 'contain', borderRadius: 6 }}
-              />
-            )}
-            <div style={{ minWidth: 0 }}>
-              {(theme.brandName?.trim() || clientScope) && (
-                <div
+  const defaultEyebrow = [theme.brandName?.trim(), clientScope].filter(Boolean).join(' · ');
+  const resolvedEyebrow = theme.headerEyebrow !== undefined ? theme.headerEyebrow.trim() : defaultEyebrow;
+
+  const renderPageSheet = (page: DashboardPage, pageIndex: number, isPrintAll: boolean) => {
+    const canEditInline = Boolean(editable && !isPrintAll);
+    const resolvedSubtitle =
+      page.subtitle !== undefined ? page.subtitle : subtitle || '';
+
+    return (
+      <section
+        key={`${page.id}-${isPrintAll ? 'print' : 'screen'}`}
+        className={`studio-canvas-sheet ${layoutMode === 'portrait_letter' ? 'mode-portrait' : 'mode-landscape'} ${
+          isPrintAll ? 'studio-print-sheet' : 'studio-screen-sheet'
+        }`}
+        style={{
+          background: theme.pageBg,
+          color: theme.textPrimary,
+          fontFamily: fontStack,
+          borderColor: theme.borderColor,
+        }}
+      >
+        {theme.showHeader !== false && (
+          <header
+            className="studio-sheet-header"
+            style={{ borderBottom: `1px solid ${theme.borderColor}` }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>
+              {theme.logoUrl && (
+                <img
+                  src={theme.logoUrl}
+                  alt={theme.brandName || title}
+                  style={{ maxHeight: 38, maxWidth: 140, objectFit: 'contain', borderRadius: 6 }}
+                />
+              )}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                {(resolvedEyebrow || (canEditInline && onUpdateEyebrow)) && (
+                  <div style={{ display: 'flex', alignItems: 'center' }}>
+                    <InlineEditableText
+                      value={resolvedEyebrow}
+                      placeholder="+ Add header label"
+                      editable={Boolean(canEditInline && onUpdateEyebrow)}
+                      onCommit={(next) => onUpdateEyebrow?.(next)}
+                      ariaLabel="Header Eyebrow"
+                      inputMinWidth={160}
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.1em',
+                        color: theme.accentPrimary,
+                      }}
+                    />
+                  </div>
+                )}
+                <h1
                   style={{
-                    fontSize: 10.5,
+                    margin: '2px 0 0',
+                    fontSize: 22,
                     fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.1em',
-                    color: theme.accentPrimary,
+                    letterSpacing: '-0.02em',
+                    color: theme.textPrimary,
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    flexWrap: 'wrap',
+                    gap: 8,
                   }}
                 >
-                  {[theme.brandName?.trim(), clientScope].filter(Boolean).join(' · ')}
+                  <InlineEditableText
+                    value={title}
+                    placeholder="Report Title"
+                    editable={Boolean(canEditInline && onUpdateTitle)}
+                    allowEmpty={false}
+                    onCommit={(next) => onUpdateTitle?.(next)}
+                    ariaLabel="Report Title"
+                    inputMinWidth={140}
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                      color: theme.textPrimary,
+                    }}
+                  />
+                  {(pages.length > 1 || page.title.trim()) && (page.title.trim() || (canEditInline && onUpdatePageHeader)) && (
+                    <>
+                      <span style={{ color: theme.borderColor, fontWeight: 400 }} aria-hidden="true">|</span>
+                      <InlineEditableText
+                        value={page.title}
+                        placeholder="+ Add section title"
+                        editable={Boolean(canEditInline && onUpdatePageHeader)}
+                        onCommit={(next) => onUpdatePageHeader?.(page.id, { title: next })}
+                        ariaLabel="Page Title"
+                        inputMinWidth={150}
+                        style={{
+                          fontWeight: 500,
+                          color: theme.textMuted,
+                          fontSize: 18,
+                        }}
+                      />
+                    </>
+                  )}
+                </h1>
+                {(resolvedSubtitle.trim() || (canEditInline && onUpdatePageHeader)) && (
+                  <div style={{ marginTop: 2, display: 'flex', alignItems: 'center' }}>
+                    <InlineEditableText
+                      value={resolvedSubtitle}
+                      placeholder="+ Add subtitle"
+                      editable={Boolean(canEditInline && onUpdatePageHeader)}
+                      onCommit={(next) => onUpdatePageHeader?.(page.id, { subtitle: next })}
+                      ariaLabel="Subtitle"
+                      inputMinWidth={240}
+                      style={{
+                        fontSize: 12.5,
+                        color: theme.textMuted,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div
+                className="mono"
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: '5px 10px',
+                  borderRadius: 999,
+                  background: theme.cardBg,
+                  border: `1px solid ${theme.borderColor}`,
+                  color: theme.textPrimary,
+                }}
+              >
+                {dateLabel}
+              </div>
+              {pages.length > 1 && (
+                <div style={{ fontSize: 11, color: theme.textMuted, marginTop: 4 }}>
+                  Page {pageIndex + 1} of {pages.length}
                 </div>
               )}
-              <h1 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: theme.textPrimary, display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
-                <span>{title}</span>
-                {pages.length > 1 && page.title.trim() && (
-                  <>
-                    <span style={{ color: theme.borderColor, fontWeight: 400 }} aria-hidden="true">|</span>
-                    <span style={{ fontWeight: 500, color: theme.textMuted, fontSize: 18 }}>{page.title}</span>
-                  </>
-                )}
-              </h1>
-              {(page.subtitle || subtitle) && (
-                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: theme.textMuted }}>
-                  {page.subtitle || subtitle}
-                </p>
-              )}
             </div>
-          </div>
-
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div
-              className="mono"
-              style={{
-                fontSize: 11.5,
-                fontWeight: 600,
-                padding: '5px 10px',
-                borderRadius: 999,
-                background: theme.cardBg,
-                border: `1px solid ${theme.borderColor}`,
-                color: theme.textPrimary,
-              }}
-            >
-              {dateLabel}
-            </div>
-            {pages.length > 1 && (
-              <div style={{ fontSize: 11, color: theme.textMuted, marginTop: 4 }}>
-                Page {pageIndex + 1} of {pages.length}
-              </div>
-            )}
-          </div>
-        </header>
-      )}
+          </header>
+        )}
 
       {page.widgets.length > 0 ? (
         <div className="studio-grid-12">
@@ -240,8 +414,9 @@ export const DashboardCanvas: React.FC<Props> = ({
           </span>
         </footer>
       )}
-    </section>
-  );
+      </section>
+    );
+  };
 
   return (
     <div className="studio-canvas-root">
