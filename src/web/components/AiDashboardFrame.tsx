@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardLayoutMode } from '../../shared/dashboards';
 
@@ -27,6 +27,30 @@ function createChannelToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function findInlineScriptSyntaxError(html: string): string | null {
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const attrs = match[1] || '';
+    const body = (match[2] || '').trim();
+    if (!body) continue;
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs);
+    if (typeMatch) {
+      const t = typeMatch[1].toLowerCase();
+      if (t !== 'text/javascript' && t !== 'application/javascript') continue;
+    }
+    try {
+      // Syntax-only validation; function body is never invoked
+      // eslint-disable-next-line no-new-func
+      new Function(body);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+  return null;
+}
+
 function buildInjectedBootstrap(token: string, includeChartJs: boolean): string {
   const chartTag = includeChartJs
     ? '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>'
@@ -36,8 +60,49 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
 (function () {
   var CHANNEL_TOKEN = ${JSON.stringify(token)};
   var pending = Object.create(null);
+  var pendingAcks = Object.create(null);
   var filterListeners = [];
   var seq = 0;
+
+  // Guard sandboxed History API calls (replaceState/pushState throw SecurityError in opaque srcDoc iframes)
+  try {
+    if (window.history) {
+      var origReplace = window.history.replaceState;
+      var origPush = window.history.pushState;
+      if (typeof origReplace === 'function') {
+        window.history.replaceState = function () {
+          try { return origReplace.apply(this, arguments); } catch (_e) {}
+        };
+      }
+      if (typeof origPush === 'function') {
+        window.history.pushState = function () {
+          try { return origPush.apply(this, arguments); } catch (_e) {}
+        };
+      }
+    }
+  } catch (_e) {}
+
+  function postWithRetry(ackId, message) {
+    var timers = [];
+    var send = function () {
+      try { window.parent.postMessage(message, '*'); } catch (_e) {}
+    };
+    send();
+    [150, 450, 1000].forEach(function (delay) {
+      timers.push(setTimeout(function () {
+        if (pendingAcks[ackId]) send();
+      }, delay));
+    });
+    pendingAcks[ackId] = timers;
+  }
+
+  function clearAck(ackId) {
+    var timers = pendingAcks[ackId];
+    if (timers) {
+      timers.forEach(function (t) { clearTimeout(t); });
+      delete pendingAcks[ackId];
+    }
+  }
 
   function cleanPayload(raw) {
     var src = raw && typeof raw === 'object' ? raw : { action: 'summary' };
@@ -56,6 +121,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     return new Promise(function (resolve, reject) {
       var reqId = 'req_' + (++seq) + '_' + Date.now();
       var timer = setTimeout(function () {
+        clearAck(reqId);
         if (pending[reqId]) {
           delete pending[reqId];
           reject(new Error('UNO Data query timed out after 30s'));
@@ -63,13 +129,14 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
       }, 30000);
       pending[reqId] = { resolve: resolve, reject: reject, timer: timer };
       try {
-        window.parent.postMessage({
+        postWithRetry(reqId, {
           type: 'uno:sdk-query',
           token: CHANNEL_TOKEN,
           requestId: reqId,
           payload: cleanPayload(payload)
-        }, '*');
+        });
       } catch (err) {
+        clearAck(reqId);
         clearTimeout(timer);
         delete pending[reqId];
         reject(err);
@@ -78,13 +145,13 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
   }
 
   function reportError(message) {
-    try {
-      window.parent.postMessage({
-        type: 'uno:runtime-error',
-        token: CHANNEL_TOKEN,
-        message: String(message || 'Unknown dashboard script error').slice(0, 1200)
-      }, '*');
-    } catch (_e) {}
+    var errId = 'err_' + (++seq) + '_' + Date.now();
+    postWithRetry(errId, {
+      type: 'uno:runtime-error',
+      token: CHANNEL_TOKEN,
+      ackId: errId,
+      message: String(message || 'Unknown dashboard script error').slice(0, 1200)
+    });
   }
 
   window.addEventListener('error', function (e) {
@@ -103,7 +170,13 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     var d = e && e.data;
     if (!d || d.token !== CHANNEL_TOKEN) return;
 
+    if (d.type === 'uno:ack' && d.ackId) {
+      clearAck(d.ackId);
+      return;
+    }
+
     if (d.type === 'uno:sdk-response' && d.requestId && pending[d.requestId]) {
+      clearAck(d.requestId);
       var entry = pending[d.requestId];
       clearTimeout(entry.timer);
       delete pending[d.requestId];
@@ -319,8 +392,11 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       []
     );
 
-    // Clear stale error or flag incomplete/truncated HTML that lacks a live UNO data script
-    useEffect(() => {
+    const handledRequestsRef = useRef<Set<string>>(new Set());
+
+    // Synchronously validate HTML/JS syntax before iframe messages arrive
+    useLayoutEffect(() => {
+      handledRequestsRef.current.clear();
       const trimmed = htmlCode.trim();
       if (!trimmed) {
         onRuntimeErrorRef.current?.(null);
@@ -330,11 +406,18 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       const callsUno = /\bUNO\s*\./.test(trimmed);
       if (!hasScript || !callsUno || /```html/i.test(trimmed)) {
         onRuntimeErrorRef.current?.(
-          'This generated HTML was cut off before its live data script finished. Click "1-Click Auto-Fix with AI" to regenerate the complete report with live UNO Data.'
+          'This generated HTML was cut off before its live data script finished. Click "1-Click Auto-Fix" or "Restore Previous Version".'
         );
-      } else {
-        onRuntimeErrorRef.current?.(null);
+        return;
       }
+      const syntaxErr = findInlineScriptSyntaxError(trimmed);
+      if (syntaxErr) {
+        onRuntimeErrorRef.current?.(
+          `Dashboard script syntax error (${syntaxErr}). Click "1-Click Auto-Fix" or "Restore Previous Version".`
+        );
+        return;
+      }
+      onRuntimeErrorRef.current?.(null);
     }, [htmlCode]);
 
     // Push filter change event into live iframe without reloading the entire document
@@ -351,7 +434,8 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       }
     }, [filterVersion, htmlCode]);
 
-    useEffect(() => {
+    // Register message bridge synchronously during commit so early srcDoc postMessages are never missed
+    useLayoutEffect(() => {
       const handleMessage = async (event: MessageEvent) => {
         if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
         const msg = event.data;
@@ -359,6 +443,12 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         if (!msg || typeof msg !== 'object' || msg.token !== activeToken) return;
 
         if (msg.type === 'uno:runtime-error') {
+          if (typeof msg.ackId === 'string') {
+            iframeRef.current?.contentWindow?.postMessage(
+              { type: 'uno:ack', token: activeToken, ackId: msg.ackId },
+              '*'
+            );
+          }
           onRuntimeErrorRef.current?.(String(msg.message || 'Dashboard script error'));
           return;
         }
@@ -386,6 +476,19 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         }
 
         if (msg.type === 'uno:sdk-query' && typeof msg.requestId === 'string') {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'uno:ack', token: activeToken, ackId: msg.requestId },
+            '*'
+          );
+          if (handledRequestsRef.current.has(msg.requestId)) {
+            return;
+          }
+          handledRequestsRef.current.add(msg.requestId);
+          if (handledRequestsRef.current.size > 200) {
+            const first = handledRequestsRef.current.values().next().value;
+            if (first) handledRequestsRef.current.delete(first);
+          }
+
           inFlightRef.current += 1;
           onLoadingChangeRef.current?.(true);
           try {

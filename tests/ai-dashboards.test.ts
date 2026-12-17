@@ -8,6 +8,7 @@ import { createApp } from '../src/server/app.js';
 import type { AppConfig } from '../src/server/config.js';
 import {
   extractHtmlFromLlmResponse,
+  findInlineScriptSyntaxError,
   isHtmlReplyIncomplete,
   restoreInlineDataImages,
   stitchContinuationText,
@@ -309,6 +310,12 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(extracted.htmlCode).toContain('loadReport();');
     expect(extracted.htmlCode).toContain('</html>');
     expect((extracted.htmlCode.match(/renderPosts\(data\.byContent\);/g) || []).length).toBe(1);
+
+    // Syntax validation passes on valid scripts and catches broken inline JS
+    expect(findInlineScriptSyntaxError(extracted.htmlCode)).toBeNull();
+    expect(
+      findInlineScriptSyntaxError('<html><body><script>function broken( { return 1; }</script></body></html>')
+    ).toBeTruthy();
   });
 
   it('starts Sign in with ChatGPT & OpenRouter OAuth PKCE flows and encrypts OAuth tokens at rest', async () => {

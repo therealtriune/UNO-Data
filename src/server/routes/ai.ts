@@ -20,6 +20,7 @@ import {
 import {
   discoverProviderModels,
   extractHtmlFromLlmResponse,
+  findInlineScriptSyntaxError,
   generateLlmCompletion,
   isHtmlReplyIncomplete,
   restoreInlineDataImages,
@@ -575,6 +576,13 @@ try {
         activeLogoUrl,
         resolvedBrandTheme?.brandName || dashboard.title
       );
+
+      const syntaxErr = findInlineScriptSyntaxError(finalHtmlCode);
+      if (syntaxErr) {
+        throw new Error(
+          `The model generated a JavaScript syntax error (${syntaxErr}), so your previous report was kept intact. Please try again.`
+        );
+      }
 
       const nowIso = new Date().toISOString();
       const versionId = createId('ver');

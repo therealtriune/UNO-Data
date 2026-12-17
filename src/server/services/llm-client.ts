@@ -1,4 +1,5 @@
 import net from 'node:net';
+import vm from 'node:vm';
 import { LLM_PROVIDER_MAP, type LlmAuthMode, type LlmProviderId } from '../../shared/ai-dashboards.js';
 import type { StoredLlmProvider } from '../db/repository.js';
 import { fetchChatGptPlanModels, OPENAI_RESOURCE } from './llm-oauth.js';
@@ -860,4 +861,31 @@ export function stitchContinuationText(previous: string, continuation: string): 
 
   return previous + next;
 }
+
+/**
+ * Parses every inline classic <script> block in an HTML document without executing it.
+ * Returns the SyntaxError message if any inline script fails to parse, or null if valid.
+ */
+export function findInlineScriptSyntaxError(html: string): string | null {
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const attrs = match[1] || '';
+    const body = (match[2] || '').trim();
+    if (!body) continue;
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs);
+    if (typeMatch) {
+      const t = typeMatch[1].toLowerCase();
+      if (t !== 'text/javascript' && t !== 'application/javascript') continue;
+    }
+    try {
+      new vm.Script(body);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+  return null;
+}
+
 
