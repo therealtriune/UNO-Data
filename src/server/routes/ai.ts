@@ -21,6 +21,10 @@ import {
   discoverProviderModels,
   extractHtmlFromLlmResponse,
   generateLlmCompletion,
+  isHtmlReplyIncomplete,
+  restoreInlineDataImages,
+  stitchContinuationText,
+  stripInlineDataImages,
   testLlmProviderConnection,
   validateLlmBaseUrl,
   type LlmChatInputMessage,
@@ -357,11 +361,11 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         /<\/script>/i.test(rawBaseHtml) &&
         /\bUNO\s*\./.test(rawBaseHtml) &&
         !/```html/i.test(rawBaseHtml);
-      // Replace any huge inlined data-URI logo with placeholder before sending baseHtml back to the LLM to save tokens
-      let baseHtml = hasValidLiveScript ? rawBaseHtml : '';
-      if (baseHtml && activeLogoUrl && activeLogoUrl.startsWith('data:') && baseHtml.includes(activeLogoUrl)) {
-        baseHtml = baseHtml.split(activeLogoUrl).join(BRAND_LOGO_PLACEHOLDER);
-      }
+      // Replace ALL huge inlined data:image/... base64 URIs with compact placeholders before sending baseHtml to the LLM
+      const strippedInline = hasValidLiveScript
+        ? stripInlineDataImages(rawBaseHtml, activeLogoUrl, BRAND_LOGO_PLACEHOLDER)
+        : { html: '', replacements: [] as Array<[string, string]> };
+      const baseHtml = strippedInline.html;
 
       // Build compact conversational context (recent turns + current HTML source)
       const messages: LlmChatInputMessage[] = [];
@@ -377,7 +381,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
       }
       if (baseHtml) {
-        userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block.`;
+        userTurn = `Current dashboard HTML to update:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise (no verbose comments or redundant boilerplate), preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and make sure the document finishes completely through </script></body></html>.`;
       }
 
       messages.push({ role: 'user', content: userTurn });
@@ -390,11 +394,39 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
         appUrl: config.appUrl,
       });
 
-      const extracted = extractHtmlFromLlmResponse(completion.text, {
-        truncated: completion.truncated,
+      let combinedText = completion.text;
+      let finalModel = completion.model;
+      let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
+
+      // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
+      for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
+        const tailSnippet = combinedText.slice(-300);
+        const contMessages: LlmChatInputMessage[] = [
+          ...messages,
+          { role: 'assistant', content: combinedText },
+          {
+            role: 'user',
+            content: `Your previous reply stopped early right after:\n\`\`\`\n${tailSnippet}\n\`\`\`\nContinue seamlessly from the exact next character without repeating any prior text or opening a new code fence. Finish the remaining HTML, </script>, </body>, </html>, and closing \`\`\`.`,
+          },
+        ];
+        const nextPart = await generateLlmCompletion(provider, {
+          systemPrompt,
+          messages: contMessages,
+          maxTokens: 24000,
+          temperature: 0.2,
+          appUrl: config.appUrl,
+        });
+        finalModel = nextPart.model || finalModel;
+        combinedText = stitchContinuationText(combinedText, nextPart.text);
+        stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
+      }
+
+      const extracted = extractHtmlFromLlmResponse(combinedText, {
+        truncated: stillTruncated,
       });
+      const restoredInlineHtml = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
       const finalHtmlCode = applyBrandLogoToHtml(
-        extracted.htmlCode,
+        restoredInlineHtml,
         activeLogoUrl,
         resolvedBrandTheme?.brandName || dashboard.title
       );
@@ -404,15 +436,15 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       const presetName = LLM_PROVIDER_MAP[provider.provider]?.name || provider.provider;
       const providerDisplay =
         provider.label.toLowerCase() === presetName.toLowerCase()
-          ? `${provider.label} · ${completion.model}`
-          : `${provider.label} (${completion.model})`;
+          ? `${provider.label} · ${finalModel}`
+          : `${provider.label} (${finalModel})`;
 
       const newVersion: AiDashboardVersion = {
         id: versionId,
         prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
         summary: extracted.summary,
         htmlCode: finalHtmlCode,
-        model: completion.model,
+        model: finalModel,
         providerLabel: providerDisplay,
         createdAt: nowIso,
       };
@@ -431,7 +463,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
           role: 'assistant' as const,
           content: extracted.summary,
           createdAt: nowIso,
-          model: completion.model,
+          model: finalModel,
           providerLabel: providerDisplay,
           versionId,
         },

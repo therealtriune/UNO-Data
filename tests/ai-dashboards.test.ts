@@ -6,7 +6,14 @@ import { runMigrations } from '../src/server/db/schema.js';
 import { Repository } from '../src/server/db/repository.js';
 import { createApp } from '../src/server/app.js';
 import type { AppConfig } from '../src/server/config.js';
-import { extractHtmlFromLlmResponse, validateLlmBaseUrl } from '../src/server/services/llm-client.js';
+import {
+  extractHtmlFromLlmResponse,
+  isHtmlReplyIncomplete,
+  restoreInlineDataImages,
+  stitchContinuationText,
+  stripInlineDataImages,
+  validateLlmBaseUrl,
+} from '../src/server/services/llm-client.js';
 
 describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', () => {
   let db: Database;
@@ -251,5 +258,36 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(pubSdk.body.data.kpis.spend).toBeGreaterThan(0);
     expect(pubSdk.body.data.meta.datePreset).toBe('last_14d');
     expect(pubSdk.body.data.diagnostics.length).toBe(5);
+  });
+
+  it('strips & restores inline base64 images and stitches truncated HTML continuations cleanly', () => {
+    const fakePng = `data:image/png;base64,${'A'.repeat(240)}`;
+    const fakeJpg = `data:image/jpeg;base64,${'B'.repeat(220)}`;
+    const htmlWithImgs = `<header><img class="brand-logo" src="${fakePng}" /><img src="${fakeJpg}" /></header>`;
+
+    const stripped = stripInlineDataImages(htmlWithImgs, fakePng);
+    expect(stripped.html).toContain('__UNO_BRAND_LOGO__');
+    expect(stripped.html).toContain('__UNO_INLINE_IMG_1__');
+    expect(stripped.html).not.toContain('AAAA');
+    expect(stripped.html).not.toContain('BBBB');
+
+    const restored = restoreInlineDataImages(stripped.html, stripped.replacements);
+    expect(restored).toBe(htmlWithImgs);
+
+    // Simulate a reply truncated mid-<script>
+    const part1 =
+      'Updated the filter bar and post cards.\n```html\n<!DOCTYPE html><html><body><div id="app"></div><script>\nasync function loadReport() {\n  const data = await UNO.reportData();\n  renderPosts(data.byContent);';
+    expect(isHtmlReplyIncomplete(part1)).toBe(true);
+
+    // Continuation accidentally opens a fresh ```html fence and repeats the last line
+    const part2 =
+      '```html\n  renderPosts(data.byContent);\n}\nloadReport();\n</script></body></html>\n```';
+    const stitched = stitchContinuationText(part1, part2);
+    expect(isHtmlReplyIncomplete(stitched)).toBe(false);
+
+    const extracted = extractHtmlFromLlmResponse(stitched, { truncated: false });
+    expect(extracted.htmlCode).toContain('loadReport();');
+    expect(extracted.htmlCode).toContain('</html>');
+    expect((extracted.htmlCode.match(/renderPosts\(data\.byContent\);/g) || []).length).toBe(1);
   });
 });

@@ -538,3 +538,117 @@ export function extractHtmlFromLlmResponse(
     summary: cleanSummary || 'Dashboard updated with live UNO Data SDK queries.',
   };
 }
+
+/**
+ * Replaces every inline base64 data:image/... URI (> 120 chars) with a compact token before
+ * sending existing HTML back to the LLM so the model never wastes output tokens copying
+ * base64 blobs verbatim.
+ */
+export function stripInlineDataImages(
+  html: string,
+  primaryLogoUrl?: string | null,
+  primaryPlaceholder = '__UNO_BRAND_LOGO__'
+): { html: string; replacements: Array<[string, string]> } {
+  if (!html) return { html, replacements: [] };
+  const replacements: Array<[string, string]> = [];
+  const seen = new Map<string, string>();
+  let out = html;
+
+  if (primaryLogoUrl && primaryLogoUrl.startsWith('data:') && out.includes(primaryLogoUrl)) {
+    seen.set(primaryLogoUrl, primaryPlaceholder);
+    replacements.push([primaryPlaceholder, primaryLogoUrl]);
+    out = out.split(primaryLogoUrl).join(primaryPlaceholder);
+  }
+
+  let seq = 0;
+  const dataImgRegex = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{120,}/gi;
+  out = out.replace(dataImgRegex, (match) => {
+    const existing = seen.get(match);
+    if (existing) return existing;
+    seq += 1;
+    const token = `__UNO_INLINE_IMG_${seq}__`;
+    seen.set(match, token);
+    replacements.push([token, match]);
+    return token;
+  });
+
+  return { html: out, replacements };
+}
+
+/**
+ * Restores compact placeholder tokens back to their exact original inline data:image/... URIs.
+ */
+export function restoreInlineDataImages(
+  html: string,
+  replacements: Array<[string, string]>
+): string {
+  if (!html || replacements.length === 0) return html;
+  let out = html;
+  for (const [token, original] of replacements) {
+    if (out.includes(token)) {
+      out = out.split(token).join(original);
+    }
+    const encoded = encodeURIComponent(token);
+    if (encoded !== token && out.includes(encoded)) {
+      out = out.split(encoded).join(original);
+    }
+  }
+  return out;
+}
+
+/**
+ * Detects whether an LLM HTML reply was cut off before closing its script/document.
+ */
+export function isHtmlReplyIncomplete(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (!trimmed) return false;
+  const startsHtml = /```(?:html|htm)?\s*\n[\s\S]*<(?:!doctype|html)/i.test(trimmed) || /<!doctype\s+html/i.test(trimmed) || /<html[\s>]/i.test(trimmed);
+  if (!startsHtml) return false;
+
+  const hasClosingHtml = /<\/html>/i.test(trimmed);
+  const openScripts = (trimmed.match(/<script\b[^>]*>/gi) || []).length;
+  const closeScripts = (trimmed.match(/<\/script>/gi) || []).length;
+  return !hasClosingHtml || openScripts > closeScripts;
+}
+
+/**
+ * Stitches a continuation chunk onto a truncated LLM HTML response while stripping
+ * any redundant opening code fence or duplicated boundary lines.
+ */
+export function stitchContinuationText(previous: string, continuation: string): string {
+  if (!continuation) return previous;
+  let next = continuation;
+
+  // If the previous chunk is inside an unclosed ``` fence and the model opened a fresh ```html fence, strip it
+  const fenceCount = (previous.match(/```/g) || []).length;
+  if (fenceCount % 2 === 1) {
+    const redundantFence = next.match(/^[\s\S]{0,120}?```(?:html|htm)?\s*\r?\n/i);
+    if (redundantFence && !/<(?:div|script|style|tr|td|section|header|footer|html|body)/i.test(redundantFence[0])) {
+      next = next.slice(redundantFence[0].length);
+    }
+  }
+
+  // Deduplicate exact suffix/prefix overlap (when models repeat the last 1-2 lines before continuing)
+  const maxOverlap = Math.min(260, previous.length, next.length);
+  for (let len = maxOverlap; len >= 12; len -= 1) {
+    if (previous.endsWith(next.slice(0, len))) {
+      return previous + next.slice(len);
+    }
+  }
+
+  // Also handle newline/whitespace boundary repeat of the last non-empty line
+  const prevLines = previous.split(/\r?\n/);
+  const lastNonEmpty = [...prevLines].reverse().find((l) => l.trim().length >= 16);
+  if (lastNonEmpty) {
+    const trimmedNext = next.replace(/^\s+/, '');
+    if (trimmedNext.startsWith(lastNonEmpty.trim())) {
+      const idx = next.indexOf(lastNonEmpty.trim());
+      if (idx >= 0 && idx <= 40) {
+        return previous + next.slice(idx + lastNonEmpty.trim().length);
+      }
+    }
+  }
+
+  return previous + next;
+}
+
