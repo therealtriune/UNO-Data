@@ -45,6 +45,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
   const [querying, setQuerying] = useState(false);
   const [showPdfMenu, setShowPdfMenu] = useState(false);
   const [aiFilterVersion, setAiFilterVersion] = useState(0);
+  const [aiError, setAiError] = useState<string | null>(null);
   const aiFrameRef = useRef<AiDashboardFrameHandle | null>(null);
 
   const loadDashboard = async () => {
@@ -349,6 +350,45 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
           background: '#FFFFFF',
         }}
       >
+        {aiError && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 40,
+              maxWidth: 'min(640px, calc(100vw - 32px))',
+              background: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#991B1B',
+              borderRadius: 10,
+              padding: '8px 14px',
+              fontSize: 12.5,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <span style={{ wordBreak: 'break-word' }}>{aiError}</span>
+            <button
+              type="button"
+              onClick={() => setAiError(null)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#991B1B',
+                cursor: 'pointer',
+                fontWeight: 700,
+                padding: '0 4px',
+              }}
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          </div>
+        )}
         <AiDashboardFrame
           ref={aiFrameRef}
           htmlCode={dashboard.htmlCode}
@@ -356,6 +396,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
           title={dashboard.title}
           minHeight={680}
           onSdkQuery={handlePublicSdkQuery}
+          onRuntimeError={setAiError}
           onLoadingChange={setQuerying}
         />
 

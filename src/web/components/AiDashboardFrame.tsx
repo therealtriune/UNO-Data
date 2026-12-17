@@ -39,6 +39,19 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
   var filterListeners = [];
   var seq = 0;
 
+  function cleanPayload(raw) {
+    var src = raw && typeof raw === 'object' ? raw : { action: 'summary' };
+    var out = {};
+    for (var k in src) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+      var v = src[k];
+      if (v === null || v === undefined || v === '') continue;
+      out[k] = v;
+    }
+    if (!out.action) out.action = 'summary';
+    return out;
+  }
+
   function sendQuery(payload) {
     return new Promise(function (resolve, reject) {
       var reqId = 'req_' + (++seq) + '_' + Date.now();
@@ -54,7 +67,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
           type: 'uno:sdk-query',
           token: CHANNEL_TOKEN,
           requestId: reqId,
-          payload: payload || { action: 'summary' }
+          payload: cleanPayload(payload)
         }, '*');
       } catch (err) {
         clearTimeout(timer);
@@ -252,7 +265,8 @@ ${chartTag}`;
 
 function compileSandboxedHtml(rawHtml: string, token: string): string {
   const trimmed = rawHtml.trim();
-  const alreadyHasChartJs = /chart\.js|chart\.umd/i.test(trimmed);
+  const alreadyHasChartJs =
+    /<script\b[^>]*\bsrc\s*=\s*["'][^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["']/i.test(trimmed);
   const bootstrap = buildInjectedBootstrap(token, !alreadyHasChartJs);
 
   if (/<head[^>]*>/i.test(trimmed)) {
@@ -388,6 +402,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
             );
           } catch (err) {
             const errMsg = err instanceof Error ? err.message : String(err);
+            onRuntimeErrorRef.current?.(`Live data query failed: ${errMsg}`);
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',

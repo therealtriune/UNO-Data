@@ -258,6 +258,26 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(pubSdk.body.data.kpis.spend).toBeGreaterThan(0);
     expect(pubSdk.body.data.meta.datePreset).toBe('last_14d');
     expect(pubSdk.body.data.diagnostics.length).toBe(5);
+
+    // Forgiving SDK query validation: AI models frequently pass null for unused filters or alias values
+    const forgivingSdk = await request(app)
+      .post(`/api/dashboards/${aiDash.id}/sdk-query`)
+      .send({
+        action: 'reportData',
+        datePreset: 'last_30d',
+        dateFrom: null,
+        dateTo: null,
+        campaign: null,
+        compareMode: 'prior_period',
+        sources: null,
+        source: 'meta_ads',
+        accounts: null,
+        sortBy: null,
+        sortDir: null,
+        limit: '50',
+      });
+    expect(forgivingSdk.status).toBe(200);
+    expect(forgivingSdk.body.data.kpis.spend).toBeGreaterThan(0);
   });
 
   it('strips & restores inline base64 images and stitches truncated HTML continuations cleanly', () => {

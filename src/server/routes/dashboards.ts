@@ -86,7 +86,7 @@ const createDashboardSchema = z.object({
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
-  htmlCode: z.string().max(400_000).optional(),
+  htmlCode: z.string().max(2_000_000).optional(),
   theme: z.record(z.unknown()).optional(),
   pages: z.array(z.record(z.unknown())).optional(),
 });
@@ -99,7 +99,7 @@ const updateDashboardSchema = z.object({
   defaultDatePreset: z.string().optional(),
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
-  htmlCode: z.string().max(400_000).optional(),
+  htmlCode: z.string().max(2_000_000).optional(),
   chatHistory: z.array(z.record(z.unknown())).max(60).optional(),
   versions: z.array(z.record(z.unknown())).max(30).optional(),
   isPublicLink: z.boolean().optional(),
@@ -108,25 +108,106 @@ const updateDashboardSchema = z.object({
   pages: z.array(z.record(z.unknown())).optional(),
 });
 
-const sdkQuerySchema = z.object({
-  action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData']),
-  datePreset: z.string().optional(),
-  dateFrom: z.string().optional(),
-  dateTo: z.string().optional(),
-  compareMode: z.enum(['previous_period', 'weekdays_matched', 'none']).optional(),
-  campaign: z.string().max(300).optional(),
-  sources: z.array(z.string()).max(30).optional(),
-  accounts: z.array(z.string()).max(100).optional(),
-  metrics: z.array(z.string()).max(40).optional(),
-  fields: z.array(z.string()).max(40).optional(),
-  groupBy: z.array(z.string()).max(10).optional(),
-  breakdownType: z.string().optional(),
-  sortBy: z.string().optional(),
-  sortDir: z.enum(['asc', 'desc']).optional(),
-  limit: z.number().int().min(1).max(500).optional(),
-  accountFilter: z.array(z.string()).max(100).optional(),
-  clientFilter: z.string().nullable().optional(),
-});
+const optStr = (maxLen?: number) =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined) return undefined;
+      const s = String(v).trim();
+      return s.length === 0 ? undefined : maxLen ? s.slice(0, maxLen) : s;
+    },
+    z.string().optional()
+  );
+
+const optStrArr = (maxItems: number) =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined || v === '') return undefined;
+      if (typeof v === 'string') {
+        const parts = v
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        return parts.length > 0 ? parts.slice(0, maxItems) : undefined;
+      }
+      if (Array.isArray(v)) {
+        const clean = v
+          .map((item) => (item === null || item === undefined ? '' : String(item).trim()))
+          .filter(Boolean);
+        return clean.length > 0 ? clean.slice(0, maxItems) : undefined;
+      }
+      return undefined;
+    },
+    z.array(z.string()).max(maxItems).optional()
+  );
+
+const optCompareMode = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined) return undefined;
+    const s = String(v).trim().toLowerCase();
+    if (!s) return undefined;
+    if (s === 'none' || s === 'off' || s === 'disabled') return 'none';
+    if (s === 'weekdays_matched' || s === 'weekdays' || s === 'weekday' || s === 'same_weekdays') {
+      return 'weekdays_matched';
+    }
+    if (s === 'previous_period' || s === 'prior_period' || s === 'prev_period' || s === 'previous' || s === 'prev') {
+      return 'previous_period';
+    }
+    return 'previous_period';
+  },
+  z.enum(['previous_period', 'weekdays_matched', 'none']).optional()
+);
+
+const optSortDir = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined) return undefined;
+    const s = String(v).trim().toLowerCase();
+    if (s === 'asc' || s === 'ascending') return 'asc';
+    if (s === 'desc' || s === 'descending') return 'desc';
+    return undefined;
+  },
+  z.enum(['asc', 'desc']).optional()
+);
+
+const optLimit = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return undefined;
+    return Math.min(500, Math.max(1, Math.round(n)));
+  },
+  z.number().int().min(1).max(500).optional()
+);
+
+const sdkQuerySchema = z
+  .object({
+    action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData']).default('reportData'),
+    datePreset: optStr(60),
+    dateFrom: optStr(40),
+    dateTo: optStr(40),
+    compareMode: optCompareMode,
+    campaign: optStr(300),
+    source: optStr(80),
+    sources: optStrArr(30),
+    accounts: optStrArr(100),
+    metrics: optStrArr(40),
+    fields: optStrArr(40),
+    groupBy: optStrArr(10),
+    breakdownType: optStr(60),
+    sortBy: optStr(80),
+    sortDir: optSortDir,
+    limit: optLimit,
+    accountFilter: z.array(z.string()).max(100).optional(),
+    clientFilter: z.string().nullable().optional(),
+  })
+  .transform((d) => {
+    const mergedSources =
+      d.sources && d.sources.length > 0
+        ? d.sources
+        : d.source && d.source !== 'all'
+        ? [d.source]
+        : undefined;
+    return { ...d, sources: mergedSources };
+  });
 
 const shareSchema = z.object({
   email: z.string().email().max(200),

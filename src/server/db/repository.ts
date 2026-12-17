@@ -1216,7 +1216,11 @@ export class Repository {
     slug: string
   ): Promise<{ dashboard: DashboardSummary; passcodeHash: string | null } | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT d.*,
+      `SELECT d.id, d.slug, d.title, d.description, d.client_scope, d.account_scope,
+              d.default_date_preset, d.layout_mode, d.is_public_link, d.link_passcode_hash,
+              d.theme_json, d.pages_json, d.render_mode, d.html_code,
+              d.total_views, d.last_viewed_at, d.created_at, d.updated_at,
+              COALESCE(jsonb_array_length(d.versions_json), 0)::int AS version_count,
               (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
        FROM dashboards d
        WHERE d.slug = $1`,

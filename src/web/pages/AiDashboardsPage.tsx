@@ -373,7 +373,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
 
-    const needsHydration = !alreadyHydrated && !d.htmlCode && (d.versionCount ?? 0) > 0;
+    const needsHydration = !alreadyHydrated && !d.htmlCode;
     if (!alreadyHydrated) {
       if (needsHydration) setLoadingDashboard(true);
       void api
@@ -2013,6 +2013,64 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               <span>Layout: {draft.layoutMode === 'portrait_letter' ? 'Portrait Letter' : '16:9 Landscape'}</span>
             </span>
           </div>
+
+          {runtimeError && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '8px 14px',
+                background: '#FEF2F2',
+                borderBottom: '1px solid #FECACA',
+                color: '#991B1B',
+                fontSize: 12,
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0, flex: '1 1 260px' }}>
+                <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                <span style={{ wordBreak: 'break-word' }}>{runtimeError}</span>
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {draft.versions.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={saving || generating}
+                    onClick={() => handleRestoreVersion(draft.versions[1])}
+                  >
+                    <RotateCcw size={12} /> Restore Previous Version
+                  </button>
+                )}
+                {providers.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={generating}
+                    onClick={() =>
+                      handleGenerate(
+                        'Fix this script error cleanly while keeping the exact layout and styling.',
+                        runtimeError
+                      )
+                    }
+                  >
+                    <Wand2 size={12} /> 1-Click Auto-Fix
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 5px' }}
+                  onClick={() => setRuntimeError(null)}
+                  title="Dismiss"
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            </div>
+          )}
 
           <div className="ai-canvas-stage">
             {loadingDashboard ? (

@@ -551,18 +551,24 @@ async function executeReportData(
 
   // Fetch individual post / Reel / video performance (content breakdowns) for organic social & video dashboards
   const qs = new QueryService(repo);
-  const contentBdRes = await qs.queryBreakdowns({
-    breakdownTypes: ['content'],
-    sources: filters.sources,
-    accounts: filters.accounts,
-    clients: filters.clients,
-    dateFrom,
-    dateTo,
-    groupBy: ['source', 'campaign', 'dimension_1', 'dimension_2'],
-    limit: 60,
-  });
+  let contentRows: Array<Record<string, unknown>> = [];
+  try {
+    const contentBdRes = await qs.queryBreakdowns({
+      breakdownTypes: ['content'],
+      sources: filters.sources,
+      accounts: filters.accounts,
+      clients: filters.clients,
+      dateFrom,
+      dateTo,
+      groupBy: ['source', 'campaign', 'dimension_1', 'dimension_2'],
+      limit: 60,
+    });
+    contentRows = contentBdRes.rows;
+  } catch (err) {
+    console.warn('[ai-sdk-query] Content breakdown skipped:', err instanceof Error ? err.message : String(err));
+  }
 
-  const byContent = contentBdRes.rows.map((r) => {
+  const byContent = contentRows.map((r) => {
     const impressions = Math.round(Number(r.impressions || 0));
     const reach = Math.round(Number(r.reach || 0));
     const views = Math.round(Number(r.video_views || r.impressions || 0));
