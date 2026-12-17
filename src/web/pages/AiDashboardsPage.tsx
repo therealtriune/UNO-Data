@@ -805,7 +805,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
     if (providers.length === 0) {
       setShowLlmModal(true);
-      onToast('Add an encrypted LLM API key first, or use the BYO Chat tab.', 'error');
+      onToast('Connect an AI model first, or use the Paste HTML tab with Claude.ai / Gemini.', 'error');
       return;
     }
 
@@ -1053,7 +1053,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
   const activeModelSummary =
     selectedProviderId === BYO_CHAT_SENTINEL
-      ? 'External Chat (No API Key)'
+      ? 'Web Chat (Copy & Paste · No API Key)'
       : selectedProvider
       ? `${selectedProvider.label} · ${selectedProvider.model}`
       : 'Choose Model';
@@ -1139,9 +1139,10 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 type="button"
                 className={`ai-model-tile ${selectedProviderId === BYO_CHAT_SENTINEL ? 'selected' : ''}`}
                 onClick={() => setSelectedProviderId(BYO_CHAT_SENTINEL)}
+                title="Use your regular Claude.ai, Gemini, or Perplexity web plan by copying our prompt and pasting the HTML back"
               >
                 <div className="ai-model-tile-head">
-                  <span className="ai-model-tile-name">External Chat</span>
+                  <span className="ai-model-tile-name">Web Chat (Copy &amp; Paste)</span>
                   {selectedProviderId === BYO_CHAT_SENTINEL && (
                     <span className="ai-model-tile-check">
                       <Check size={11} />
@@ -1149,8 +1150,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   )}
                 </div>
                 <div className="ai-model-tile-meta">
-                  <span>Use any external AI chat tab</span>
-                  <span>No API key</span>
+                  <span>Claude.ai, Gemini, or Perplexity</span>
+                  <span>Copy prompt &amp; paste HTML · Free</span>
                 </div>
               </button>
 
@@ -1450,7 +1451,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                     {creating
                       ? 'Starting...'
                       : selectedProviderId === BYO_CHAT_SENTINEL
-                      ? 'Open External Chat'
+                      ? 'Open Copy & Paste Studio'
                       : 'Build with AI'}
                   </button>
                 </div>
@@ -1922,8 +1923,9 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   type="button"
                   className={`ai-studio-tab ${studioTab === 'byo' ? 'active' : ''}`}
                   onClick={() => setStudioTab('byo')}
+                  title="Copy a prompt into Claude.ai, Gemini, or Perplexity and paste the HTML back"
                 >
-                  <ClipboardCopy size={12} /> External
+                  <ClipboardCopy size={12} /> Paste HTML
                 </button>
                 <button
                   type="button"
@@ -2392,9 +2394,9 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <div className="ai-byo-step">
                   <div className="ai-byo-step-num">1</div>
                   <div style={{ flex: 1 }}>
-                    <strong>Copy UNO Data Builder Prompt</strong>
+                    <strong>Copy Prompt for Claude.ai, Gemini, or ChatGPT</strong>
                     <p style={{ margin: '3px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
-                      Use your own external AI chat tab with zero API key required.
+                      Use your regular monthly AI chat plan in another tab with no API key required.
                     </p>
                     <textarea
                       className="input"
@@ -2425,8 +2427,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                       {byoCopying
                         ? 'Building Prompt…'
                         : byoCopied
-                        ? 'Copied! Paste into your AI chat'
-                        : 'Copy Prompt for External AI Chat'}
+                        ? 'Copied! Paste into Claude.ai, Gemini, or ChatGPT'
+                        : 'Copy Prompt for Web AI Chat'}
                     </button>
                   </div>
                 </div>
