@@ -1,12 +1,26 @@
 import net from 'node:net';
 import vm from 'node:vm';
-import { LLM_PROVIDER_MAP, type LlmAuthMode, type LlmProviderId } from '../../shared/ai-dashboards.js';
+import {
+  LLM_PROVIDER_MAP,
+  type AiChatImageAttachment,
+  type LlmAuthMode,
+  type LlmProviderId,
+} from '../../shared/ai-dashboards.js';
 import type { StoredLlmProvider } from '../db/repository.js';
 import { fetchChatGptPlanModels, OPENAI_RESOURCE } from './llm-oauth.js';
 
 export interface LlmChatInputMessage {
   role: 'user' | 'assistant';
   content: string;
+  images?: AiChatImageAttachment[];
+}
+
+function parseImageDataUrl(img: AiChatImageAttachment): { mimeType: string; base64: string; dataUrl: string } | null {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec((img.dataUrl || '').trim());
+  if (!m) return null;
+  const mimeType = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+  const base64 = m[2].replace(/\s+/g, '');
+  return { mimeType, base64, dataUrl: `data:${mimeType};base64,${base64}` };
 }
 
 export interface LlmCompletionResult {
@@ -128,7 +142,19 @@ async function generateChatGptResponsesStream(
     const body: Record<string, unknown> = {
       model: provider.model,
       instructions: options.systemPrompt,
-      input: options.messages.map((m) => ({ role: m.role, content: m.content })),
+      input: options.messages.map((m) => {
+        if (m.role === 'user' && m.images && m.images.length > 0) {
+          const parts: Array<Record<string, unknown>> = [{ type: 'input_text', text: m.content }];
+          for (const img of m.images) {
+            const parsed = parseImageDataUrl(img);
+            if (parsed) {
+              parts.push({ type: 'input_image', image_url: parsed.dataUrl });
+            }
+          }
+          return { role: m.role, content: parts };
+        }
+        return { role: m.role, content: m.content };
+      }),
       store: false,
       stream: true,
     };
@@ -375,7 +401,27 @@ export async function generateLlmCompletion(
             cache_control: { type: 'ephemeral' },
           },
         ],
-        messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
+        messages: options.messages.map((m) => {
+          if (m.role === 'user' && m.images && m.images.length > 0) {
+            const blocks: Array<Record<string, unknown>> = [];
+            for (const img of m.images) {
+              const parsed = parseImageDataUrl(img);
+              if (parsed) {
+                blocks.push({
+                  type: 'image',
+                  source: {
+                    type: 'base64',
+                    media_type: parsed.mimeType,
+                    data: parsed.base64,
+                  },
+                });
+              }
+            }
+            blocks.push({ type: 'text', text: m.content });
+            return { role: m.role, content: blocks };
+          }
+          return { role: m.role, content: m.content };
+        }),
       };
 
       if (isClaude55Family) {
@@ -504,10 +550,27 @@ export async function generateLlmCompletion(
           systemInstruction: {
             parts: [{ text: options.systemPrompt }],
           },
-          contents: options.messages.map((m) => ({
-            role: m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content }],
-          })),
+          contents: options.messages.map((m) => {
+            const parts: Array<Record<string, unknown>> = [];
+            if (m.role === 'user' && m.images && m.images.length > 0) {
+              for (const img of m.images) {
+                const parsed = parseImageDataUrl(img);
+                if (parsed) {
+                  parts.push({
+                    inlineData: {
+                      mimeType: parsed.mimeType,
+                      data: parsed.base64,
+                    },
+                  });
+                }
+              }
+            }
+            parts.push({ text: m.content });
+            return {
+              role: m.role === 'assistant' ? 'model' : 'user',
+              parts,
+            };
+          }),
           generationConfig: {
             maxOutputTokens: Math.min(maxTokens, 24000),
           },
@@ -552,7 +615,19 @@ export async function generateLlmCompletion(
       ...(wantStream ? { stream: true } : {}),
       messages: [
         { role: 'system', content: options.systemPrompt },
-        ...options.messages.map((m) => ({ role: m.role, content: m.content })),
+        ...options.messages.map((m) => {
+          if (m.role === 'user' && m.images && m.images.length > 0) {
+            const parts: Array<Record<string, unknown>> = [{ type: 'text', text: m.content }];
+            for (const img of m.images) {
+              const parsed = parseImageDataUrl(img);
+              if (parsed) {
+                parts.push({ type: 'image_url', image_url: { url: parsed.dataUrl } });
+              }
+            }
+            return { role: m.role, content: parts };
+          }
+          return { role: m.role, content: m.content };
+        }),
       ],
     };
 

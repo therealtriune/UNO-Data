@@ -147,6 +147,12 @@ export interface LlmProviderConfigSummary {
   updatedAt: string;
 }
 
+export interface AiChatImageAttachment {
+  dataUrl: string;
+  mimeType: string;
+  name?: string;
+}
+
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -155,6 +161,7 @@ export interface AiChatMessage {
   model?: string;
   providerLabel?: string;
   versionId?: string;
+  imageCount?: number;
 }
 
 export interface AiDashboardVersion {

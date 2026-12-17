@@ -108,14 +108,31 @@ const updateProviderSchema = z.object({
   isDefault: z.boolean().optional(),
 });
 
-const generateSchema = z.object({
-  prompt: z.string().min(1).max(8000),
-  providerId: z.string().optional(),
-  currentHtml: z.string().max(2_000_000).optional(),
-  brandTheme: z.record(z.unknown()).optional(),
-  runtimeError: z.string().max(2000).optional(),
-  async: z.boolean().optional(),
+const chatImageSchema = z.object({
+  dataUrl: z
+    .string()
+    .min(30)
+    .max(4_500_000)
+    .refine((v) => /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(v), {
+      message: 'Only PNG, JPEG, WebP, or GIF image uploads are supported.',
+    }),
+  mimeType: z.string().min(6).max(40),
+  name: z.string().max(160).optional(),
 });
+
+const generateSchema = z
+  .object({
+    prompt: z.string().max(8000).default(''),
+    providerId: z.string().optional(),
+    currentHtml: z.string().max(2_000_000).optional(),
+    brandTheme: z.record(z.unknown()).optional(),
+    runtimeError: z.string().max(2000).optional(),
+    images: z.array(chatImageSchema).max(4).optional(),
+    async: z.boolean().optional(),
+  })
+  .refine((d) => d.prompt.trim().length > 0 || (d.images && d.images.length > 0), {
+    message: 'Enter a prompt or attach an image.',
+  });
 
 const promptPackSchema = z.object({
   dashboardId: z.string().min(1),
@@ -586,9 +603,24 @@ try {
           : { html: '', replacements: [] as Array<[string, string]> };
         const baseHtml = strippedInline.html;
 
+        // Register compact embeddable placeholder tokens for any user-uploaded chat images
+        const attachedImages = (d.images || []).slice(0, 4);
+        const uploadTokens: string[] = [];
+        for (let i = 0; i < attachedImages.length; i++) {
+          const tok = `__UNO_UPLOAD_IMG_${i + 1}__`;
+          uploadTokens.push(tok);
+          strippedInline.replacements.push([tok, attachedImages[i].dataUrl]);
+        }
+
+        const effectivePrompt =
+          d.prompt.trim() ||
+          (attachedImages.length > 0
+            ? 'Update the dashboard design to match the attached image(s) while preserving all live UNO Data queries.'
+            : '');
+
         const wantsFullRebuild =
           /\b(from scratch|start over|rebuild (?:the )?(?:entire|whole)|complete(?:ly)? (?:redesign|rebuild|rewrite))\b/i.test(
-            d.prompt
+            effectivePrompt
           );
         const useSurgicalPatchMode = Boolean(baseHtml) && !wantsFullRebuild;
 
@@ -613,19 +645,30 @@ try {
           }
         }
 
-        let userTurn = d.prompt.trim();
+        let userTurn = effectivePrompt;
         if (d.runtimeError) {
           userTurn = `Fix this runtime error in the current dashboard HTML while preserving the visual design:\n\nRuntime Error:\n${d.runtimeError}\n\nAdditional instruction:\n${userTurn}`;
         }
+        if (attachedImages.length > 0) {
+          const tokenNote =
+            uploadTokens.length === 1
+              ? `If the user wants this uploaded image/logo embedded directly in the report, use src="${uploadTokens[0]}" (the server will inject the actual image automatically; NEVER wrap logos in a white box). Otherwise use it as a visual design/layout reference.`
+              : `If the user wants any of the ${uploadTokens.length} uploaded images embedded directly in the report, reference them in order as ${uploadTokens.map((t) => `src="${t}"`).join(', ')} (the server injects the actual images automatically). Otherwise use them as visual design/layout references.`;
+          userTurn = `${userTurn}\n\n[Attached Images: ${attachedImages.length}. ${tokenNote}]`;
+        }
         if (baseHtml) {
           if (useSurgicalPatchMode) {
-            userTurn = `Current dashboard HTML:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nRespond with 1–2 short sentences and one or more exact \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks modifying ONLY the lines needed (include 2–3 surrounding context lines in each SEARCH block). Preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim.`;
+            userTurn = `Current dashboard HTML:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nRespond with 1–2 short sentences and one or more exact \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks modifying ONLY the lines needed (include 2–3 surrounding context lines in each SEARCH block). Preserve any __UNO_BRAND_LOGO__, __UNO_INLINE_IMG_*__, or __UNO_UPLOAD_IMG_*__ tokens verbatim.`;
           } else {
-            userTurn = `Current dashboard HTML to rebuild:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise, preserve any __UNO_BRAND_LOGO__ or __UNO_INLINE_IMG_*__ tokens verbatim, and finish completely through </script></body></html>.`;
+            userTurn = `Current dashboard HTML to rebuild:\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nRequested changes:\n${userTurn}\n\nReturn the full updated standalone HTML document inside a single \`\`\`html code block. Keep CSS and JavaScript clean and concise, preserve any __UNO_BRAND_LOGO__, __UNO_INLINE_IMG_*__, or __UNO_UPLOAD_IMG_*__ tokens verbatim, and finish completely through </script></body></html>.`;
           }
         }
 
-        messages.push({ role: 'user', content: userTurn });
+        messages.push({
+          role: 'user',
+          content: userTurn,
+          ...(attachedImages.length > 0 ? { images: attachedImages } : {}),
+        });
 
         const formatKb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} chars`);
         onStage(
@@ -805,7 +848,7 @@ try {
 
         const newVersion: AiDashboardVersion = {
           id: versionId,
-          prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : d.prompt.trim(),
+          prompt: d.runtimeError ? `Auto-fix: ${d.runtimeError.slice(0, 120)}` : effectivePrompt,
           summary: resolvedSummary,
           htmlCode: finalHtmlCode,
           model: finalModel,
@@ -819,8 +862,9 @@ try {
           {
             id: createId('msg'),
             role: 'user' as const,
-            content: d.runtimeError ? `Fix runtime error: ${d.runtimeError.slice(0, 180)}` : d.prompt.trim(),
+            content: d.runtimeError ? `Fix runtime error: ${d.runtimeError.slice(0, 180)}` : effectivePrompt,
             createdAt: nowIso,
+            ...(attachedImages.length > 0 ? { imageCount: attachedImages.length } : {}),
           },
           {
             id: createId('msg'),

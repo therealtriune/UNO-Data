@@ -2836,6 +2836,102 @@ a:hover {
   padding: 10px;
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-surface);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-chat-composer.drag-over,
+.ai-launchpad-promptbox.drag-over {
+  background: rgba(232, 93, 74, 0.06);
+  box-shadow: inset 0 0 0 2px var(--coral);
+}
+
+.ai-chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ai-chat-attachment-thumb {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.ai-chat-attachment-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
+}
+
+.ai-chat-attachment-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.ai-chat-attachment-remove:hover {
+  background: var(--status-err);
+  border-color: var(--status-err);
+  color: #fff;
+}
+
+.ai-chat-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 4px 9px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.ai-chat-attach-btn:hover {
+  border-color: var(--coral);
+  color: var(--coral-dark);
+  background: rgba(232, 93, 74, 0.05);
+}
+
+.ai-chat-attach-btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.ai-chat-img-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 .ai-byo-pane,

@@ -492,6 +492,7 @@ export const api = {
       currentHtml?: string;
       brandTheme?: Record<string, unknown>;
       runtimeError?: string;
+      images?: import('../shared/ai-dashboards').AiChatImageAttachment[];
       async?: boolean;
     }
   ) =>

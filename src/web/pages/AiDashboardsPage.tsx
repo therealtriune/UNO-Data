@@ -14,6 +14,7 @@ import {
   Filter,
   Globe,
   History,
+  ImagePlus,
   KeyRound,
   Maximize2,
   MessageSquare,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import {
   LLM_PROVIDER_MAP,
+  type AiChatImageAttachment,
   type AiDashboardVersion,
   type AiSdkQueryRequest,
   type LlmProviderConfigSummary,
@@ -155,6 +157,72 @@ function extractPastedHtml(raw: string): string {
   return trimmed;
 }
 
+const MAX_CHAT_IMAGES = 4;
+const ALLOWED_CHAT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read image file'));
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readChatImageFile(file: File): Promise<AiChatImageAttachment> {
+  const mime = (file.type || '').toLowerCase();
+  if (!ALLOWED_CHAT_IMAGE_TYPES.has(mime)) {
+    throw new Error('Supported image formats: PNG, JPG, WebP, and GIF.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Image must be under 15 MB.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  // Keep small images (like transparent PNG logos) and GIFs untouched for crisp fidelity
+  if (file.size <= 350_000 || (mime === 'image/gif' && rawDataUrl.length <= 2_800_000)) {
+    return { dataUrl: rawDataUrl, mimeType: mime, name: file.name?.slice(0, 120) };
+  }
+
+  // Downscale larger screenshots/photos via canvas so multimodal uploads stay fast
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid or corrupted image file.'));
+    el.src = rawDataUrl;
+  });
+
+  const maxDim = 1600;
+  const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: rawDataUrl, mimeType: mime, name: file.name?.slice(0, 120) };
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+
+  // Preserve PNG transparency for moderately sized graphics; use JPEG for large screenshots
+  const outMime = mime === 'image/png' && width <= 800 && height <= 800 ? 'image/png' : 'image/jpeg';
+  let outDataUrl = canvas.toDataURL(outMime, outMime === 'image/jpeg' ? 0.86 : undefined);
+  if (outDataUrl.length > 2_500_000) {
+    outDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  }
+  const finalMime = outDataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+  return {
+    dataUrl: outDataUrl,
+    mimeType: finalMime,
+    name: file.name?.slice(0, 120),
+  };
+}
+
 export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [availableAccounts, setAvailableAccounts] = useState<AvailableAccount[]>([]);
@@ -170,6 +238,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [launchAccountSearch, setLaunchAccountSearch] = useState('');
   const [newLayoutMode, setNewLayoutMode] = useState<DashboardLayoutMode>('landscape_16_9');
   const [launchPrompt, setLaunchPrompt] = useState('');
+  const [launchImages, setLaunchImages] = useState<AiChatImageAttachment[]>([]);
+  const [launchDragOver, setLaunchDragOver] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const [deletingDash, setDeletingDash] = useState<DashboardSummary | null>(null);
@@ -185,6 +255,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [promptInput, setPromptInput] = useState('');
+  const [chatImages, setChatImages] = useState<AiChatImageAttachment[]>([]);
+  const [chatDragOver, setChatDragOver] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generatingSeconds, setGeneratingSeconds] = useState(0);
   const [generatingStage, setGeneratingStage] = useState('');
@@ -369,6 +441,66 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     return () => window.clearInterval(id);
   }, [generating]);
 
+  const addImageFiles = async (
+    files: FileList | File[] | null | undefined,
+    target: 'chat' | 'launch'
+  ) => {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files);
+    const current = target === 'chat' ? chatImages : launchImages;
+    const remaining = MAX_CHAT_IMAGES - current.length;
+    if (remaining <= 0) {
+      onToast(`You can attach up to ${MAX_CHAT_IMAGES} images per message.`, 'error');
+      return;
+    }
+
+    const added: AiChatImageAttachment[] = [];
+    for (const file of list.slice(0, remaining)) {
+      try {
+        const attachment = await readChatImageFile(file);
+        added.push(attachment);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Could not attach image', 'error');
+      }
+    }
+    if (list.length > remaining) {
+      onToast(`Attached ${remaining} image${remaining === 1 ? '' : 's'} (max ${MAX_CHAT_IMAGES} per message).`, 'error');
+    }
+    if (added.length > 0) {
+      if (target === 'chat') {
+        setChatImages((prev) => [...prev, ...added].slice(0, MAX_CHAT_IMAGES));
+      } else {
+        setLaunchImages((prev) => [...prev, ...added].slice(0, MAX_CHAT_IMAGES));
+      }
+    }
+  };
+
+  const handleImagePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>, target: 'chat' | 'launch') => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) imageFiles.push(f);
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      void addImageFiles(imageFiles, target);
+    }
+  };
+
+  const handleImageDrop = (e: React.DragEvent<HTMLDivElement>, target: 'chat' | 'launch') => {
+    e.preventDefault();
+    if (target === 'chat') setChatDragOver(false);
+    else setLaunchDragOver(false);
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      void addImageFiles(e.dataTransfer.files, target);
+    }
+  };
+
   const openDashboard = (d: DashboardSummary, alreadyHydrated = false) => {
     setActiveId(d.id);
     setDraft(d);
@@ -380,6 +512,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
     setRuntimeError(null);
     setBrandContext(null);
     setBrandUrlInput('');
+    setChatImages([]);
     setStudioTab(selectedProviderId === BYO_CHAT_SENTINEL ? 'byo' : 'chat');
     setFilterVersion((v) => v + 1);
 
@@ -405,6 +538,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const handleCreate = async (e?: React.FormEvent, presetTitle?: string, presetPrompt?: string) => {
     if (e) e.preventDefault();
     const effectivePrompt = (presetPrompt !== undefined ? presetPrompt : launchPrompt).trim();
+    const pendingImages = [...launchImages];
     const derivedTitle =
       newTitle.trim() ||
       presetTitle ||
@@ -432,13 +566,14 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setLaunchAccountSearch('');
       setShowLaunchAccountPicker(false);
       setLaunchPrompt('');
+      setLaunchImages([]);
       openDashboard(created, true);
 
       if (selectedProviderId === BYO_CHAT_SENTINEL) {
         if (effectivePrompt) setByoGoal(effectivePrompt);
         onToast('Report ready. Copy your prompt and paste the HTML reply from your chat app.', 'success');
-      } else if (effectivePrompt && providers.length > 0) {
-        void handleGenerate(effectivePrompt, undefined, created);
+      } else if ((effectivePrompt || pendingImages.length > 0) && providers.length > 0) {
+        void handleGenerate(effectivePrompt, undefined, created, pendingImages);
       } else {
         onToast('Report created. Describe your design to generate live charts.', 'success');
       }
@@ -487,9 +622,11 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       onToast(`Instant "${tpl.name}" report live! Ask AI for any quick tweak.`, 'success');
 
       const extraGoal = launchPrompt.trim();
+      const pendingImages = [...launchImages];
       setLaunchPrompt('');
-      if (extraGoal && selectedProviderId !== BYO_CHAT_SENTINEL && providers.length > 0) {
-        void handleGenerate(extraGoal, undefined, created);
+      setLaunchImages([]);
+      if ((extraGoal || pendingImages.length > 0) && selectedProviderId !== BYO_CHAT_SENTINEL && providers.length > 0) {
+        void handleGenerate(extraGoal, undefined, created, pendingImages);
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to create instant report', 'error');
@@ -675,12 +812,14 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const handleGenerate = async (
     overridePrompt?: string,
     errorToFix?: string,
-    targetDashboard?: DashboardSummary
+    targetDashboard?: DashboardSummary,
+    overrideImages?: AiChatImageAttachment[]
   ) => {
     const activeDash = targetDashboard || draft;
     if (!activeDash) return;
     const text = (overridePrompt !== undefined ? overridePrompt : promptInput).trim();
-    if (!text) return;
+    const attached = overrideImages !== undefined ? overrideImages : chatImages;
+    if (!text && attached.length === 0) return;
 
     if (providers.length === 0) {
       setShowLlmModal(true);
@@ -713,6 +852,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
         currentHtml: activeDash.htmlCode || undefined,
         brandTheme: brandContext ? (brandContext as Record<string, unknown>) : undefined,
         runtimeError: errorToFix,
+        images: attached.length > 0 ? attached : undefined,
         async: true,
       });
 
@@ -776,6 +916,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       setDirty(false);
       setRuntimeError(null);
       if (overridePrompt === undefined) setPromptInput('');
+      if (overrideImages === undefined) setChatImages([]);
       const secs = finalDurationMs ? ` in ${(finalDurationMs / 1000).toFixed(1)}s` : '';
       if (finalMode === 'patch' && finalPatchCount > 0) {
         onToast(
@@ -1289,13 +1430,42 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
               </div>
             </div>
 
-            <div className="ai-launchpad-promptbox">
+            <div
+              className={`ai-launchpad-promptbox${launchDragOver ? ' drag-over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!launchDragOver) setLaunchDragOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget === e.target) setLaunchDragOver(false);
+              }}
+              onDrop={(e) => handleImageDrop(e, 'launch')}
+            >
+              {launchImages.length > 0 && (
+                <div className="ai-chat-attachments" style={{ padding: '10px 14px 0', marginBottom: 2 }}>
+                  {launchImages.map((img, idx) => (
+                    <div key={`${img.name || 'img'}-${idx}`} className="ai-chat-attachment-thumb" title={img.name || `Image ${idx + 1}`}>
+                      <img src={img.dataUrl} alt={img.name || `Attached image ${idx + 1}`} />
+                      <button
+                        type="button"
+                        className="ai-chat-attachment-remove"
+                        aria-label="Remove attached image"
+                        onClick={() => setLaunchImages((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <textarea
                 className="ai-launchpad-textarea"
                 rows={3}
                 value={launchPrompt}
                 onChange={(e) => setLaunchPrompt(e.target.value)}
-                placeholder="Describe the design, layout, metrics, and storytelling you want (or pick a style starter below)..."
+                onPaste={(e) => handleImagePaste(e, 'launch')}
+                placeholder="Describe the design, layout, metrics, and storytelling you want, or paste/drop mockup screenshots & logos..."
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();
@@ -1322,14 +1492,35 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                   ))}
                 </div>
 
-                <button type="submit" className="btn btn-primary ai-launchpad-cta" disabled={creating}>
-                  <Wand2 size={14} />
-                  {creating
-                    ? 'Building...'
-                    : launchPrompt.trim()
-                    ? 'Build Report'
-                    : 'Open Blank Studio'}
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                  <label
+                    className={`ai-chat-attach-btn${creating || launchImages.length >= MAX_CHAT_IMAGES ? ' disabled' : ''}`}
+                    title="Attach reference screenshots or logos (PNG, JPG, WebP, GIF, up to 4)"
+                  >
+                    <ImagePlus size={13} />
+                    <span>{launchImages.length > 0 ? `Images (${launchImages.length}/${MAX_CHAT_IMAGES})` : 'Add Image'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      multiple
+                      disabled={creating || launchImages.length >= MAX_CHAT_IMAGES}
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        void addImageFiles(e.target.files, 'launch');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  <button type="submit" className="btn btn-primary ai-launchpad-cta" disabled={creating}>
+                    <Wand2 size={14} />
+                    {creating
+                      ? 'Building...'
+                      : launchPrompt.trim() || launchImages.length > 0
+                      ? 'Build Report'
+                      : 'Open Blank Studio'}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2030,6 +2221,13 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                             <span>{formatRelativeTime(m.createdAt)}</span>
                           </div>
                           <div className="ai-chat-bubble-body">{m.content}</div>
+                          {m.imageCount && m.imageCount > 0 && (
+                            <div>
+                              <span className="ai-chat-img-pill">
+                                <ImagePlus size={11} /> {m.imageCount} image{m.imageCount === 1 ? '' : 's'} attached
+                              </span>
+                            </div>
+                          )}
                           {matchingVer && (
                             <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end' }}>
                               <button
@@ -2095,18 +2293,51 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 )}
 
                 {/* Prompt Composer */}
-                <div className="ai-chat-composer">
+                <div
+                  className={`ai-chat-composer${chatDragOver ? ' drag-over' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!chatDragOver) setChatDragOver(true);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget === e.target) setChatDragOver(false);
+                  }}
+                  onDrop={(e) => handleImageDrop(e, 'chat')}
+                >
+                  {chatImages.length > 0 && (
+                    <div className="ai-chat-attachments">
+                      {chatImages.map((img, idx) => (
+                        <div
+                          key={`${img.name || 'img'}-${idx}`}
+                          className="ai-chat-attachment-thumb"
+                          title={img.name || `Image ${idx + 1}`}
+                        >
+                          <img src={img.dataUrl} alt={img.name || `Attached image ${idx + 1}`} />
+                          <button
+                            type="button"
+                            className="ai-chat-attachment-remove"
+                            aria-label="Remove attached image"
+                            disabled={generating}
+                            onClick={() => setChatImages((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <textarea
                     className="input"
                     rows={3}
                     placeholder={
                       draft.htmlCode
-                        ? 'Ask for design or data edits (e.g. "Switch to dark navy, add a TikTok vs Meta ROAS bar chart, make KPIs larger")…'
-                        : 'Describe your dream dashboard layout, aesthetic, charts, and metrics…'
+                        ? 'Ask for design or data edits, or paste/drop a screenshot or logo (e.g. "Match this layout" or "Add this logo")…'
+                        : 'Describe your dream dashboard layout, or paste/drop a mockup screenshot or logo…'
                     }
                     value={promptInput}
                     disabled={generating}
                     onChange={(e) => setPromptInput(e.target.value)}
+                    onPaste={(e) => handleImagePaste(e, 'chat')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
@@ -2114,12 +2345,34 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                       }
                     }}
                   />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                    <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Enter to send · Shift+Enter newline</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 8 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <label
+                        className={`ai-chat-attach-btn${generating || chatImages.length >= MAX_CHAT_IMAGES ? ' disabled' : ''}`}
+                        title="Upload screenshots, mockups, or logos (PNG, JPG, WebP, GIF, up to 4)"
+                      >
+                        <ImagePlus size={13} />
+                        <span>{chatImages.length > 0 ? `${chatImages.length}/${MAX_CHAT_IMAGES}` : 'Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          multiple
+                          disabled={generating || chatImages.length >= MAX_CHAT_IMAGES}
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            void addImageFiles(e.target.files, 'chat');
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <span style={{ fontSize: 11, color: 'var(--ink-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        Paste or drop images
+                      </span>
+                    </div>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={generating || !promptInput.trim()}
+                      disabled={generating || (!promptInput.trim() && chatImages.length === 0)}
                       onClick={() => handleGenerate()}
                     >
                       <Send size={13} /> {generating ? 'Designing…' : draft.htmlCode ? 'Update' : 'Generate'}

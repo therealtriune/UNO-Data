@@ -483,4 +483,38 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     expect(orUrl.searchParams.get('code_challenge_method')).toBe('S256');
     expect(orUrl.searchParams.get('callback_url')).toContain('/api/ai/oauth/openrouter/callback?state=');
   });
+
+  it('validates image attachments on POST /api/ai/dashboards/:id/generate', async () => {
+    const createRes = await request(app).post('/api/dashboards').send({
+      title: 'Image Upload Test Report',
+      renderMode: 'ai_html',
+    });
+    expect(createRes.status).toBe(201);
+    const dashId = createRes.body.dashboard.id as string;
+
+    // Empty prompt and no images -> 400 validation error
+    const emptyRes = await request(app).post(`/api/ai/dashboards/${dashId}/generate`).send({
+      prompt: '   ',
+    });
+    expect(emptyRes.status).toBe(400);
+    expect(emptyRes.body.error).toMatch(/Invalid generate request/i);
+
+    // Invalid image data URL / unsupported mime -> 400 validation error
+    const badImgRes = await request(app).post(`/api/ai/dashboards/${dashId}/generate`).send({
+      prompt: 'Match this mockup',
+      images: [{ dataUrl: 'https://example.com/not-a-data-url.png', mimeType: 'image/png' }],
+    });
+    expect(badImgRes.status).toBe(400);
+    expect(badImgRes.body.error).toMatch(/Invalid generate request/i);
+
+    // Valid PNG data URL with empty prompt passes schema validation (hits provider check next)
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const okSchemaRes = await request(app).post(`/api/ai/dashboards/${dashId}/generate`).send({
+      prompt: '',
+      images: [{ dataUrl: tinyPng, mimeType: 'image/png', name: 'mockup.png' }],
+    });
+    expect(okSchemaRes.status).toBe(400);
+    expect(okSchemaRes.body.error).toMatch(/No AI model connected/i);
+  });
 });
