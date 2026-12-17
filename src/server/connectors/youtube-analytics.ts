@@ -365,8 +365,8 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
         const vIdx = (name: string) => vCols.indexOf(name);
         const vidRows = vidRes.rows || [];
 
-        // Batch-fetch titles, published dates, and durations via YouTube Data API v3
-        const videoMeta = new Map<string, { title: string; isShort: boolean }>();
+        // Batch-fetch titles, thumbnails, and durations via YouTube Data API v3
+        const videoMeta = new Map<string, { title: string; isShort: boolean; thumbnailUrl: string }>();
         const videoIds = vidRows
           .map((r) => String(r[vIdx('video')] || '').trim())
           .filter(Boolean)
@@ -377,7 +377,15 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
             const metaRes = await fetchJsonWithRetry<{
               items?: Array<{
                 id: string;
-                snippet?: { title?: string };
+                snippet?: {
+                  title?: string;
+                  thumbnails?: {
+                    medium?: { url?: string };
+                    high?: { url?: string };
+                    standard?: { url?: string };
+                    default?: { url?: string };
+                  };
+                };
                 contentDetails?: { duration?: string };
               }>;
             }>(
@@ -388,6 +396,13 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
             );
             for (const item of metaRes.items || []) {
               const title = (item.snippet?.title || item.id).trim().slice(0, 140);
+              const thumbs = item.snippet?.thumbnails;
+              const thumbnailUrl =
+                thumbs?.medium?.url ||
+                thumbs?.high?.url ||
+                thumbs?.standard?.url ||
+                thumbs?.default?.url ||
+                `https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`;
               // Parse ISO-8601 duration (e.g. PT58S, PT1M2S) to detect YouTube Shorts (<= 65s)
               const dur = item.contentDetails?.duration || '';
               const dm = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(dur);
@@ -395,7 +410,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
                 ? Number(dm[1] || 0) * 3600 + Number(dm[2] || 0) * 60 + Number(dm[3] || 0)
                 : 0;
               const isShort = (totalSec > 0 && totalSec <= 65) || /#shorts?\b/i.test(title);
-              videoMeta.set(item.id, { title, isShort });
+              videoMeta.set(item.id, { title, isShort, thumbnailUrl });
             }
           } catch (metaErr) {
             console.warn(
@@ -419,6 +434,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
           const url = meta?.isShort
             ? `https://www.youtube.com/shorts/${videoId}`
             : `https://www.youtube.com/watch?v=${videoId}`;
+          const thumbnailUrl = meta?.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
           breakdowns.push({
             source: 'youtube_analytics',
@@ -429,6 +445,7 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
             breakdownType: 'content',
             dimension1: title,
             dimension2: url,
+            thumbnailUrl,
             campaignId: `yt_${accountId}_content_agg`,
             campaign: meta?.isShort ? 'YouTube Short' : 'YouTube Video',
             currency,

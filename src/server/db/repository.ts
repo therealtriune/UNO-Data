@@ -527,7 +527,7 @@ export class Repository {
     }
 
     const chunkSize = 80;
-    const colsPerRow = 27;
+    const colsPerRow = 28;
     let total = 0;
 
     for (let i = 0; i < batchList.length; i += chunkSize) {
@@ -548,6 +548,7 @@ export class Repository {
           row.breakdownType,
           row.dimension1 || '',
           row.dimension2 || '',
+          row.thumbnailUrl || '',
           row.campaignId || '',
           row.campaign || '',
           row.currency || 'USD',
@@ -573,13 +574,14 @@ export class Repository {
       await this.db.query(
         `INSERT INTO metrics_breakdowns (
           connection_id, source, account_id, account_name, date,
-          breakdown_type, dimension_1, dimension_2, campaign_id, campaign, currency,
+          breakdown_type, dimension_1, dimension_2, thumbnail_url, campaign_id, campaign, currency,
           spend, impressions, reach, clicks, conversions, revenue, leads,
           sessions, users, pageviews, engagements, reactions, comments, shares, video_views, position_sum
         ) VALUES ${placeholders.join(',')}
         ON CONFLICT (connection_id, source, account_id, date, breakdown_type, dimension_1, dimension_2, campaign_id)
         DO UPDATE SET
           account_name = EXCLUDED.account_name,
+          thumbnail_url = CASE WHEN EXCLUDED.thumbnail_url <> '' THEN EXCLUDED.thumbnail_url ELSE metrics_breakdowns.thumbnail_url END,
           campaign = EXCLUDED.campaign,
           currency = EXCLUDED.currency,
           spend = EXCLUDED.spend,

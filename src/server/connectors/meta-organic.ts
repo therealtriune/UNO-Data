@@ -545,7 +545,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
           const mediaUrl = new URL(`${META_GRAPH}/${encodeURIComponent(igId)}/media`);
           mediaUrl.searchParams.set(
             'fields',
-            'id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count'
+            'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count'
           );
           mediaUrl.searchParams.set('limit', '35');
           mediaUrl.searchParams.set('access_token', pageToken);
@@ -555,6 +555,8 @@ export const metaOrganicConnector: ConnectorAdapter = {
               caption?: string;
               media_type?: string;
               media_product_type?: string;
+              media_url?: string;
+              thumbnail_url?: string;
               permalink?: string;
               timestamp?: string;
               like_count?: number;
@@ -622,6 +624,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             const title = rawCaption
               ? rawCaption.slice(0, 140)
               : `${formatLabel} (${pubDate})`;
+            const igThumb = item.thumbnail_url || (item.media_type !== 'VIDEO' ? item.media_url : '') || '';
 
             breakdowns.push({
               source: 'meta_organic',
@@ -632,6 +635,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
               breakdownType: 'content',
               dimension1: title,
               dimension2: item.permalink || '',
+              thumbnailUrl: igThumb,
               campaignId: `ig_${igId}_content_agg`,
               campaign: formatLabel,
               currency,
@@ -659,7 +663,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
         const postsUrl = new URL(`${META_GRAPH}/${encodeURIComponent(pageId)}/posts`);
         postsUrl.searchParams.set(
           'fields',
-          'id,message,story,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)'
+          'id,message,story,full_picture,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)'
         );
         postsUrl.searchParams.set('limit', '25');
         postsUrl.searchParams.set('access_token', pageToken);
@@ -668,6 +672,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             id: string;
             message?: string;
             story?: string;
+            full_picture?: string;
             created_time?: string;
             permalink_url?: string;
             shares?: { count?: number };
@@ -714,6 +719,7 @@ export const metaOrganicConnector: ConnectorAdapter = {
             breakdownType: 'content',
             dimension1: title,
             dimension2: post.permalink_url || '',
+            thumbnailUrl: post.full_picture || '',
             campaignId: `fb_${pageId}_content_agg`,
             campaign: 'Facebook Post',
             currency,

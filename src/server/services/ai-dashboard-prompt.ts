@@ -140,7 +140,7 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
   - \`bySource\`: \`Array<{ source, spend, revenue, clicks, impressions, conversions, sessions, leads, engagements, roas, ctr, cpc, cpa, conversionRate, spendSharePct, conversionSharePct, prevSpend, prevConversions, spendDeltaPct, convDeltaPct }>\`
   - \`byAccount\`: \`Array<{ source, accountId, accountName, spend, revenue, clicks, impressions, conversions, roas, ctr, cpa }>\`
   - \`byCampaign\`: \`Array<{ campaign, source, channel, objective, spend, revenue, clicks, impressions, conversions, ctr, cpc, cpa, roas, conversionRate, spendSharePct, prevSpend, prevConversions, prevCpa, prevCtr, prevRevenue, spendDeltaPct, convDeltaPct, cpaDeltaPct, ctrDeltaPct }>\` *(stays populated with all campaigns even when a single \`campaign\` is cross-filtered so the dropdown & table remain interactive!)*
-  - \`byContent\`: \`Array<{ title, url, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }>\` *(individual YouTube Videos/Shorts, Instagram Reels/Posts, and Facebook Posts — use this whenever showing post-by-post or video-by-video performance, with clickable \`url\` links and \`format\` badges!)*
+  - \`byContent\`: \`Array<{ title, url, thumbnailUrl, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }>\` *(individual YouTube Videos/Shorts, Instagram Reels/Posts, and Facebook Posts with real \`thumbnailUrl\` preview images and clickable outbound \`url\` links)*
   - \`pacing\`: \`{ monthLabel, priorMonthLabel, mtdStart, mtdEnd, daysElapsed, daysInMonth, mtdSpend, mtdConversions, mtdRevenue, dailyRunRate, projectedSpend, projectedConversions, priorMonthSpend, priorMonthConversions, vsPriorMonthPct }\`
   - \`diagnostics\`: \`Array<{ id, severity: 'critical' | 'warning' | 'good', count, title, description, items: Array<CampaignRow> }>\` *(5 auto-computed Account Health checks: \`zero_conv_spend\`, \`high_cpa\`, \`declining_conversions\`, \`low_ctr\`, \`top_performers\`)*
 
@@ -150,20 +150,25 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
 - \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — ad-hoc grouped query (all derived metrics like \`roas\`, \`ctr\`, \`cpc\`, \`cpa\`, \`cpm\`, \`conversion_rate\` included automatically)
 - \`await UNO.breakdowns({ breakdownType: 'content' | 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?, groupBy?, sources?, sortBy?, sortDir?, limit? })\` — post/video content, demographic, geo, device, placement, or search-term breakdown
 - \`await UNO.copyLink(hashState?)\` — asks the host to copy a shareable deep link (with optional \`#preset=...&compare=...&campaign=...\` state) to the clipboard
+- \`UNO.openExternal(url)\` — opens an external \`https://\` URL in a new browser tab (standard \`<a href="https://..." target="_blank" rel="noopener noreferrer">\` links are also automatically bridged by the host so clicking any post/video opens cleanly in a new tab)
 - \`UNO.onFiltersChange(callback)\` — called when the host toolbar updates filters; wire \`UNO.onFiltersChange(() => loadReport())\`
 - \`UNO.format\`: \`currency(n)\`, \`compact(n)\`, \`number(n)\`, \`percent(n)\` (expects already-percentage like \`3.42\`), \`ratio(n)\`, \`delta(current, previous)\` -> \`{ pct, label, direction: 'up' | 'down' | 'flat' }\`
 
 ### Agency-Grade Executive Report Blueprint
-Unless the user explicitly asks for a radically different aesthetic, build every report to this high-craft agency standard:
+Unless the user explicitly asks for a radically different aesthetic, build every report to this high-craft agency standard (and avoid em-dashes in UI titles, subtitles, and labels — use \`·\`, \`|\`, commas, or plain hyphens instead):
 
 1. **Refined Visual System & Typography**
    - ${hasBrand ? 'STRICTLY follow the **MANDATORY Client Brand Design System** below for every color token (pageBg, cardBg, headerBg, textPrimary, textMuted, borderColor, accentPrimary, accentSecondary, 6-color chart palette, borderRadius, light/dark mode) and load the website\'s exact fonts if provided (otherwise pair Google Fonts that match the brand\'s typography style).' : 'Load an editorial pairing via Google Fonts (e.g., `Bitter:wght@500;600;700` for headings and hero KPIs + `Open Sans:wght@400;500;600;700` for UI controls and tables) with a crisp light canvas (`#F5F6F6`), pure white `#FFFFFF` cards, hairline borders, and refined editorial accents.'} Always apply \`font-variant-numeric: tabular-nums\` on numbers.
 
-2. **Top Brand Header + Sticky Dual-Tier Control Bar**
+2. **Top Brand Header + Sleek Single-Row Floating Surface Control Bar**
    - **Header**: ${hasBrand ? 'Display the client\'s extracted logo (`<img class="brand-logo" ...>`) prominently on the left next to the report title & connected platform subtitle, styled with the site\'s exact Header Banner colors if specified; show live `Data through {meta.dataThrough}` and Refresh button on the right.' : 'Client logo (if provided) or brand monogram + report title + connected platform subtitle on the left; live `Data through {meta.dataThrough}` stamp and Refresh button on the right.'}
-   - **Sticky Control Bar** (\`position: sticky; top: 0; z-index: 40;\`):
-     - **Tier 1 (Brand Bar)**: Primary brand background with a \`3px\` secondary accent bottom border. Left: interactive date preset pills (\`L7\`=\`last_7d\`, \`L14\`=\`last_14d\`, \`L30\`=\`last_30d\`, \`L90\`=\`last_90d\`, \`This month\`=\`this_month\`, \`Last month\`=\`last_month\`, \`YTD\`=\`this_year\`). Right: custom \`From\` / \`To\` \`<input type="date">\` pickers.
-     - **Tier 2 (Surface Sub-Bar)**: Left: active date range vs. comparison range summary (plus an active campaign filter chip with an \`×\` clear button whenever a campaign is selected). Right: \`COMPARE TO\` \`<select>\` (\`previous_period\`, \`weekdays_matched\`, \`none\`), optional \`PLATFORM\` or \`ACCOUNT\` filter when \`meta.availableSources.length > 1\` or \`meta.availableAccounts.length > 1\`, \`CAMPAIGN\` cross-filter \`<select>\` populated from \`meta.availableCampaigns\`, and \`Copy link\` button wired to \`UNO.copyLink(...)\` with brief \`Copied!\` confirmation.
+   - **Sticky Single-Row Surface Control Bar** (\`position: sticky; top: 0; z-index: 40;\`):
+     - Do **NOT** render a heavy solid-brand-color strip or stacked double-row bars. Instead render ONE sleek, compact frosted neutral surface bar (white/card-bg with \`backdrop-filter: blur(10px)\`, \`1px\` bottom border, \`padding: 10px 24px;\`, \`display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;\`).
+     - **Left cluster**:
+       - Compact **Date Range Trigger Pill** (\`📅 Last 30 days · Nov 18 - Dec 17 ▾\`) that opens an anchored floating **Date Picker Popover** containing clean preset pills (\`7D\`=\`last_7d\`, \`14D\`=\`last_14d\`, \`30D\`=\`last_30d\`, \`90D\`=\`last_90d\`, \`This month\`=\`this_month\`, \`Last month\`=\`last_month\`, \`YTD\`=\`this_year\`) plus a divider and custom \`From\` / \`To\` \`<input type="date">\` pickers + \`Apply\` button (closes cleanly on preset select, Apply, or outside click).
+       - Right beside the trigger, show a subtle muted inline comparison stamp (e.g. \`vs Oct 19 - Nov 17\`) when \`compareMode !== 'none'\`, plus a dismissible filter chip (\`×\`) whenever a campaign/content cross-filter is active.
+     - **Right cluster** (compact pill controls aligned on the same single row):
+       - Sleek pill \`<select>\` for **Compare** (\`vs Prior period\`, \`Weekdays matched\`, \`No comparison\`), optional **Platform** \`<select>\` when \`meta.availableSources.length > 1\`, optional **Campaign / Content** \`<select>\` populated from \`meta.availableCampaigns\`, and a compact **Copy link** icon button wired to \`UNO.copyLink(...)\` with brief \`Copied!\` feedback.
 
 3. **6-Up Executive KPI Scorecard Strip with Edge-to-Edge Sparklines**
    - Responsive 6-column grid (collapsing gracefully to 3 cols on tablet, 2 cols on mobile). Pick the 6 most meaningful metrics for the active platforms (e.g., Paid Media: Spend, Conversions, Cost / Conv (CPA), Clicks, CTR, Revenue or ROAS; Traffic/Organic: Sessions, Users, Pageviews, Conversions, Clicks, CTR).
@@ -177,16 +182,27 @@ Unless the user explicitly asks for a radically different aesthetic, build every
    - **Left Card — Platform / Source Mix**: Inline SVG donut (\`stroke-dasharray\` segments using the brand chart palette with centered bold total) alongside a compact breakdown table showing each source's spend, % share, conversions, and period delta.
    - **Right Card — Monthly Spend Pacing** (powered by \`data.pacing\`): Hero MTD spend + \`Day {daysElapsed} of {daysInMonth}\` badge, rounded horizontal progress bar showing solid brand-colored MTD fill + diagonal-hatched projected month-end extension + vertical marker line for \`priorMonthSpend\`, followed by a crisp 3-row pacing summary table (MTD Spend, Projected Full-Month Spend & Daily Run Rate, vs. \`priorMonthLabel\` variance).
 
-6. **Interactive Campaigns Performance Table (Search, Source Chips, Sort, Row Cross-Filter)**
+6. **Post, Reel, Short & Video Performance Section (Whenever \`data.byContent\` has rows)**
+   - **Header & Controls**: Section accent bar, title (\`Post Performance by Channel\`), clean subtitle (no em-dashes), live search input, channel filter pills with counts (\`All\`, \`YouTube\`, \`Instagram\`, \`Facebook\`), sort dropdown (\`Views\`, \`Engagements\`, \`Eng. Rate\`, \`Likes\`, \`Shares\`), and a **segmented \`Cards | Table\` view toggle** defaulting to **Ranked Media Rows (\`Cards\`)**.
+   - **Ranked Media Rows (\`Cards\` default — zero cramped horizontal scrollbars)**:
+     - Render each post as a sleek horizontal media card row with:
+       - **Rank pill** (\`#1\`, \`#2\`, \`#3\` accented, others neutral)
+       - **Clickable Thumbnail**: \`88px × 50px\` rounded preview image wrapped in \`<a href="\${row.url}" target="_blank" rel="noopener noreferrer">\` displaying \`row.thumbnailUrl\` with \`referrerpolicy="no-referrer"\`, \`loading="lazy"\`, \`object-fit: cover\`, and an \`onerror\` fallback to a styled platform monogram placeholder (\`YT\` / \`IG\` / \`FB\`).
+       - **Clickable Outbound Post Copy**: Wrap the post title in \`<a href="\${row.url}" target="_blank" rel="noopener noreferrer" class="post-link">\` (2-line clamp, crisp weight, hover accent color + subtle external-link \`↗\` icon) so clicking the post copy or thumbnail always opens the live post/video in a new tab. Below the title, show a platform dot + format badge (\`YouTube Short\`, \`YouTube Video\`, \`Instagram Reel\`, \`Facebook Post\`).
+       - **Hero Metric + Proportional Bar**: Bold primary views/impressions number with a sleek \`4px\` rounded brand-accent progress bar scaled to the top post.
+       - **Grouped Metric Strip**: Clean tabular-nums stat cluster showing \`Reach\`, \`Engagements\`, a tinted \`Eng. Rate\` pill, and compact interaction counters (\`Likes\`, \`Comments\`, \`Shares\`, and \`+Subs\` when > 0).
+   - **Compact Table View (\`Table\` toggle)**: Clean scannable table with compact \`48px × 28px\` thumbnail + clickable outbound post title (\`↗\`), channel pill, views with micro-bar, engagements, eng. rate pill, likes, comments, shares, and subs, plus \`Show 10 more\` / \`Show all\` pagination.
+
+7. **Interactive Campaigns Performance Table (Paid Media / Multi-Campaign Reports)**
    - Section header with a \`44px × 4px\` secondary accent bar above the \`h2\`, live search input, and platform/source filter chips (\`All\` + each source in \`byCampaign\`).
    - Scrollable table with sticky left \`Campaign\` column, clickable sortable headers with active direction indicator, 3px inline spend-share micro-bars under spend cells, multi-line \`% change\` badges, subtle highlight on above-average CPA or zero-conversion spenders, and a bold \`<tfoot>\` totals row.
    - **Bidirectional Cross-Filtering**: Clicking any campaign row filters the entire report to that campaign (calling \`UNO.reportData({ ..., campaign })\`), highlights the selected row, and syncs the top \`CAMPAIGN\` dropdown (clicking again or clicking Clear returns to All Campaigns).
 
-7. **2-Column Account Health Diagnostics Grid with Auto-Expanding Drawers**
+8. **2-Column Account Health Diagnostics Grid with Auto-Expanding Drawers**
    - Render \`data.diagnostics\` as a 2-column grid of cards with a \`5px\` left severity stripe (\`critical\` red, \`warning\` amber/gold, \`good\` green), bold count badge, title, and description.
    - For any diagnostic with \`items.length > 0\`, wrap the details table in native \`<details><summary>Inspect {count} campaigns</summary>...</details>\` and include CSS \`.diag-card:has(details[open]) { grid-column: 1 / -1; }\` so opening any flag smoothly expands full-width to reveal the flagged campaigns table (with clickable rows to cross-filter!).
 
-8. **Resilience, Print & Deep-Link Polish**
+9. **Resilience, Print & Deep-Link Polish**
    - Wrap initialization in an async \`loadReport()\` with \`try/catch\`, smooth shimmer loading states, and clear inline error banners.
    - Include \`@media print\` rules (\`-webkit-print-color-adjust: exact; print-color-adjust: exact;\`, hide sticky interactive controls/buttons, \`break-inside: avoid;\` on cards/sections).
 

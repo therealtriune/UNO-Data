@@ -571,9 +571,18 @@ async function executeReportData(
     const comments = Math.round(Number(r.comments || 0));
     const shares = Math.round(Number(r.shares || 0));
     const subs = Math.round(Number(r.conversions || 0));
+    const url = String(r.dimension_2 || '');
+    let thumbnailUrl = String(r.thumbnail_url || '').trim();
+    if (!thumbnailUrl && url) {
+      const ytMatch = /(?:youtube\.com\/(?:shorts\/|watch\?v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(url);
+      if (ytMatch?.[1]) {
+        thumbnailUrl = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+      }
+    }
     return {
       title: String(r.dimension_1 || ''),
-      url: String(r.dimension_2 || ''),
+      url,
+      thumbnailUrl,
       format: String(r.campaign || r.source || ''),
       source: String(r.source || ''),
       views,

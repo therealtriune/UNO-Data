@@ -158,6 +158,20 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
         return Promise.resolve(false);
       }
     },
+    openExternal: function (url) {
+      var clean = typeof url === 'string' ? url.trim() : '';
+      if (!/^https?:\/\//i.test(clean)) return false;
+      try {
+        window.parent.postMessage({
+          type: 'uno:open-url',
+          token: CHANNEL_TOKEN,
+          url: clean
+        }, '*');
+        return true;
+      } catch (_e) {
+        try { window.open(clean, '_blank', 'noopener,noreferrer'); return true; } catch (_e2) { return false; }
+      }
+    },
     onFiltersChange: function (cb) {
       if (typeof cb === 'function') {
         filterListeners.push(cb);
@@ -218,6 +232,19 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
       }
     }
   };
+
+  // Intercept external http(s) anchor clicks inside sandboxed srcDoc iframe so they always open cleanly in a new tab
+  document.addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+    var anchor = target.closest('a[href]');
+    if (!anchor) return;
+    var href = (anchor.getAttribute('href') || '').trim();
+    if (/^https?:\/\//i.test(href)) {
+      e.preventDefault();
+      window.UNO.openExternal(href);
+    }
+  }, true);
 })();
 </script>
 ${chartTag}`;
@@ -336,6 +363,14 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
           return;
         }
 
+        if (msg.type === 'uno:open-url' && typeof msg.url === 'string') {
+          const cleanUrl = msg.url.trim();
+          if (/^https?:\/\//i.test(cleanUrl)) {
+            window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+          }
+          return;
+        }
+
         if (msg.type === 'uno:sdk-query' && typeof msg.requestId === 'string') {
           inFlightRef.current += 1;
           onLoadingChangeRef.current?.(true);
@@ -389,7 +424,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         key={`${channelToken}-${renderNonce}`}
         ref={iframeRef}
         title={title || 'AI Dashboard Preview'}
-        sandbox="allow-scripts allow-modals"
+        sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
         srcDoc={compiledDoc}
         style={{
           width: '100%',

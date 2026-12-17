@@ -740,6 +740,7 @@ export class QueryService {
       const res = await this.repo.db.query<Record<string, unknown>>(
         `SELECT
           ${selectDims},
+          COALESCE(MAX(b.thumbnail_url), '') AS thumbnail_url,
           COALESCE(SUM(b.spend), 0) AS spend,
           COALESCE(SUM(b.impressions), 0) AS impressions,
           COALESCE(SUM(b.reach), 0) AS reach,
@@ -776,6 +777,7 @@ export class QueryService {
           b.breakdown_type,
           b.dimension_1,
           b.dimension_2,
+          b.thumbnail_url,
           b.campaign_id,
           b.campaign,
           b.currency,
@@ -809,6 +811,7 @@ export class QueryService {
       groupDims.length > 0
         ? [
             ...groupDims,
+            'thumbnail_url',
             'spend',
             'impressions',
             'reach',
@@ -838,6 +841,7 @@ export class QueryService {
             'breakdown_type',
             'dimension_1',
             'dimension_2',
+            'thumbnail_url',
             'campaign',
             'spend',
             'impressions',

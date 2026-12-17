@@ -70,12 +70,12 @@ const STARTER_PROMPTS = [
   {
     title: 'Executive Client Report',
     prompt:
-      'Build an agency-grade executive performance report powered by UNO.reportData() with a branded header, sticky dual-tier filter bar (L7/L14/L30/L90/This month/Last month/YTD, custom dates, Compare To, Campaign cross-filter, Copy link), 6 KPI scorecards with polarity-aware deltas and edge-to-edge SVG sparklines, a dual-axis daily combo chart with dashed comparison-period overlay, Platform Mix SVG donut, Monthly Spend Pacing bar, sortable & clickable Campaigns table with spend-share micro-bars, and expandable Account Health diagnostics.',
+      'Build an agency-grade executive performance report powered by UNO.reportData() with a branded header, sleek single-row sticky surface filter bar (date range popover with quick presets + custom dates, Compare To, Platform/Campaign filters, Copy link), 6 KPI scorecards with polarity-aware deltas and edge-to-edge SVG sparklines, a dual-axis daily combo chart with dashed comparison-period overlay, Platform Mix SVG donut, Monthly Spend Pacing bar, sortable & clickable Campaigns table with spend-share micro-bars, and expandable Account Health diagnostics.',
   },
   {
     title: 'Dark Obsidian Command Center',
     prompt:
-      'Create an obsidian dark-mode executive command center powered by UNO.reportData() with emerald and amber accents, sticky date/compare/campaign controls, 6 high-contrast KPI scorecards with bottom sparklines, a dual-axis daily performance chart with comparison overlay, Monthly Spend Pacing card, interactive cross-filterable campaign table, and expandable Account Health diagnostics.',
+      'Create an obsidian dark-mode executive command center powered by UNO.reportData() with emerald and amber accents, sticky single-row date/compare/campaign controls, 6 high-contrast KPI scorecards with bottom sparklines, a dual-axis daily performance chart with comparison overlay, Monthly Spend Pacing card, interactive cross-filterable campaign table, and expandable Account Health diagnostics.',
   },
   {
     title: 'Paid Media Pacing & Diagnostics',
@@ -85,7 +85,7 @@ const STARTER_PROMPTS = [
   {
     title: 'GA4 & Search Growth Briefing',
     prompt:
-      'Design a clean editorial traffic and organic search report combining UNO.reportData() and UNO.breakdowns({ breakdownType: "search_term" }): sticky date & compare bar, Sessions, Users, Pageviews, Conversions, Clicks, and CTR scorecards with sparklines, Daily Sessions & Conversions trend with prior-period overlay, Channel Mix donut, and sortable Top Campaigns & Search Terms tables.',
+      'Design a clean editorial traffic and organic search report combining UNO.reportData() and UNO.breakdowns({ breakdownType: "search_term" }): sleek single-row sticky date & compare bar, Sessions, Users, Pageviews, Conversions, Clicks, and CTR scorecards with sparklines, Daily Sessions & Conversions trend with prior-period overlay, Channel Mix donut, and sortable Top Campaigns & Search Terms tables.',
   },
   {
     title: 'Meta Ads & Creative Funnel',
@@ -100,7 +100,7 @@ const STARTER_PROMPTS = [
   {
     title: 'Social Media & Organic Growth',
     prompt:
-      'Design a modern editorial organic social report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }) covering Instagram, Facebook, LinkedIn Organic, and YouTube. Showcase Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers with sparklines, Daily Impressions & Engagements momentum chart, Top Audience Countries breakdown, and a sortable Top Performing Posts, Reels & Videos table powered by data.byContent (with clickable titles, format badges, views, reach, likes, comments, shares, and engagement rate).',
+      'Design a modern editorial organic social report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }) covering Instagram, Facebook, LinkedIn Organic, and YouTube. Include a sleek single-row sticky surface filter bar (date range popover, compare, platform, copy link), Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers KPIs with sparklines, Daily Impressions & Engagements momentum chart, Top Audience Countries breakdown, and a redesigned Post Performance by Channel section powered by data.byContent featuring ranked media rows with video/post thumbnails, clickable outbound post copy opening in a new tab, platform + format badges, visual views progress bars, clean metric strips, and a Cards | Table view toggle.',
   },
   {
     title: 'Ecommerce & Email Lifecycle',

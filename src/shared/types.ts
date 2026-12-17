@@ -61,6 +61,7 @@ export interface NormalizedBreakdownRow {
   breakdownType: BreakdownType;
   dimension1: string; // e.g. country, device, publisher_platform, age, search query, post/video title
   dimension2?: string; // e.g. region, platform_position, gender, post/video URL
+  thumbnailUrl?: string; // preview thumbnail URL for content breakdowns (YouTube, IG, FB)
   campaignId?: string;
   campaign?: string; // e.g. campaign name or content type (YouTube Video, Instagram Reel, Facebook Post)
   currency: string;

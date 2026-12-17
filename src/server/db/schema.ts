@@ -199,6 +199,7 @@ CREATE TABLE IF NOT EXISTS metrics_breakdowns (
   breakdown_type TEXT NOT NULL,
   dimension_1 TEXT NOT NULL DEFAULT '',
   dimension_2 TEXT NOT NULL DEFAULT '',
+  thumbnail_url TEXT NOT NULL DEFAULT '',
   campaign_id TEXT NOT NULL DEFAULT '',
   campaign TEXT NOT NULL DEFAULT '',
   currency TEXT NOT NULL DEFAULT 'USD',
@@ -221,6 +222,7 @@ CREATE TABLE IF NOT EXISTS metrics_breakdowns (
   synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS thumbnail_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS engagements DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS reactions DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS comments DOUBLE PRECISION NOT NULL DEFAULT 0;
@@ -244,6 +246,7 @@ SELECT
   b.breakdown_type,
   b.dimension_1,
   b.dimension_2,
+  b.thumbnail_url,
   b.campaign_id,
   b.campaign,
   b.currency,
