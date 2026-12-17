@@ -882,6 +882,30 @@ export function generateDemoBreakdowns(
           users: Math.round(views * 0.72),
         });
       }
+      if (date === dates[dates.length - 1]) {
+        const samplePosts =
+          connection.connectorId === 'youtube_analytics'
+            ? [
+                { title: 'Weekly Episode Highlight Breakdown', fmt: 'YouTube Video', url: 'https://www.youtube.com/watch?v=demo1', views: 48200 },
+                { title: 'Hot Take Clip #shorts', fmt: 'YouTube Short', url: 'https://www.youtube.com/shorts/demo2', views: 92400 },
+              ]
+            : [
+                { title: 'Behind the Scenes Studio Reel', fmt: 'Instagram Reel', url: 'https://www.instagram.com/reel/demo1/', views: 18400 },
+                { title: 'Game Day Debate Recap Post', fmt: 'Facebook Post', url: 'https://www.facebook.com/demo/posts/1', views: 12900 },
+              ];
+        for (const p of samplePosts) {
+          const likes = Math.round(p.views * 0.042);
+          const comments = Math.round(p.views * 0.006);
+          const shares = Math.round(p.views * 0.009);
+          rows.push({
+            source: connection.connectorId, connectionId: connection.id, accountId, accountName, date,
+            breakdownType: 'content', dimension1: p.title, dimension2: p.url,
+            campaignId: `${connection.connectorId}_demo_content_agg`, campaign: p.fmt, currency,
+            impressions: p.views, reach: Math.round(p.views * 0.86), videoViews: p.views,
+            engagements: likes + comments + shares, reactions: likes, comments, shares, clicks: likes + comments + shares,
+          });
+        }
+      }
     }
   }
 

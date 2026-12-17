@@ -345,6 +345,109 @@ export const youtubeAnalyticsConnector: ConnectorAdapter = {
       } catch (err) {
         console.warn('[youtube_analytics] Age/Gender breakdown skipped:', err instanceof Error ? err.message : String(err));
       }
+
+      // 4. Individual Video & Shorts Performance (top 50 videos in date range + batch title hydration)
+      try {
+        const vidParams = new URLSearchParams({
+          ids: idsParam,
+          startDate: dateFrom,
+          endDate: dateTo,
+          dimensions: 'video',
+          metrics: 'views,estimatedMinutesWatched,likes,comments,shares,subscribersGained',
+          sort: '-views',
+          maxResults: '50',
+        });
+        const vidRes = await fetchJsonWithRetry<YtReportResponse>(
+          `https://youtubeanalytics.googleapis.com/v2/reports?${vidParams.toString()}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const vCols = (vidRes.columnHeaders || []).map((h) => h.name);
+        const vIdx = (name: string) => vCols.indexOf(name);
+        const vidRows = vidRes.rows || [];
+
+        // Batch-fetch titles, published dates, and durations via YouTube Data API v3
+        const videoMeta = new Map<string, { title: string; isShort: boolean }>();
+        const videoIds = vidRows
+          .map((r) => String(r[vIdx('video')] || '').trim())
+          .filter(Boolean)
+          .slice(0, 50);
+
+        if (videoIds.length > 0) {
+          try {
+            const metaRes = await fetchJsonWithRetry<{
+              items?: Array<{
+                id: string;
+                snippet?: { title?: string };
+                contentDetails?: { duration?: string };
+              }>;
+            }>(
+              `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(
+                videoIds.join(',')
+              )}`,
+              { headers: { Authorization: `Bearer ${accessToken}` } }
+            );
+            for (const item of metaRes.items || []) {
+              const title = (item.snippet?.title || item.id).trim().slice(0, 140);
+              // Parse ISO-8601 duration (e.g. PT58S, PT1M2S) to detect YouTube Shorts (<= 65s)
+              const dur = item.contentDetails?.duration || '';
+              const dm = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(dur);
+              const totalSec = dm
+                ? Number(dm[1] || 0) * 3600 + Number(dm[2] || 0) * 60 + Number(dm[3] || 0)
+                : 0;
+              const isShort = (totalSec > 0 && totalSec <= 65) || /#shorts?\b/i.test(title);
+              videoMeta.set(item.id, { title, isShort });
+            }
+          } catch (metaErr) {
+            console.warn(
+              '[youtube_analytics] Video title lookup skipped:',
+              metaErr instanceof Error ? metaErr.message : String(metaErr)
+            );
+          }
+        }
+
+        for (const r of vidRows) {
+          const videoId = String(r[vIdx('video')] || '').trim();
+          if (!videoId) continue;
+          const views = Math.round(Number(r[vIdx('views')] || 0));
+          const likes = Math.round(Number(r[vIdx('likes')] || 0));
+          const comments = Math.round(Number(r[vIdx('comments')] || 0));
+          const shares = Math.round(Number(r[vIdx('shares')] || 0));
+          const subs = Math.round(Number(r[vIdx('subscribersGained')] || 0));
+          const eng = likes + comments + shares;
+          const meta = videoMeta.get(videoId);
+          const title = meta?.title || `YouTube Video (${videoId})`;
+          const url = meta?.isShort
+            ? `https://www.youtube.com/shorts/${videoId}`
+            : `https://www.youtube.com/watch?v=${videoId}`;
+
+          breakdowns.push({
+            source: 'youtube_analytics',
+            connectionId: connection.id,
+            accountId,
+            accountName,
+            date: dateTo,
+            breakdownType: 'content',
+            dimension1: title,
+            dimension2: url,
+            campaignId: `yt_${accountId}_content_agg`,
+            campaign: meta?.isShort ? 'YouTube Short' : 'YouTube Video',
+            currency,
+            impressions: views,
+            reach: views,
+            videoViews: views,
+            pageviews: views,
+            users: views,
+            engagements: eng,
+            reactions: likes,
+            comments,
+            shares,
+            clicks: eng,
+            conversions: subs,
+          });
+        }
+      } catch (err) {
+        console.warn('[youtube_analytics] Video content breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
     }
 
     return { rows, breakdowns };

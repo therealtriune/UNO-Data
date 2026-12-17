@@ -212,9 +212,20 @@ CREATE TABLE IF NOT EXISTS metrics_breakdowns (
   sessions DOUBLE PRECISION NOT NULL DEFAULT 0,
   users DOUBLE PRECISION NOT NULL DEFAULT 0,
   pageviews DOUBLE PRECISION NOT NULL DEFAULT 0,
+  engagements DOUBLE PRECISION NOT NULL DEFAULT 0,
+  reactions DOUBLE PRECISION NOT NULL DEFAULT 0,
+  comments DOUBLE PRECISION NOT NULL DEFAULT 0,
+  shares DOUBLE PRECISION NOT NULL DEFAULT 0,
+  video_views DOUBLE PRECISION NOT NULL DEFAULT 0,
   position_sum DOUBLE PRECISION NOT NULL DEFAULT 0,
   synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS engagements DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS reactions DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS comments DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS shares DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_breakdowns ADD COLUMN IF NOT EXISTS video_views DOUBLE PRECISION NOT NULL DEFAULT 0;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_breakdowns_grain
   ON metrics_breakdowns (connection_id, source, account_id, date, breakdown_type, dimension_1, dimension_2, campaign_id);
@@ -246,6 +257,11 @@ SELECT
   b.sessions,
   b.users,
   b.pageviews,
+  b.engagements,
+  b.reactions,
+  b.comments,
+  b.shares,
+  b.video_views,
   b.position_sum,
   CASE WHEN b.impressions > 0 THEN ROUND((b.position_sum / b.impressions)::numeric, 2)::double precision ELSE 0 END AS avg_position
 FROM metrics_breakdowns b

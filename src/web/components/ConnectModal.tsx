@@ -292,6 +292,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                           ? 'Age & Gender'
                           : t === 'search_term'
                           ? 'Search Terms'
+                          : t === 'content'
+                          ? 'Posts & Videos'
                           : t.charAt(0).toUpperCase() + t.slice(1)
                       )
                       .join(', ')}

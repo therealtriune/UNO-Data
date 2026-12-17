@@ -108,7 +108,7 @@ ${metricLines}
 ${dimLines}
 
 ### Breakdown Types (for UNO.breakdowns)
-geo, device, placement, age_gender, search_term (groupBy: ['dimension_1'] or ['dimension_1', 'dimension_2'])`;
+content (individual Posts, Reels, Shorts & Videos: dimension_1=title/caption, dimension_2=URL, campaign=format, plus impressions, reach, video_views, engagements, reactions/likes, comments, shares, engagement_rate), geo, device, placement, age_gender, search_term (groupBy: ['dimension_1'] or ['dimension_1', 'dimension_2', 'campaign', 'source'])`;
 }
 
 export function buildAiDashboardSystemPrompt(ctx: AiPromptContext): string {
@@ -140,6 +140,7 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
   - \`bySource\`: \`Array<{ source, spend, revenue, clicks, impressions, conversions, sessions, leads, engagements, roas, ctr, cpc, cpa, conversionRate, spendSharePct, conversionSharePct, prevSpend, prevConversions, spendDeltaPct, convDeltaPct }>\`
   - \`byAccount\`: \`Array<{ source, accountId, accountName, spend, revenue, clicks, impressions, conversions, roas, ctr, cpa }>\`
   - \`byCampaign\`: \`Array<{ campaign, source, channel, objective, spend, revenue, clicks, impressions, conversions, ctr, cpc, cpa, roas, conversionRate, spendSharePct, prevSpend, prevConversions, prevCpa, prevCtr, prevRevenue, spendDeltaPct, convDeltaPct, cpaDeltaPct, ctrDeltaPct }>\` *(stays populated with all campaigns even when a single \`campaign\` is cross-filtered so the dropdown & table remain interactive!)*
+  - \`byContent\`: \`Array<{ title, url, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }>\` *(individual YouTube Videos/Shorts, Instagram Reels/Posts, and Facebook Posts — use this whenever showing post-by-post or video-by-video performance, with clickable \`url\` links and \`format\` badges!)*
   - \`pacing\`: \`{ monthLabel, priorMonthLabel, mtdStart, mtdEnd, daysElapsed, daysInMonth, mtdSpend, mtdConversions, mtdRevenue, dailyRunRate, projectedSpend, projectedConversions, priorMonthSpend, priorMonthConversions, vsPriorMonthPct }\`
   - \`diagnostics\`: \`Array<{ id, severity: 'critical' | 'warning' | 'good', count, title, description, items: Array<CampaignRow> }>\` *(5 auto-computed Account Health checks: \`zero_conv_spend\`, \`high_cpa\`, \`declining_conversions\`, \`low_ctr\`, \`top_performers\`)*
 
@@ -147,7 +148,7 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
 - \`await UNO.meta(options?)\` — lightweight scope/date metadata
 - \`await UNO.summary(options?)\` — lightweight KPIs + \`byDate\` + \`bySource\` + \`byAccount\`
 - \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — ad-hoc grouped query (all derived metrics like \`roas\`, \`ctr\`, \`cpc\`, \`cpa\`, \`cpm\`, \`conversion_rate\` included automatically)
-- \`await UNO.breakdowns({ breakdownType: 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?, groupBy?, sources?, sortBy?, sortDir?, limit? })\` — demographic, geo, device, placement, or search-term breakdown
+- \`await UNO.breakdowns({ breakdownType: 'content' | 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?, groupBy?, sources?, sortBy?, sortDir?, limit? })\` — post/video content, demographic, geo, device, placement, or search-term breakdown
 - \`await UNO.copyLink(hashState?)\` — asks the host to copy a shareable deep link (with optional \`#preset=...&compare=...&campaign=...\` state) to the clipboard
 - \`UNO.onFiltersChange(callback)\` — called when the host toolbar updates filters; wire \`UNO.onFiltersChange(() => loadReport())\`
 - \`UNO.format\`: \`currency(n)\`, \`compact(n)\`, \`number(n)\`, \`percent(n)\` (expects already-percentage like \`3.42\`), \`ratio(n)\`, \`delta(current, previous)\` -> \`{ pct, label, direction: 'up' | 'down' | 'flat' }\`

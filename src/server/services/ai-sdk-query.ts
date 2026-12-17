@@ -549,6 +549,45 @@ async function executeReportData(
     },
   ];
 
+  // Fetch individual post / Reel / video performance (content breakdowns) for organic social & video dashboards
+  const qs = new QueryService(repo);
+  const contentBdRes = await qs.queryBreakdowns({
+    breakdownTypes: ['content'],
+    sources: filters.sources,
+    accounts: filters.accounts,
+    clients: filters.clients,
+    dateFrom,
+    dateTo,
+    groupBy: ['source', 'campaign', 'dimension_1', 'dimension_2'],
+    limit: 60,
+  });
+
+  const byContent = contentBdRes.rows.map((r) => {
+    const impressions = Math.round(Number(r.impressions || 0));
+    const reach = Math.round(Number(r.reach || 0));
+    const views = Math.round(Number(r.video_views || r.impressions || 0));
+    const engagements = Math.round(Number(r.engagements || r.clicks || 0));
+    const likes = Math.round(Number(r.reactions || 0));
+    const comments = Math.round(Number(r.comments || 0));
+    const shares = Math.round(Number(r.shares || 0));
+    const subs = Math.round(Number(r.conversions || 0));
+    return {
+      title: String(r.dimension_1 || ''),
+      url: String(r.dimension_2 || ''),
+      format: String(r.campaign || r.source || ''),
+      source: String(r.source || ''),
+      views,
+      impressions,
+      reach,
+      engagements,
+      likes,
+      comments,
+      shares,
+      subs,
+      engagementRate: safeDiv(engagements, impressions || reach, 100),
+    };
+  });
+
   return {
     meta: {
       title: ctx.dashboard.title,
@@ -576,6 +615,7 @@ async function executeReportData(
     bySource,
     byAccount: summaryData.byAccount,
     byCampaign,
+    byContent,
     pacing,
     diagnostics,
   };

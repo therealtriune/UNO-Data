@@ -461,6 +461,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
                       <option value="placement">Placement (Feed / Reels / Stories)</option>
                       <option value="age_gender">Age &amp; Gender</option>
                       <option value="search_term">Search Terms / Queries</option>
+                      <option value="content">Posts, Reels &amp; Videos</option>
                     </select>
                   </div>
                 ) : (

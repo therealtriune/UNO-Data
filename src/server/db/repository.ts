@@ -527,7 +527,7 @@ export class Repository {
     }
 
     const chunkSize = 80;
-    const colsPerRow = 22;
+    const colsPerRow = 27;
     let total = 0;
 
     for (let i = 0; i < batchList.length; i += chunkSize) {
@@ -561,6 +561,11 @@ export class Repository {
           Number(row.sessions || 0),
           Number(row.users || 0),
           Number(row.pageviews || 0),
+          Number(row.engagements || 0),
+          Number(row.reactions || 0),
+          Number(row.comments || 0),
+          Number(row.shares || 0),
+          Number(row.videoViews || 0),
           Number(row.positionSum || 0)
         );
       });
@@ -570,7 +575,7 @@ export class Repository {
           connection_id, source, account_id, account_name, date,
           breakdown_type, dimension_1, dimension_2, campaign_id, campaign, currency,
           spend, impressions, reach, clicks, conversions, revenue, leads,
-          sessions, users, pageviews, position_sum
+          sessions, users, pageviews, engagements, reactions, comments, shares, video_views, position_sum
         ) VALUES ${placeholders.join(',')}
         ON CONFLICT (connection_id, source, account_id, date, breakdown_type, dimension_1, dimension_2, campaign_id)
         DO UPDATE SET
@@ -587,6 +592,11 @@ export class Repository {
           sessions = EXCLUDED.sessions,
           users = EXCLUDED.users,
           pageviews = EXCLUDED.pageviews,
+          engagements = EXCLUDED.engagements,
+          reactions = EXCLUDED.reactions,
+          comments = EXCLUDED.comments,
+          shares = EXCLUDED.shares,
+          video_views = EXCLUDED.video_views,
           position_sum = EXCLUDED.position_sum,
           synced_at = NOW()`,
         values

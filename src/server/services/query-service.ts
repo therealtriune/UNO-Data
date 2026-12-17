@@ -686,7 +686,7 @@ export class QueryService {
     total: number;
   }> {
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset, options.dateFrom, options.dateTo);
-    const allowedTypes = new Set(['geo', 'device', 'placement', 'age_gender', 'search_term']);
+    const allowedTypes = new Set(['geo', 'device', 'placement', 'age_gender', 'search_term', 'content']);
     const validTypes = (options.breakdownTypes || []).map((t) => t.trim()).filter((t) => allowedTypes.has(t));
     const validSources = (options.sources || [])
       .map((s) => s.trim())
@@ -750,12 +750,17 @@ export class QueryService {
           COALESCE(SUM(b.sessions), 0) AS sessions,
           COALESCE(SUM(b.users), 0) AS users,
           COALESCE(SUM(b.pageviews), 0) AS pageviews,
+          COALESCE(SUM(b.engagements), 0) AS engagements,
+          COALESCE(SUM(b.reactions), 0) AS reactions,
+          COALESCE(SUM(b.comments), 0) AS comments,
+          COALESCE(SUM(b.shares), 0) AS shares,
+          COALESCE(SUM(b.video_views), 0) AS video_views,
           COALESCE(SUM(b.position_sum), 0) AS position_sum
         FROM metrics_breakdowns b
         LEFT JOIN connections c ON c.id = b.connection_id
         WHERE ${whereSql}
         GROUP BY ${groupCols}
-        ORDER BY SUM(b.spend) DESC, SUM(b.clicks) DESC, SUM(b.impressions) DESC
+        ORDER BY SUM(b.spend) DESC, SUM(b.impressions) DESC, SUM(b.engagements) DESC, SUM(b.clicks) DESC
         LIMIT ${limit} OFFSET ${offset}`,
         params
       );
@@ -784,11 +789,16 @@ export class QueryService {
           b.sessions,
           b.users,
           b.pageviews,
+          b.engagements,
+          b.reactions,
+          b.comments,
+          b.shares,
+          b.video_views,
           b.position_sum
         FROM metrics_breakdowns b
         LEFT JOIN connections c ON c.id = b.connection_id
         WHERE ${whereSql}
-        ORDER BY b.date DESC, b.spend DESC, b.clicks DESC, b.impressions DESC
+        ORDER BY b.date DESC, b.spend DESC, b.impressions DESC, b.engagements DESC, b.clicks DESC
         LIMIT ${limit} OFFSET ${offset}`,
         params
       );
@@ -812,6 +822,12 @@ export class QueryService {
             'sessions',
             'users',
             'pageviews',
+            'engagements',
+            'reactions',
+            'comments',
+            'shares',
+            'video_views',
+            'engagement_rate',
             'avg_position',
           ]
         : [
@@ -836,6 +852,12 @@ export class QueryService {
             'sessions',
             'users',
             'pageviews',
+            'engagements',
+            'reactions',
+            'comments',
+            'shares',
+            'video_views',
+            'engagement_rate',
             'avg_position',
           ];
 
@@ -846,6 +868,11 @@ export class QueryService {
       const clicks = Math.round(Number(r.clicks || 0));
       const conversions = Number(Number(r.conversions || 0).toFixed(2));
       const revenue = Number(Number(r.revenue || 0).toFixed(2));
+      const engagements = Math.round(Number(r.engagements || 0));
+      const reactions = Math.round(Number(r.reactions || 0));
+      const comments = Math.round(Number(r.comments || 0));
+      const shares = Math.round(Number(r.shares || 0));
+      const videoViews = Math.round(Number(r.video_views || 0));
       const positionSum = Number(r.position_sum || 0);
       const enriched: Record<string, unknown> = {
         ...r,
@@ -859,6 +886,12 @@ export class QueryService {
         sessions: Math.round(Number(r.sessions || 0)),
         users: Math.round(Number(r.users || 0)),
         pageviews: Math.round(Number(r.pageviews || 0)),
+        engagements,
+        reactions,
+        comments,
+        shares,
+        video_views: videoViews,
+        engagement_rate: safeDiv(engagements, impressions || reach, 100),
         ctr: safeDiv(clicks, impressions, 100),
         cpc: safeDiv(spend, clicks),
         cpa: safeDiv(spend, conversions),

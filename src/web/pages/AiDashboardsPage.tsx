@@ -100,7 +100,7 @@ const STARTER_PROMPTS = [
   {
     title: 'Social Media & Organic Growth',
     prompt:
-      'Design a modern editorial organic social report powered by UNO.reportData() covering Instagram, Facebook, LinkedIn Organic, and YouTube. Showcase Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers with sparklines, Daily Impressions & Engagements momentum chart, Engagement Breakdown (Reactions, Comments, Shares, Saves), and a sortable Channel & Profile performance table.',
+      'Design a modern editorial organic social report powered by UNO.reportData() and UNO.breakdowns({ breakdownType: "geo" }) covering Instagram, Facebook, LinkedIn Organic, and YouTube. Showcase Impressions, Reach, Engagements, Engagement Rate, Video Views, and New Followers with sparklines, Daily Impressions & Engagements momentum chart, Top Audience Countries breakdown, and a sortable Top Performing Posts, Reels & Videos table powered by data.byContent (with clickable titles, format badges, views, reach, likes, comments, shares, and engagement rate).',
   },
   {
     title: 'Ecommerce & Email Lifecycle',

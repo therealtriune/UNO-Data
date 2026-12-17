@@ -25,7 +25,7 @@ export type ConnectorId =
 
 export type ConnectorCategory = 'paid_media' | 'analytics' | 'commerce' | 'crm';
 
-export type BreakdownType = 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term';
+export type BreakdownType = 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term' | 'content';
 
 export type ConnectionAuthMode = 'oauth' | 'token' | 'demo';
 
@@ -59,10 +59,10 @@ export interface NormalizedBreakdownRow {
   accountName: string;
   date: string; // YYYY-MM-DD
   breakdownType: BreakdownType;
-  dimension1: string; // e.g. country, device, publisher_platform, age, search query
-  dimension2?: string; // e.g. region, platform_position, gender, landing page
+  dimension1: string; // e.g. country, device, publisher_platform, age, search query, post/video title
+  dimension2?: string; // e.g. region, platform_position, gender, post/video URL
   campaignId?: string;
-  campaign?: string;
+  campaign?: string; // e.g. campaign name or content type (YouTube Video, Instagram Reel, Facebook Post)
   currency: string;
   spend?: number;
   impressions?: number;
@@ -74,6 +74,11 @@ export interface NormalizedBreakdownRow {
   sessions?: number;
   users?: number;
   pageviews?: number;
+  engagements?: number;
+  reactions?: number;
+  comments?: number;
+  shares?: number;
+  videoViews?: number;
   positionSum?: number; // impression-weighted position sum for GSC avg_position
 }
 

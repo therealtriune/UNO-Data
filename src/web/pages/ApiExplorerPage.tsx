@@ -35,6 +35,7 @@ const BREAKDOWN_OPTIONS: Array<{ value: 'all' | BreakdownType; label: string }> 
   { value: 'placement', label: 'Placement (Platform / Position)' },
   { value: 'age_gender', label: 'Age & Gender' },
   { value: 'search_term', label: 'Search Terms / Queries' },
+  { value: 'content', label: 'Posts, Reels & Videos' },
 ];
 
 const BREAKDOWN_SOURCES = CONNECTOR_LIST.filter((c) => c.supportsBreakdowns);

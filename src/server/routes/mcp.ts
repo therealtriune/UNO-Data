@@ -119,14 +119,14 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'query_breakdowns',
     description:
-      'Query dimensional breakdowns (geo, device, placement, age_gender, search_term) across supported connectors.',
+      'Query dimensional breakdowns (content/posts/videos, geo, device, placement, age_gender, search_term) across supported connectors.',
     inputSchema: {
       type: 'object',
       properties: {
         breakdown_type: {
           type: 'string',
-          enum: ['geo', 'device', 'placement', 'age_gender', 'search_term'],
-          description: 'Breakdown segment type to query.',
+          enum: ['content', 'geo', 'device', 'placement', 'age_gender', 'search_term'],
+          description: 'Breakdown segment type to query. Use "content" for individual posts, Reels, Shorts, and videos.',
         },
         date_preset: { type: 'string', description: 'Date preset (default: last_30d).' },
         date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
@@ -761,7 +761,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           metrics: DASHBOARD_METRICS.map((m) => ({ id: m.id, label: m.label, category: m.category, format: m.format })),
           dimensions: DASHBOARD_DIMENSIONS,
           fields: FIELD_CATALOG,
-          breakdownTypes: ['geo', 'device', 'placement', 'age_gender', 'search_term'],
+          breakdownTypes: ['content', 'geo', 'device', 'placement', 'age_gender', 'search_term'],
           datePresets: ['last_7d', 'last_14d', 'last_30d', 'last_90d', 'mtd', 'last_month', 'ytd'],
         };
         return rpcOk(id, {
