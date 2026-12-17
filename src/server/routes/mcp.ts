@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { CONNECTOR_LIST } from '../../shared/connectors.js';
 import {
@@ -17,11 +16,10 @@ import type { SyncEngine } from '../services/sync-engine.js';
 
 const MCP_SERVER_INFO = {
   name: 'uno-data',
-  title: 'UNO Data MCP Server',
   version: '1.0.0',
 };
 
-const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -810,9 +808,6 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       return res.status(202).end();
     }
 
-    if (msg?.method === 'initialize') {
-      res.setHeader('Mcp-Session-Id', `uno_mcp_${crypto.randomBytes(12).toString('hex')}`);
-    }
     return res.status(200).json(response);
   });
 
@@ -822,9 +817,9 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
     const accept = String(req.headers.accept || '');
     if (accept.includes('text/event-stream')) {
       res.setHeader('Allow', 'POST, DELETE');
-      return res.status(405).json({
-        error: 'This UNO Data MCP server uses stateless Streamable HTTP via POST.',
-      });
+      return res.status(405).json(
+        rpcError(null, -32000, 'Method not allowed. UNO Data MCP runs in stateless Streamable HTTP mode. Use POST /mcp.')
+      );
     }
     return res.json({
       ok: true,

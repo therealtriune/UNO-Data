@@ -78,13 +78,12 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
         id: 1,
         method: 'initialize',
         params: {
-          protocolVersion: '2025-03-26',
+          protocolVersion: '2025-06-18',
           clientInfo: { name: 'test-client', version: '1.0' },
         },
       });
     expect(initRes.status).toBe(200);
-    expect(initRes.headers['mcp-session-id']).toMatch(/^uno_mcp_/);
-    expect(initRes.body.result.protocolVersion).toBe('2025-03-26');
+    expect(initRes.body.result.protocolVersion).toBe('2025-06-18');
     expect(initRes.body.result.serverInfo.name).toBe('uno-data');
 
     const notifRes = await request(app)

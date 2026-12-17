@@ -15,7 +15,9 @@ import {
   Globe,
   History,
   KeyRound,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
@@ -175,6 +177,16 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [showAccountPicker, setShowAccountPicker] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
   const [showPdfMenu, setShowPdfMenu] = useState(false);
+  const [presentMode, setPresentMode] = useState(false);
+
+  useEffect(() => {
+    if (!presentMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPresentMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presentMode]);
 
   const frameRef = useRef<AiDashboardFrameHandle | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1090,7 +1102,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   });
 
   return (
-    <div className="ai-studio-root">
+    <div className={`ai-studio-root${presentMode ? ' present-mode' : ''}`}>
       {/* Top Toolbar */}
       <div className="ai-studio-toolbar">
         <div className="ai-studio-toolbar-left">
@@ -1356,6 +1368,16 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
           <button
             type="button"
+            className={`btn btn-sm ${presentMode ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setPresentMode((v) => !v)}
+            title={presentMode ? 'Exit full-screen presentation (Esc)' : 'Present full-screen for live meetings'}
+          >
+            {presentMode ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {presentMode ? 'Exit Present' : 'Present'}
+          </button>
+
+          <button
+            type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => window.open(`/d/${draft.slug}`, '_blank', 'noopener')}
             title="Open live viewer URL"
@@ -1375,8 +1397,8 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       </div>
 
       {/* Main Split Pane */}
-      <div className={`ai-studio-body ${panelCollapsed ? 'collapsed' : ''}`}>
-        {!panelCollapsed && (
+      <div className={`ai-studio-body ${panelCollapsed || presentMode ? 'collapsed' : ''}`}>
+        {!panelCollapsed && !presentMode && (
           <aside className="ai-studio-sidebar">
             {/* Mode Tabs */}
             <div className="ai-studio-tabs">

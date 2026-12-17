@@ -593,7 +593,11 @@ const AdminApp: React.FC = () => {
           </div>
         </header>
 
-        <main className="page-content">
+        <main
+          className={`page-content${
+            activeTab === 'ai_dashboards' || activeTab === 'dashboards' ? ' page-content-wide' : ''
+          }`}
+        >
           {activeTab === 'overview' && (
             <OverviewPage
               overview={overview}
