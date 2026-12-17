@@ -46,7 +46,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   ai_dashboards: {
     title: 'AI Dashboards',
-    subtitle: 'Design unlimited bespoke live UNO Data reports powered by your connected AI models',
+    subtitle: 'Design unlimited bespoke live UNO Data reports powered by your connected data and AI model',
   },
   dashboards: {
     title: 'UNO Data Studio',
