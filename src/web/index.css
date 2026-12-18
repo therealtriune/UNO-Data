@@ -51,7 +51,7 @@
   --shadow-md: 0 20px 44px -8px rgba(28, 22, 19, 0.18);
 
   --font-serif: 'Fraunces', Georgia, serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --sidebar-width: 262px;
@@ -4053,25 +4053,30 @@ a:hover {
   padding: 0 32px;
 }
 
-/* Refined Light Alabaster Architectural Header */
+/* High-End 3-Zone Frosted Architectural Light Header (Ramp / Mercury Craft) */
 .ps-header {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: rgba(252, 249, 245, 0.96);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border-bottom: 1px solid rgba(28, 22, 19, 0.1);
-  box-shadow: 0 4px 20px -14px rgba(28, 22, 19, 0.16);
-  color: #171210;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border-bottom: 1px solid rgba(20, 17, 16, 0.08);
+  color: #141110;
 }
 
 .ps-header-inner {
-  height: 78px;
+  height: 68px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 20px;
+}
+
+.ps-header-left {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
+  justify-content: flex-start;
 }
 
 .ps-logo-anchor {
@@ -4079,12 +4084,11 @@ a:hover {
   align-items: center;
   text-decoration: none;
   flex-shrink: 0;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.18s ease;
 }
 
 .ps-logo-anchor:hover {
-  opacity: 0.88;
-  transform: translateY(-0.5px);
+  opacity: 0.78;
   text-decoration: none;
 }
 
@@ -4099,97 +4103,114 @@ a:hover {
 }
 
 .ps-header-logo {
-  height: 46px;
+  height: 42px;
   width: auto;
   display: block;
   object-fit: contain;
 }
 
-/* Centered Recessed Warm-Stone Nav Capsule */
+/* Unboxed Airy Centered Navigation with Ramp-Style Sibling Dimming */
 .ps-nav {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 999px;
-  background: #EFE9E1;
-  border: 1px solid rgba(28, 22, 19, 0.08);
-  box-shadow: inset 0 1px 2px rgba(28, 22, 19, 0.04);
+  gap: 4px;
 }
 
 .ps-nav-item {
+  position: relative;
   background: transparent;
   border: 0;
-  border-radius: 999px;
-  padding: 8px 16px;
-  font-size: 13px;
+  border-radius: 6px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13.8px;
   font-weight: 500;
-  letter-spacing: -0.012em;
-  color: #524640;
+  letter-spacing: -0.01em;
+  color: #141110;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  justify-content: center;
+  transition: opacity 0.22s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.ps-nav:hover .ps-nav-item:not(:hover) {
+  opacity: 0.45;
 }
 
 .ps-nav-item:hover {
-  color: #171210;
-  background: rgba(255, 255, 255, 0.65);
+  background: rgba(20, 17, 16, 0.04);
+  opacity: 1;
 }
 
 .ps-nav-item.active {
-  color: #171210;
   font-weight: 600;
-  background: #FFFFFF;
-  box-shadow: 0 2px 8px -2px rgba(28, 22, 19, 0.14), 0 0 0 1px rgba(28, 22, 19, 0.05);
+  color: #141110;
 }
 
-.ps-nav-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
+.ps-nav-item.active::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -16px;
+  height: 2px;
   background: var(--coral);
-  display: inline-block;
-  flex-shrink: 0;
 }
 
 .ps-header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.ps-btn-header-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 7px;
+  border: 1px solid rgba(20, 17, 16, 0.15);
+  background: transparent;
+  color: #141110;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ps-btn-header-ghost:hover {
+  border-color: rgba(20, 17, 16, 0.34);
+  background: rgba(20, 17, 16, 0.03);
 }
 
 .ps-btn-header-cta {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 10px 22px;
-  border-radius: 999px;
-  border: 1px solid #171210;
-  background: linear-gradient(180deg, #2A221E 0%, #171210 100%);
-  color: #FAF6F1;
-  font-size: 13px;
+  justify-content: center;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 7px;
+  border: 1px solid #141110;
+  background: #141110;
+  color: #FFFFFF;
+  font-size: 13.5px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 16px -6px rgba(23, 18, 16, 0.45);
-  transition: background 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
-}
-
-.ps-btn-header-cta svg {
-  transition: transform 0.15s ease;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .ps-btn-header-cta:hover {
-  background: linear-gradient(180deg, #352B26 0%, #1F1916 100%);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 22px -6px rgba(23, 18, 16, 0.55);
-}
-
-.ps-btn-header-cta:hover svg {
-  transform: translateX(2px);
+  background: #2C2522;
+  border-color: #2C2522;
+  transform: translateY(-0.5px);
 }
 
 .ps-btn-ink {
@@ -6454,6 +6475,187 @@ a:hover {
   white-space: nowrap;
 }
 
+/* Interactive Security Architecture Visualization */
+.ps-sec-viz {
+  border: 1px solid rgba(23, 18, 16, 0.14);
+  background: #14100E;
+  color: #FAF6F1;
+  overflow: hidden;
+  box-shadow: 0 28px 64px -22px rgba(23, 18, 16, 0.35);
+}
+
+.ps-sec-viz-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: #1B1512;
+  border-bottom: 1px solid rgba(255, 252, 248, 0.09);
+}
+
+.ps-sec-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ps-sec-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(250, 246, 241, 0.65);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ps-sec-tab:hover {
+  color: #FFFFFF;
+  background: rgba(255, 252, 248, 0.06);
+}
+
+.ps-sec-tab.active {
+  background: rgba(250, 111, 97, 0.16);
+  border-color: rgba(250, 111, 97, 0.45);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.ps-sec-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--teal-light);
+}
+
+.ps-sec-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--teal-light);
+  display: inline-block;
+}
+
+.ps-sec-svg-wrap {
+  padding: 16px 16px 8px;
+  overflow-x: auto;
+}
+
+.ps-sec-svg {
+  width: 100%;
+  min-width: 780px;
+  height: auto;
+  display: block;
+}
+
+.ps-sec-node {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.ps-sec-node:hover {
+  opacity: 0.96;
+}
+
+@keyframes secDashFlow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+.ps-sec-pulse {
+  animation: secDashFlow 1.4s linear infinite;
+}
+
+.ps-sec-inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
+  background: #FFFFFF;
+  color: #171210;
+  border-top: 1px solid rgba(255, 252, 248, 0.1);
+}
+
+.ps-sec-insp-main {
+  padding: 26px 28px;
+  border-right: 1px solid rgba(23, 18, 16, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-sec-insp-step {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--coral-dark);
+}
+
+.ps-sec-insp-main h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 500;
+  color: #171210;
+}
+
+.ps-sec-insp-main p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #5C514B;
+}
+
+.ps-sec-guardrail {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #171412;
+  color: #FFB2A8;
+  font-size: 11px;
+  align-self: flex-start;
+}
+
+.ps-sec-insp-specs {
+  padding: 24px 28px;
+  background: #FAF8F5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+}
+
+.ps-sec-insp-specs > div {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(23, 18, 16, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ps-sec-insp-specs > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ps-sec-insp-specs span {
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  color: #7D7068;
+}
+
+.ps-sec-insp-specs strong {
+  font-size: 13px;
+  color: #171210;
+}
+
 /* Security Trust Foot */
 .ps-trust-foot {
   margin-top: 20px;
@@ -6736,9 +6938,14 @@ a:hover {
   .ps-ch-grid,
   .ps-conn-layout,
   .ps-ai-studio,
+  .ps-sec-inspector,
   .ps-closing-grid,
   .ps-login-shell {
     grid-template-columns: 1fr;
+  }
+  .ps-sec-insp-main {
+    border-right: 0;
+    border-bottom: 1px solid rgba(23, 18, 16, 0.1);
   }
   .ps-benefits-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6779,6 +6986,20 @@ a:hover {
   }
   .ps-footer-brand {
     grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 960px) {
+  .ps-header-inner {
+    display: flex;
+    justify-content: space-between;
+  }
+  .ps-nav,
+  .ps-btn-header-ghost {
+    display: none;
+  }
+  .ps-mobile-btn {
+    display: inline-flex;
   }
 }
 
