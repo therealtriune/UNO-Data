@@ -93,6 +93,18 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     max: 10,
     message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
   });
+  const authSignupLimiter = createRateLimiter({
+    keyPrefix: 'auth_signup',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many registration attempts. Please wait 15 minutes and try again.',
+  });
+  const authForgotLimiter = createRateLimiter({
+    keyPrefix: 'auth_forgot',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many password reset requests. Please wait 15 minutes and try again.',
+  });
   const otpRequestLimiter = createRateLimiter({
     keyPrefix: 'dash_otp_req',
     windowMs: 15 * 60 * 1000,
@@ -211,8 +223,8 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
   // Auth routes (public, with brute-force rate limits on login, signup, and password reset)
   app.use('/api/auth/login', authLoginLimiter);
-  app.use('/api/auth/signup', authLoginLimiter);
-  app.use('/api/auth/forgot-password', authLoginLimiter);
+  app.use('/api/auth/signup', authSignupLimiter);
+  app.use('/api/auth/forgot-password', authForgotLimiter);
   app.use('/api/auth', createAuthRouter(repo, config));
 
   // Workspace invitation preview (public) & acceptance (authenticated)

@@ -114,25 +114,25 @@ const SECURITY_STAGES: Record<
 > = {
   ingest: {
     step: '01',
-    title: 'Read-Only OAuth & Signed JWT Ingestion',
+    title: 'Reporting-Only Platform Ingestion',
     subtitle: '27 External Ad, DSP, Social, Commerce & CRM APIs',
-    protocol: 'OAuth 2.0 + ES256 JWT over TLS 1.3',
-    guarantee: 'Reporting scopes only · Zero write access',
+    protocol: 'Encrypted API Transport (TLS 1.3)',
+    guarantee: 'Reporting permissions only · Zero campaign edits',
     revocation: 'Revoke anytime inside platform settings',
-    guardrail: 'POST /campaigns/budget → 403 BLOCKED BY READ-ONLY SCOPE',
+    guardrail: 'CAMPAIGN WRITE ATTEMPT → BLOCKED BY REPORTING-ONLY ACCESS',
     description:
-      'Connectors request strictly read-only reporting permissions. Ad spend, budgets, bids, creatives, and campaign status can never be altered by UNO Data.',
+      'Connectors request strictly reporting permissions. Ad spend, budgets, bids, creatives, and campaign status can never be altered by UNO Data.',
   },
   vault: {
     step: '02',
-    title: 'AES-256-GCM Credential Vault',
+    title: 'Encrypted Credential Vault',
     subtitle: 'Zero-Plaintext Secret Boundary',
-    protocol: 'AES-256-GCM + Unique 96-bit IV · SHA-256 Keys',
+    protocol: 'Authenticated Encryption at Rest · Hashed Access Keys',
     guarantee: 'Encrypted at rest · Never logged in plaintext',
     revocation: 'Immediate token wipe on disconnect',
-    guardrail: 'ACCESS KEY LOOKUP → ONE-WAY SHA-256 HASH MATCH ONLY',
+    guardrail: 'ACCESS KEY LOOKUP → ONE-WAY HASH MATCH ONLY',
     description:
-      'Every OAuth refresh token and platform API secret is encrypted using authenticated AES-256-GCM before storage, while workspace access keys are stored exclusively as irreversible SHA-256 hashes.',
+      'Every platform token and API credential is encrypted before storage, while workspace access keys are stored exclusively as irreversible hashes.',
   },
   isolation: {
     step: '03',
@@ -509,13 +509,17 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             >
               Sign In
             </button>
-            <button
-              type="button"
-              className="ps-btn-header-cta"
-              onClick={() => navigate('signup')}
-            >
-              Create Workspace
-            </button>
+            <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only">
+              <span className="ps-invite-only-pill">Invite Only</span>
+              <button
+                type="button"
+                className="ps-btn-header-cta ps-btn-header-cta-disabled"
+                disabled
+                aria-disabled="true"
+              >
+                Create Workspace
+              </button>
+            </div>
             <button
               type="button"
               className="ps-mobile-btn"
@@ -543,11 +547,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   {item.label}
                 </button>
               ))}
-              <button type="button" onClick={() => navigate('login')}>
+              <button type="button" className="ps-mobile-cta" onClick={() => navigate('login')}>
                 Sign In
               </button>
-              <button type="button" className="ps-mobile-cta" onClick={() => navigate('signup')}>
-                Create Workspace
+              <button type="button" disabled style={{ opacity: 0.55, cursor: 'not-allowed' }}>
+                Create Workspace (Invite Only)
               </button>
             </div>
           </div>
@@ -564,7 +568,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             <div className="ps-container ps-hero-split">
               <div className="ps-hero-copy">
                 <div className="ps-kicker light ps-kicker-after">
-                  <span>UNIFIED MARKETING INTELLIGENCE</span>
+                  <span>INVITE-ONLY MARKETING INTELLIGENCE</span>
                   <i />
                 </div>
                 <h1 className="ps-h1-hero">
@@ -587,7 +591,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <i />
                   <span>4-in-1 Platform</span>
                   <i />
-                  <span>AES-256 Read-Only</span>
+                  <span>Invite-Only Access</span>
                 </div>
               </div>
 
@@ -873,8 +877,8 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="ps-metric-lbl">Avg. platform over-reporting exposed via ledger sync</div>
               </div>
               <div className="ps-metric-cell">
-                <div className="ps-metric-num">AES-256</div>
-                <div className="ps-metric-lbl">GCM encrypted vault with strict read-only OAuth scopes</div>
+                <div className="ps-metric-num">Invite Only</div>
+                <div className="ps-metric-lbl">Private multi-client workspaces &amp; scoped client portals</div>
               </div>
             </div>
           </section>
@@ -898,7 +902,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     <span className="mono ps-hs-idx">01</span>
                     <div>
                       <strong>27-Source Data Pipelines</strong>
-                      <p>Direct OAuth &amp; API ingestion across search, social, DSPs, organic video, commerce, and CRM with zero per-row fees.</p>
+                      <p>Direct API ingestion across search, social, DSPs, organic video, commerce, and CRM in one normalized schema.</p>
                     </div>
                   </div>
                   <div className="ps-hs-row">
@@ -1162,8 +1166,8 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 </div>
                 <div className="ps-hc-cell">
                   <span className="mono ps-hc-idx">03 / GOVERNANCE</span>
-                  <h3>AES-256 read-only vault</h3>
-                  <p>Encrypted OAuth tokens, SHA-256 hashed access keys, strict client isolation, and zero third-party data resale.</p>
+                  <h3>Enterprise-grade privacy</h3>
+                  <p>Encrypted credential storage, hashed workspace keys, strict client isolation, and zero third-party data resale.</p>
                   <button type="button" className="ps-text-cta" onClick={() => navigate('security')}>
                     Review trust center <ArrowRight size={14} />
                   </button>
@@ -1335,11 +1339,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                           {CONNECTOR_LIST.length}
                         </span>
                         <div className="ps-conn-row-txt">
-                          <strong>Zero Per-Row Fees</strong>
-                          <span>All {CONNECTOR_LIST.length} native sources included</span>
+                          <strong>Unified Coverage</strong>
+                          <span>All {CONNECTOR_LIST.length} native sources in one place</span>
                         </div>
                       </div>
-                      <span className="mono ps-conn-auth">UNLIMITED</span>
+                      <span className="mono ps-conn-auth">NATIVE</span>
                     </div>
                   )}
                 </div>
@@ -1366,9 +1370,9 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         <span className="mono">AUTHENTICATION</span>
                         <strong>
                           {selectedConnector.id === 'apple_ads'
-                            ? 'ES256 JWT Auto-Signed'
+                            ? 'Signed JWT Auto-Auth'
                             : selectedConnector.supportsOAuth
-                              ? 'One-Click OAuth 2.0 + Manual Token'
+                              ? 'One-Click OAuth + Manual Token'
                               : 'Encrypted API Token'}
                         </strong>
                       </div>
@@ -1386,7 +1390,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                       </div>
                       <div className="ps-ci-spec">
                         <span className="mono">DATA GOVERNANCE</span>
-                        <strong>Read-only reporting scope · AES-256 encrypted</strong>
+                        <strong>Reporting-only access · Client-isolated storage</strong>
                       </div>
                     </div>
 
@@ -1795,8 +1799,8 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <div className="ps-sec-tabs" role="tablist">
                     {(
                       [
-                        ['ingest', '01 · Read-Only Ingest'],
-                        ['vault', '02 · AES-256-GCM Vault'],
+                        ['ingest', '01 · Reporting Ingest'],
+                        ['vault', '02 · Encrypted Vault'],
                         ['isolation', '03 · Client Isolation'],
                         ['delivery', '04 · Gated Delivery'],
                       ] as Array<[SecurityStageId, string]>
@@ -1855,7 +1859,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     <polygon points="858,140 868,146 858,152" fill="#4FD8B8" />
                     <text x="834" y="128" textAnchor="middle" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">SIGNED</text>
 
-                    {/* NODE 01: READ-ONLY INGEST */}
+                    {/* NODE 01: REPORTING INGEST */}
                     <g
                       className={`ps-sec-node ${securityStage === 'ingest' ? 'active' : ''}`}
                       onClick={() => setSecurityStage('ingest')}
@@ -1872,18 +1876,18 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                       />
                       <text x="60" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">01 · EXTERNAL SOURCES</text>
                       <text x="60" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">27 Native APIs</text>
-                      <text x="60" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">OAuth 2.0 &amp; ES256 JWT</text>
+                      <text x="60" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">Reporting-only permissions</text>
                       {/* Read-only pill */}
                       <rect x="60" y="144" width="176" height="28" rx="6" fill="rgba(79,216,184,0.12)" stroke="rgba(79,216,184,0.35)" />
                       <circle cx="74" cy="158" r="3.5" fill="#4FD8B8" />
-                      <text x="85" y="162" fontSize="10.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">READ-ONLY METRICS</text>
+                      <text x="85" y="162" fontSize="10.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">REPORTING METRICS</text>
                       {/* Write-blocked guardrail */}
                       <rect x="60" y="182" width="176" height="36" rx="6" fill="rgba(250,111,97,0.12)" stroke="rgba(250,111,97,0.4)" />
                       <text x="72" y="198" fontSize="9.5" fill="#FFB2A8" fontFamily="IBM Plex Mono, monospace" fontWeight="600">✕ WRITE SCOPE BLOCKED</text>
                       <text x="72" y="211" fontSize="9.5" fill="rgba(250,246,241,0.62)">Budgets &amp; bids locked</text>
                     </g>
 
-                    {/* NODE 02: AES-256-GCM VAULT */}
+                    {/* NODE 02: ENCRYPTED VAULT */}
                     <g
                       className={`ps-sec-node ${securityStage === 'vault' ? 'active' : ''}`}
                       onClick={() => setSecurityStage('vault')}
@@ -1899,15 +1903,15 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         strokeWidth={securityStage === 'vault' ? '2' : '1'}
                       />
                       <text x="338" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">02 · ENCRYPTION BOUNDARY</text>
-                      <text x="338" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">AES-256-GCM Vault</text>
+                      <text x="338" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">Encrypted Vault</text>
                       <text x="338" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">Zero-plaintext token storage</text>
                       {/* Cipher visual layers */}
                       <rect x="338" y="144" width="176" height="34" rx="6" fill="rgba(255,252,248,0.04)" stroke="rgba(255,252,248,0.12)" />
-                      <text x="350" y="159" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">OAUTH TOKENS</text>
-                      <text x="350" y="171" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">AES-256-GCM + 96b IV</text>
+                      <text x="350" y="159" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">PLATFORM TOKENS</text>
+                      <text x="350" y="171" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">Encrypted At Rest</text>
                       <rect x="338" y="186" width="176" height="34" rx="6" fill="rgba(255,252,248,0.04)" stroke="rgba(255,252,248,0.12)" />
                       <text x="350" y="201" fontSize="9.5" fill="#E8A33D" fontFamily="IBM Plex Mono, monospace">WORKSPACE KEYS</text>
-                      <text x="350" y="213" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">One-Way SHA-256 Hash</text>
+                      <text x="350" y="213" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">One-Way Cryptographic Hash</text>
                     </g>
 
                     {/* NODE 03: CLIENT ISOLATION */}
@@ -2016,18 +2020,18 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div className="ps-metrics-grid ps-trust-grid">
                 <div className="ps-metric-cell">
                   <span className="mono ps-hc-idx">ENCRYPTION</span>
-                  <h3>AES-256-GCM Vault</h3>
-                  <p>Every OAuth token, refresh credential, and platform API secret is encrypted at rest with authenticated AES-256-GCM.</p>
+                  <h3>Encrypted Credential Vault</h3>
+                  <p>Every platform token, refresh credential, and API secret is encrypted at rest before storage.</p>
                 </div>
                 <div className="ps-metric-cell">
                   <span className="mono ps-hc-idx">ACCESS KEYS</span>
-                  <h3>SHA-256 Hashing</h3>
-                  <p>Workspace access keys are shown once at creation and stored strictly as irreversible SHA-256 hashes.</p>
+                  <h3>One-Way Key Hashing</h3>
+                  <p>Workspace access keys are shown once at creation and stored strictly as irreversible cryptographic hashes.</p>
                 </div>
                 <div className="ps-metric-cell">
                   <span className="mono ps-hc-idx">PERMISSIONS</span>
-                  <h3>Read-Only OAuth</h3>
-                  <p>Requests reporting scopes only. UNO Data cannot edit ad budgets, bids, creatives, or campaign targeting.</p>
+                  <h3>Reporting-Only Access</h3>
+                  <p>Requests reporting permissions only. UNO Data cannot edit ad budgets, bids, creatives, or campaign targeting.</p>
                 </div>
                 <div className="ps-metric-cell">
                   <span className="mono ps-hc-idx">ISOLATION</span>
@@ -2046,17 +2050,17 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 </div>
                 <div className="ps-st-row">
                   <strong>Paid Media &amp; DSP Accounts</strong>
-                  <span>Read-only campaign, ad set, creative &amp; conversion reporting</span>
-                  <span>Instant OAuth token revocation &amp; dataset purge</span>
+                  <span>Reporting-only campaign, ad set, creative &amp; conversion metrics</span>
+                  <span>Instant token revocation &amp; dataset purge</span>
                 </div>
                 <div className="ps-st-row">
                   <strong>Analytics &amp; Organic Channels</strong>
-                  <span>Read-only traffic, search query, video &amp; post insights</span>
+                  <span>Reporting-only traffic, search query, video &amp; post insights</span>
                   <span>Strict adherence to Google API Limited Use Policy</span>
                 </div>
                 <div className="ps-st-row">
                   <strong>Commerce &amp; CRM Systems</strong>
-                  <span>Read-only verified order totals, cohorts &amp; pipeline stages</span>
+                  <span>Reporting-only verified order totals, cohorts &amp; pipeline stages</span>
                   <span>Client-scoped isolation across every dashboard &amp; export</span>
                 </div>
               </div>
@@ -2099,23 +2103,31 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
         <section className="ps-closing-band">
           <div className="ps-container ps-closing-grid">
             <div>
-              <div className="ps-kicker light"><i /><span>READY FOR ONE SOURCE OF TRUTH</span></div>
+              <div className="ps-kicker light"><i /><span>INVITE-ONLY ACCESS</span></div>
               <h2>Your reporting stack, unified in <em>one workspace.</em></h2>
               <p>
-                Connect 27 native sources, reconcile real revenue against ad spend, and build live brand-matched AI dashboards without stitching four subscriptions together.
+                Connect 27 native sources, reconcile real revenue against ad spend, and build live brand-matched AI dashboards without stitching four subscriptions together. UNO Data is currently available by invitation only.
               </p>
             </div>
             <div className="ps-closing-right">
               <div className="ps-closing-btns">
-                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('signup')}>
-                  Create Your Workspace <ArrowRight size={15} />
+                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('login')}>
+                  Sign In to Workspace <ArrowRight size={15} />
                 </button>
-                <button type="button" className="ps-btn-ghost-pill" onClick={() => navigate('login')}>
-                  Sign In
-                </button>
+                <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only">
+                  <span className="ps-invite-only-pill on-dark">Invite Only</span>
+                  <button
+                    type="button"
+                    className="ps-btn-ghost-pill ps-btn-coral-pill-disabled"
+                    disabled
+                    aria-disabled="true"
+                  >
+                    Create Workspace
+                  </button>
+                </div>
               </div>
               <div className="ps-closing-meta mono">
-                AES-256-GCM Encrypted &middot; Read-Only OAuth &middot; Zero Per-Row Fees
+                Invite-Only Platform &middot; Dedicated Client Portals &middot; {CONNECTOR_LIST.length} Native Connectors
               </div>
             </div>
           </div>
@@ -2174,7 +2186,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             <div className="ps-footer-col">
               <div className="ps-footer-title mono">GOVERNANCE</div>
               <button type="button" onClick={() => navigate('security')}>Trust Center</button>
-              <button type="button" onClick={() => navigate('security')}>Read-Only OAuth</button>
+              <button type="button" onClick={() => navigate('security')}>Data Governance</button>
               <a href="/privacy">Privacy Policy</a>
               <a href="/terms">Terms of Service</a>
             </div>

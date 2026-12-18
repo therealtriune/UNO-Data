@@ -399,6 +399,22 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       const isFreshBootstrapOwner = existingUserCount === 0 && !config.adminPassword && !parsed.data.inviteToken;
       const shouldBeSuperAdmin = isConfiguredSuperAdmin || isFreshBootstrapOwner;
 
+      // Invite-only gate: public self-signup requires a valid, unaccepted, non-expired invitation link
+      const inviteToken = parsed.data.inviteToken?.trim() || '';
+      if (!shouldBeSuperAdmin) {
+        if (!inviteToken) {
+          return res.status(403).json({
+            error: 'UNO Data is currently invite-only. Please use an invitation link from a workspace administrator to create an account.',
+          });
+        }
+        const invitePreview = await repo.auth.getInvitationByToken(inviteToken);
+        if (!invitePreview || invitePreview.expired || invitePreview.accepted) {
+          return res.status(403).json({
+            error: 'This invitation link is invalid, expired, or has already been used. Ask your workspace administrator for a new invite.',
+          });
+        }
+      }
+
       const user = await repo.auth.createUser({
         email,
         name: parsed.data.name,
@@ -409,8 +425,8 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
 
       let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
 
-      if (parsed.data.inviteToken) {
-        const accepted = await repo.auth.acceptInvitation(parsed.data.inviteToken, user.id);
+      if (inviteToken) {
+        const accepted = await repo.auth.acceptInvitation(inviteToken, user.id);
         if (accepted) {
           activeWorkspaceId = accepted.workspaceId;
         } else {
@@ -833,13 +849,35 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
           const existingCount = await repo.auth.countUsers();
           const isConfiguredSuperAdmin = Boolean(config.superAdminEmail && email === config.superAdminEmail.toLowerCase());
           const isFreshBootstrapOwner = existingCount === 0 && !config.adminPassword && !inviteToken;
+          const shouldBeSuperAdmin = isConfiguredSuperAdmin || isFreshBootstrapOwner;
+
+          if (!shouldBeSuperAdmin) {
+            if (!inviteToken) {
+              return res.redirect(
+                '/login?auth_error=' +
+                  encodeURIComponent(
+                    'UNO Data is currently invite-only. Please use an invitation link from a workspace administrator to create an account.'
+                  )
+              );
+            }
+            const invitePreview = await repo.auth.getInvitationByToken(inviteToken);
+            if (!invitePreview || invitePreview.expired || invitePreview.accepted) {
+              return res.redirect(
+                '/login?auth_error=' +
+                  encodeURIComponent(
+                    'This invitation link is invalid, expired, or has already been used. Ask your workspace administrator for a new invite.'
+                  )
+              );
+            }
+          }
+
           user = await repo.auth.createUser({
             email,
             name: profile.name || email.split('@')[0],
             googleSub: profile.sub,
             avatarUrl: profile.picture || null,
             emailVerified: Boolean(profile.email_verified),
-            isSuperAdmin: isConfiguredSuperAdmin || isFreshBootstrapOwner,
+            isSuperAdmin: shouldBeSuperAdmin,
           });
         }
       } else {

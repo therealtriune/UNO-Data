@@ -26,7 +26,7 @@ export interface InvitationPreview {
   workspaceName: string;
   invitedByName: string | null;
   expiresAt: string;
-  acceptedAt: string | null;
+  accepted: boolean;
   expired: boolean;
 }
 

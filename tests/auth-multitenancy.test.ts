@@ -82,21 +82,46 @@ describe('Multi-Tenant Auth, Workspaces, RBAC, Client Portals & Super Admin', ()
     await db.close();
   });
 
-  it('supports email+password signup, email verification, profile update, password change, and password reset', async () => {
+  it('enforces invite-only signup and supports invited signup, email verification, profile update, password change, and password reset', async () => {
+    // Public self-signup without an invite link is rejected with 403
+    const blockedSignup = await request(app).post('/api/auth/signup').send({
+      name: 'Uninvited User',
+      email: 'stranger@example.com',
+      password: 'Password123!',
+      workspaceName: 'Unauthorized Workspace',
+    });
+    expect(blockedSignup.status).toBe(403);
+    expect(String(blockedSignup.body.error || '').toLowerCase()).toContain('invite-only');
+
+    // Admin issues an invitation link for Alice to join UNO Workspace
+    const aliceInvite = await request(app)
+      .post('/api/workspaces/current/invitations')
+      .set('Authorization', `Bearer ${testConfig.adminPassword}`)
+      .send({ email: 'alice@agency-a.com', role: 'member', sendEmail: false });
+    expect(aliceInvite.status).toBe(201);
+    const aliceInviteToken = decodeURIComponent(String(aliceInvite.body.inviteUrl).split('/invite/')[1]);
+
+    // Invited signup succeeds
     const signupRes = await request(app).post('/api/auth/signup').send({
       name: 'Alice Founder',
       email: 'alice@agency-a.com',
       password: 'Password123!',
-      workspaceName: 'Agency Alpha',
+      inviteToken: aliceInviteToken,
     });
     expect(signupRes.status).toBe(201);
     expect(signupRes.body.authenticated).toBe(true);
     expect(signupRes.body.user.email).toBe('alice@agency-a.com');
     expect(signupRes.body.user.emailVerified).toBe(false);
-    expect(signupRes.body.activeWorkspace.name).toBe('Agency Alpha');
-    expect(signupRes.body.role).toBe('owner');
     const aliceCookie = extractCookie(signupRes);
     expect(aliceCookie).toContain('uno_user_session=');
+
+    // Alice creates her own isolated workspace "Agency Alpha"
+    const alphaWs = await request(app)
+      .post('/api/workspaces')
+      .set('Cookie', aliceCookie)
+      .send({ name: 'Agency Alpha' });
+    expect(alphaWs.status).toBe(201);
+    expect(alphaWs.body.workspace.name).toBe('Agency Alpha');
 
     // Issue and consume a verification token via repository + public endpoint
     const verifyToken = await repo.auth.createAuthToken(signupRes.body.user.id, 'email_verify', 60);
@@ -151,22 +176,44 @@ describe('Multi-Tenant Auth, Workspaces, RBAC, Client Portals & Super Admin', ()
   });
 
   it('enforces strict multi-tenant workspace isolation across connections, metrics, dashboards, LLM providers, REST API, and MCP', async () => {
-    // Sign in Alice (Agency Alpha) and sign up Bob (Agency Beta)
+    // Sign in Alice and switch into her Agency Alpha workspace
     const aliceLogin = await request(app).post('/api/auth/login').send({
       email: 'alice@agency-a.com',
       password: 'ResetPassword789!',
     });
     expect(aliceLogin.status).toBe(200);
     const aliceCookie = extractCookie(aliceLogin);
+    const alphaWs = (aliceLogin.body.workspaces as Array<{ id: string; name: string }>).find(
+      (w) => w.name === 'Agency Alpha'
+    )!;
+    const aliceSwitch = await request(app)
+      .post('/api/workspaces/switch')
+      .set('Cookie', aliceCookie)
+      .send({ workspaceId: alphaWs.id });
+    expect(aliceSwitch.status).toBe(200);
+
+    // Invite Bob and have him create his own Agency Beta workspace
+    const bobInvite = await request(app)
+      .post('/api/workspaces/current/invitations')
+      .set('Authorization', `Bearer ${testConfig.adminPassword}`)
+      .send({ email: 'bob@agency-b.com', role: 'member', sendEmail: false });
+    expect(bobInvite.status).toBe(201);
+    const bobInviteToken = decodeURIComponent(String(bobInvite.body.inviteUrl).split('/invite/')[1]);
 
     const bobSignup = await request(app).post('/api/auth/signup').send({
       name: 'Bob Media',
       email: 'bob@agency-b.com',
       password: 'BobPassword123!',
-      workspaceName: 'Agency Beta',
+      inviteToken: bobInviteToken,
     });
     expect(bobSignup.status).toBe(201);
     const bobCookie = extractCookie(bobSignup);
+
+    const bobCreateWs = await request(app)
+      .post('/api/workspaces')
+      .set('Cookie', bobCookie)
+      .send({ name: 'Agency Beta' });
+    expect(bobCreateWs.status).toBe(201);
 
     // Alice creates two client connections in Agency Alpha
     const aliceConnAlpha = await request(app)
@@ -292,6 +339,13 @@ describe('Multi-Tenant Auth, Workspaces, RBAC, Client Portals & Super Admin', ()
       password: 'ResetPassword789!',
     });
     const aliceCookie = extractCookie(aliceLogin);
+    const alphaWs = (aliceLogin.body.workspaces as Array<{ id: string; name: string }>).find(
+      (w) => w.name === 'Agency Alpha'
+    )!;
+    await request(app)
+      .post('/api/workspaces/switch')
+      .set('Cookie', aliceCookie)
+      .send({ workspaceId: alphaWs.id });
 
     // Get Agency Alpha's dashboard IDs
     const dashList = await request(app).get('/api/dashboards').set('Cookie', aliceCookie);

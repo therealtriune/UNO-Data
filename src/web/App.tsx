@@ -1086,7 +1086,7 @@ const WorkspaceApp: React.FC = () => {
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('sources')}>
                   <span className="onboarding-num">01</span>
                   <strong>Connect your first data source</strong>
-                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 27 platforms via read-only OAuth.</span>
+                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 27 marketing and revenue platforms.</span>
                 </button>
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('ai_dashboards')}>
                   <span className="onboarding-num">02</span>
@@ -1341,9 +1341,9 @@ const WorkspaceApp: React.FC = () => {
                 <strong>{ROLE_LABELS[pendingInvite.preview.role] || pendingInvite.preview.role}</strong>
                 {pendingInvite.preview.clientScope ? ` (Client Scope: ${pendingInvite.preview.clientScope})` : ''}.
               </p>
-              {pendingInvite.preview.expired || pendingInvite.preview.acceptedAt ? (
+              {pendingInvite.preview.expired || pendingInvite.preview.accepted ? (
                 <div className="badge badge-err">
-                  {pendingInvite.preview.acceptedAt
+                  {pendingInvite.preview.accepted
                     ? 'This invitation has already been accepted.'
                     : 'This invitation has expired.'}
                 </div>

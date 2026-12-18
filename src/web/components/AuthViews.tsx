@@ -9,7 +9,6 @@ import {
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
   UserPlus,
 } from 'lucide-react';
 import type { AuthStatusResponse } from '../../shared/types';
@@ -71,7 +70,6 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
-  const [workspaceName, setWorkspaceName] = useState('');
   const [useLegacyAdmin, setUseLegacyAdmin] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -151,7 +149,6 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const startGoogleAuth = () => {
     const params = new URLSearchParams();
     if (inviteToken) params.set('invite', inviteToken);
-    if (workspaceName.trim()) params.set('workspace', workspaceName.trim());
     const qs = params.toString();
     window.location.href = `/api/auth/google/start${qs ? `?${qs}` : ''}`;
   };
@@ -189,7 +186,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
         name: name.trim(),
         email: email.trim(),
         password,
-        ...(inviteToken ? { inviteToken } : workspaceName.trim() ? { workspaceName: workspaceName.trim() } : {}),
+        ...(inviteToken ? { inviteToken } : {}),
       });
       onAuthenticated(res);
     } catch (err) {
@@ -246,7 +243,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const leftHeading = isInvitePage && inviteInfo
     ? `Join ${inviteInfo.workspaceName}.`
     : mode === 'signup'
-      ? 'Launch your UNO Data workspace.'
+      ? 'UNO Data is invite-only.'
       : mode === 'forgot' || mode === 'reset'
         ? 'Recover workspace access.'
         : mode === 'verify'
@@ -256,7 +253,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const leftCopy = isInvitePage && inviteInfo
     ? `${inviteInfo.invitedByName || 'A workspace administrator'} invited you as ${ROLE_LABELS[inviteInfo.role] || inviteInfo.role}${inviteInfo.clientScope ? ` for ${inviteInfo.clientScope}` : ''}.`
     : mode === 'signup'
-      ? 'Create an isolated multi-channel workspace, connect your marketing and commerce platforms, and share live brand-matched dashboards with clients.'
+      ? 'Access to UNO Data is currently available by invitation only. Ask your workspace administrator for a personal invitation link.'
       : 'Manage 27 connected marketing, commerce, and CRM sources, reconcile real revenue, and publish live brand-matched client dashboards.';
 
   return (
@@ -271,20 +268,20 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
           <div>
             <div className="ps-kicker light">
               <i />
-              <span>{isInvitePage ? 'WORKSPACE INVITATION' : 'WORKSPACE PORTAL'}</span>
+              <span>{isInvitePage ? 'WORKSPACE INVITATION' : 'INVITE-ONLY PORTAL'}</span>
             </div>
             <h1>{leftHeading}</h1>
             <p>{leftCopy}</p>
           </div>
           <ul className="ps-login-list">
             <li>
-              <Check size={14} color="#4FD8B8" /> Dedicated workspace isolation with role-based access
+              <Check size={14} color="#4FD8B8" /> Invite-only workspaces with role-based team &amp; client access
             </li>
             <li>
-              <Check size={14} color="#4FD8B8" /> AES-256-GCM encrypted OAuth vault &amp; read-only scopes
+              <Check size={14} color="#4FD8B8" /> Dedicated client isolation &amp; protected credential storage
             </li>
             <li>
-              <Check size={14} color="#4FD8B8" /> Client portals, AI dashboards &amp; first-party attribution
+              <Check size={14} color="#4FD8B8" /> Live AI dashboards &amp; first-party revenue attribution
             </li>
           </ul>
         </div>
@@ -308,9 +305,9 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                       Client Portal Scope: <strong>{inviteInfo.clientScope}</strong>
                     </div>
                   )}
-                  {(inviteInfo.expired || inviteInfo.acceptedAt) && (
+                  {(inviteInfo.expired || inviteInfo.accepted) && (
                     <div className="badge badge-err" style={{ marginTop: 8 }}>
-                      {inviteInfo.acceptedAt
+                      {inviteInfo.accepted
                         ? 'This invitation has already been accepted. Sign in below to open your workspace.'
                         : 'This invitation has expired. Ask your workspace admin to send a fresh invite link.'}
                     </div>
@@ -468,16 +465,48 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             </form>
           )}
 
+          {/* DIRECT /signup ROUTE: INVITE-ONLY GATE */}
+          {mode === 'signup' && !isInvitePage && (
+            <div className="auth-stack">
+              <div>
+                <div className="ps-kicker dark"><i /><span>INVITE-ONLY ACCESS</span></div>
+                <h2>Accounts are by invitation only</h2>
+                <p>
+                  UNO Data is currently invite-only. To create an account, open the personal invitation link sent by your workspace administrator.
+                </p>
+              </div>
+
+              <div className="auth-invite-banner" style={{ marginBottom: 0 }}>
+                <div className="auth-invite-badge">
+                  <Lock size={14} />
+                  <span>Already have an account or invitation?</span>
+                </div>
+                <div className="auth-invite-scope">
+                  Sign in with your existing email, password, or linked Google account below.
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+                onClick={() => onSwitchMode('login', '/login')}
+              >
+                Go to Workspace Sign In <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+
           {/* SIGN IN VIEW (or Login Tab inside Invite Landing) */}
-          {effectiveFormMode === 'login' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && (
+          {effectiveFormMode === 'login' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && mode !== 'signup' && (
             <form className="auth-stack" onSubmit={handleLoginSubmit}>
               <div>
-                <div className="ps-kicker dark"><i /><span>AUTHENTICATION</span></div>
+                <div className="ps-kicker dark"><i /><span>INVITE-ONLY ACCESS</span></div>
                 <h2>{isInvitePage ? 'Sign in to accept invite' : 'Workspace Sign In'}</h2>
                 <p>
                   {useLegacyAdmin
                     ? 'Enter your legacy server admin password to claim or open the primary workspace.'
-                    : 'Access your connected sources, attribution insights, and client dashboards.'}
+                    : 'UNO Data is currently invite-only. Sign in with your invited account below.'}
                 </p>
               </div>
 
@@ -557,15 +586,12 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 <div className="auth-switch-row">
                   New to UNO Data?{' '}
                   <button type="button" className="auth-link-btn" onClick={() => setInviteSubMode('signup')}>
-                    Create an account to accept
+                    Create your account to accept
                   </button>
                 </div>
               ) : (
                 <div className="auth-switch-row">
-                  New to UNO Data?{' '}
-                  <button type="button" className="auth-link-btn" onClick={() => onSwitchMode('signup', '/signup')}>
-                    Create a workspace
-                  </button>
+                  UNO Data is invite-only. Need access? Ask your workspace administrator for an invitation link.
                 </div>
               )}
 
@@ -587,17 +613,13 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             </form>
           )}
 
-          {/* SIGN UP VIEW (or Signup Tab inside Invite Landing) */}
-          {effectiveFormMode === 'signup' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && (
+          {/* SIGN UP VIEW (ONLY INSIDE INVITE LANDING /invite/:token) */}
+          {isInvitePage && effectiveFormMode === 'signup' && (
             <form className="auth-stack" onSubmit={handleSignupSubmit}>
               <div>
-                <div className="ps-kicker dark"><i /><span>{isInvitePage ? 'ACCEPT INVITATION' : 'GET STARTED'}</span></div>
-                <h2>{isInvitePage ? 'Create your account' : 'Create your workspace'}</h2>
-                <p>
-                  {isInvitePage
-                    ? 'Set your name and password to join the workspace immediately.'
-                    : 'Set up your isolated UNO Data workspace in under a minute.'}
-                </p>
+                <div className="ps-kicker dark"><i /><span>ACCEPT INVITATION</span></div>
+                <h2>Create your account</h2>
+                <p>Set your name and password to join this workspace immediately.</p>
               </div>
 
               {error && (
@@ -614,7 +636,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                     <span>Continue with Google</span>
                   </button>
                   <div className="auth-divider">
-                    <span>or sign up with email</span>
+                    <span>or set up with email</span>
                   </div>
                 </>
               )}
@@ -646,20 +668,6 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 />
               </div>
 
-              {!isInvitePage && (
-                <div className="field-group">
-                  <label className="field-label" htmlFor="auth-signup-ws">Workspace / Company Name</label>
-                  <input
-                    id="auth-signup-ws"
-                    type="text"
-                    className="input"
-                    value={workspaceName}
-                    onChange={(e) => setWorkspaceName(e.target.value)}
-                    placeholder="Acme Growth Marketing"
-                  />
-                </div>
-              )}
-
               <div className="field-group">
                 <label className="field-label" htmlFor="auth-signup-pw">Password</label>
                 <input
@@ -680,29 +688,16 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 className="ps-btn-ink"
                 style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
               >
-                {isInvitePage ? <UserPlus size={14} /> : <Sparkles size={14} />}
-                {busy
-                  ? 'Creating account...'
-                  : isInvitePage
-                    ? 'Create Account & Join Workspace'
-                    : 'Create Workspace'}
+                <UserPlus size={14} />
+                {busy ? 'Creating account...' : 'Create Account & Join Workspace'}
               </button>
 
-              {isInvitePage ? (
-                <div className="auth-switch-row">
-                  Already have an UNO Data account?{' '}
-                  <button type="button" className="auth-link-btn" onClick={() => setInviteSubMode('login')}>
-                    Sign in to accept
-                  </button>
-                </div>
-              ) : (
-                <div className="auth-switch-row">
-                  Already have an account?{' '}
-                  <button type="button" className="auth-link-btn" onClick={() => onSwitchMode('login', '/login')}>
-                    Sign in
-                  </button>
-                </div>
-              )}
+              <div className="auth-switch-row">
+                Already have an UNO Data account?{' '}
+                <button type="button" className="auth-link-btn" onClick={() => setInviteSubMode('login')}>
+                  Sign in to accept
+                </button>
+              </div>
             </form>
           )}
 
