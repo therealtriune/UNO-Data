@@ -61,23 +61,6 @@ type IndustryScenarioId = 'ecommerce' | 'healthcare' | 'b2b';
 type ReportTemplateKey = 'executive' | 'social' | 'search' | 'fatigue';
 type BrandThemeKey = 'meridian' | 'apex' | 'nova';
 
-const FEATURED_CONNECTOR_IDS: ConnectorId[] = [
-  'google_ads',
-  'meta_ads',
-  'amazon_dsp',
-  'apple_ads',
-  'tiktok_ads',
-  'linkedin_ads',
-  'stackadapt',
-  'youtube_analytics',
-  'ga4',
-  'shopify',
-  'stripe',
-  'hubspot',
-  'salesforce',
-  'klaviyo',
-];
-
 const BRAND_THEMES: Record<
   BrandThemeKey,
   {
@@ -342,12 +325,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
     });
   }, [connSearch, connCategory]);
 
-  const featuredConnectors = useMemo(() => {
-    return FEATURED_CONNECTOR_IDS.map((id) => CONNECTOR_LIST.find((c) => c.id === id)).filter(
-      (c): c is (typeof CONNECTOR_LIST)[number] => Boolean(c)
-    );
-  }, []);
-
   const selectedConnector = useMemo(() => {
     return (
       filteredConnectors.find((c) => c.id === selectedConnectorId) ||
@@ -370,7 +347,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const navItems: Array<{ id: PublicPageId; label: string }> = [
     { id: 'platform', label: 'Platform' },
     { id: 'connectors', label: 'Connectors' },
-    { id: 'reporting', label: 'AI Reporting' },
+    { id: 'reporting', label: 'AI Dashboards' },
     { id: 'attribution', label: 'Attribution' },
     { id: 'security', label: 'Security' },
   ];
@@ -381,7 +358,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
   return (
     <div className="ps-root">
-      {/* SMOKED OBSIDIAN GLASS ARCHITECTURAL HEADER */}
+      {/* REFINED LIGHT ALABASTER HEADER */}
       <header className="ps-header">
         <div className="ps-container ps-header-inner">
           <a
@@ -396,7 +373,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             }}
           >
             <img
-              src="/uno-data-logo-dark.png"
+              src="/uno-data-logo-light.png"
               alt="UNO Data | All Your Data In One Place"
               className="ps-header-logo"
             />
@@ -759,37 +736,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 }`}</pre>
                 </div>
               </div>
-            </div>
-          </section>
-
-          {/* CLASSY PLATFORM LOGO RIBBON */}
-          <section className="ps-logo-ribbon">
-            <div className="ps-container ps-logo-ribbon-inner">
-              <span className="ps-ribbon-label mono">NATIVE CONNECTIONS</span>
-              <div className="ps-ribbon-grid">
-                {featuredConnectors.slice(0, 8).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="ps-ribbon-chip"
-                    onClick={() => {
-                      setSelectedConnectorId(c.id);
-                      setConnCategory('all');
-                      navigate('connectors');
-                    }}
-                  >
-                    <PlatformIcon connectorId={c.id} size={20} />
-                    <span>{c.shortName || c.name}</span>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="ps-ribbon-more mono"
-                onClick={() => navigate('connectors')}
-              >
-                All {CONNECTOR_LIST.length} <ArrowRight size={12} />
-              </button>
             </div>
           </section>
 
@@ -1216,37 +1162,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
           <section className="ps-section-white">
             <div className="ps-container">
-              {/* CLASSY FRAMED PLATFORM LOGO SHOWCASE */}
-              <div className="ps-conn-showcase">
-                <div className="ps-cs-head">
-                  <span className="mono">ECOSYSTEM COVERAGE · DIRECT NATIVE API INTEGRATIONS</span>
-                  <span className="mono">CLICK ANY LOGO TO INSPECT</span>
-                </div>
-                <div className="ps-cs-logos">
-                  {featuredConnectors.map((c) => {
-                    const isSelected = selectedConnector?.id === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`ps-cs-logo-tile ${isSelected ? 'active' : ''}`}
-                        onClick={() => {
-                          setConnCategory('all');
-                          setConnSearch('');
-                          setSelectedConnectorId(c.id);
-                        }}
-                        title={`Inspect ${c.name}`}
-                      >
-                        <span className="ps-cs-icon-frame">
-                          <PlatformIcon connectorId={c.id} size={22} />
-                        </span>
-                        <span>{c.shortName || c.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div className="ps-cat-strip">
                 {(
                   [
@@ -1369,40 +1284,96 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* PAGE 4: AI DASHBOARDS & LIVE REPORTING STUDIO                       */}
+      {/* PAGE 4: AI DASHBOARDS & LIVE CLIENT REPORTING                       */}
       {/* =================================================================== */}
       {page === 'reporting' && (
         <main>
           <section className="ps-subhero">
             <div className="ps-container">
-              <div className="ps-kicker light"><i /><span>AI DASHBOARDS &amp; REPORTING STUDIO</span></div>
-              <h1 className="ps-h1-sub">Describe the report you want. Watch live data become a <em>brand-matched AI dashboard.</em></h1>
+              <div className="ps-kicker light"><i /><span>AI DASHBOARDS</span></div>
+              <h1 className="ps-h1-sub">Turn live marketing data into client-ready executive decks in <em>seconds, not days.</em></h1>
               <p className="ps-hero-sub">
-                Design unlimited custom-built live UNO Data reports powered by your connected data and AI model. Drop in any client website to extract their real colors and logo, edit any section directly on the canvas, and present live during client calls.
+                Design unlimited custom-built live UNO Data reports powered by your connected data and AI model. Stop spending hours screenshotting ad accounts into static slides: describe the report you want, auto-match any client's website brand, and present live on every call.
               </p>
+              <div className="ps-subhero-stats mono">
+                <span>Under 2 min avg. report build</span>
+                <i />
+                <span>100% live warehouse queries</span>
+                <i />
+                <span>Auto brand &amp; logo matching</span>
+                <i />
+                <span>16:9 PDF &amp; gated share links</span>
+              </div>
             </div>
           </section>
 
-          {/* INTERACTIVE AI DASHBOARD STUDIO SIMULATOR */}
+          {/* 6 CORE BENEFITS OF AI DASHBOARDS */}
+          <section className="ps-section-white">
+            <div className="ps-container">
+              <div className="ps-section-head">
+                <div>
+                  <div className="ps-kicker dark"><i /><span>WHY TEAMS LOVE AI DASHBOARDS</span></div>
+                  <h2 className="ps-h2">Built to eliminate monthly reporting busywork.</h2>
+                </div>
+                <p className="ps-section-intro">
+                  Every AI Dashboard connects directly to your normalized 27-source warehouse, so numbers stay accurate and interactive from kickoff to QBR.
+                </p>
+              </div>
+
+              <div className="ps-benefits-grid">
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">01 / PROMPT TO LIVE DECK</span>
+                  <h3>Create any view in plain English</h3>
+                  <p>Ask for an executive MER overview, paid vs. organic breakdown, or campaign deep dive, or start from built-in Quick-Start Templates. No drag-and-drop widget fatigue.</p>
+                </div>
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">02 / AUTOMATIC BRAND MATCHING</span>
+                  <h3>Styled to every client automatically</h3>
+                  <p>Paste a client website URL and UNO Data extracts their real color palette and logo onto the report header and charts with zero manual hex-code setup.</p>
+                </div>
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">03 / LIVE CLIENT MEETINGS</span>
+                  <h3>Interactive on every QBR screen-share</h3>
+                  <p>Present full-width live charts with real-time date pickers and channel filters so you answer executive follow-up questions live instead of pulling data after the call.</p>
+                </div>
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">04 / INLINE CANVAS EDITING</span>
+                  <h3>Click directly to edit any takeaway</h3>
+                  <p>Tighten a headline, adjust an executive summary, or add strategic commentary right on the dashboard before your meeting without re-running the AI prompt.</p>
+                </div>
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">05 / POST &amp; VIDEO TELEMETRY</span>
+                  <h3>Thumbnails &amp; outbound post links</h3>
+                  <p>Rank individual YouTube videos, Shorts, Instagram Reels, and social posts with views, engagement velocity, US state geo data, and clickable links to each live post.</p>
+                </div>
+                <div className="ps-benefit-cell">
+                  <span className="mono ps-hc-idx">06 / SECURE DELIVERY</span>
+                  <h3>Email-gated links &amp; 16:9 PDF export</h3>
+                  <p>Share live dashboards restricted strictly to verified client email addresses with instant revocation, or download clean 16:9 widescreen and portrait PDFs in one click.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* COMPACT INTERACTIVE LIVE PREVIEW */}
           <section className="ps-section-stone">
             <div className="ps-container">
               <div className="ps-section-head">
                 <div>
-                  <div className="ps-kicker dark"><i /><span>INTERACTIVE AI STUDIO PREVIEW</span></div>
-                  <h2 className="ps-h2">Prompt to live client deck in seconds.</h2>
+                  <div className="ps-kicker dark"><i /><span>LIVE BRAND &amp; PROMPT PREVIEW</span></div>
+                  <h2 className="ps-h2">See automatic brand matching in action.</h2>
                 </div>
                 <p className="ps-section-intro">
-                  Switch client websites below to watch the Brand Theme Extractor re-skin the dashboard live, or pick any AI quick-start prompt.
+                  Click any client website on the left to watch the live report re-skin its header, accent palette, and tables immediately.
                 </p>
               </div>
 
               <div className="ps-ai-studio">
-                {/* LEFT RAIL: BRAND EXTRACTOR + QUICK-START AI PROMPTS */}
                 <div className="ps-ai-rail">
                   <div className="ps-ai-rail-block">
                     <div className="ps-ai-rail-head mono">
                       <Palette size={13} />
-                      <span>1 · AUTO BRAND THEME EXTRACTOR</span>
+                      <span>CLIENT BRAND EXTRACTOR</span>
                     </div>
                     <div className="ps-brand-switcher">
                       {(Object.keys(BRAND_THEMES) as BrandThemeKey[]).map((key) => {
@@ -1430,7 +1401,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <div className="ps-ai-rail-block">
                     <div className="ps-ai-rail-head mono">
                       <Sparkles size={13} />
-                      <span>2 · AI QUICK-START PROMPTS</span>
+                      <span>QUICK-START AI PROMPTS</span>
                     </div>
                     <div className="ps-prompt-list">
                       {(Object.keys(AI_REPORT_BLUEPRINTS) as ReportTemplateKey[]).map((key) => {
@@ -1451,28 +1422,22 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   </div>
 
                   <div className="ps-ai-rail-foot mono">
-                    <span>POWERED BY YOUR CONNECTED AI MODEL + LIVE UNO DATA SDK</span>
+                    <span>POWERED BY YOUR CONNECTED DATA &amp; AI MODEL</span>
                   </div>
                 </div>
 
-                {/* RIGHT STAGE: LIVE RE-THEMED AI DASHBOARD PREVIEW */}
                 <div className="ps-ai-canvas-shell">
-                  {/* Live Prompt Input Strip */}
                   <div className="ps-ai-prompt-bar">
                     <span className="ps-ai-prompt-tag mono">
-                      <Sparkles size={12} /> AI PROMPT
+                      <Sparkles size={12} /> PROMPT
                     </span>
                     <p>&ldquo;{activeReport.prompt}&rdquo;</p>
                   </div>
 
-                  {/* Generated Brand-Matched Report Canvas */}
                   <div className="ps-ai-deck" style={{ background: activeBrand.surfaceTint }}>
                     <div className="ps-ai-deck-header" style={{ background: activeBrand.headerBg }}>
                       <div className="ps-ai-deck-brand">
-                        <span
-                          className="ps-ai-monogram mono"
-                          style={{ background: activeBrand.accent }}
-                        >
+                        <span className="ps-ai-monogram mono" style={{ background: activeBrand.accent }}>
                           {activeBrand.monogram}
                         </span>
                         <div>
@@ -1481,7 +1446,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         </div>
                       </div>
                       <div className="ps-ai-deck-actions mono">
-                        <span className="ps-ai-chip"><Edit3 size={11} /> Click-to-Edit</span>
+                        <span className="ps-ai-chip"><Edit3 size={11} /> Inline Edit</span>
                         <span className="ps-ai-chip"><Share2 size={11} /> Share Link</span>
                         <span className="ps-ai-chip"><FileText size={11} /> 16:9 PDF</span>
                       </div>
@@ -1503,16 +1468,14 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         ))}
                       </div>
 
-                      {/* Editable Executive Summary Callout */}
                       <div className="ps-ai-narrative" style={{ borderLeftColor: activeBrand.accent }}>
                         <div className="ps-ai-narr-head mono">
-                          <span>EXECUTIVE SUMMARY · EDITABLE INLINE</span>
+                          <span>EXECUTIVE SUMMARY · CLICK TO EDIT INLINE</span>
                           <Edit3 size={12} />
                         </div>
                         <p>{activeReport.narrative}</p>
                       </div>
 
-                      {/* Data Table / Post Telemetry Cards */}
                       <div className="ps-ai-table">
                         <div className="ps-ai-thead mono">
                           <span>{activeReport.rowsHead[0]}</span>
@@ -1554,64 +1517,34 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             </div>
           </section>
 
-          {/* 4-STAGE AI DASHBOARD WORKFLOW */}
+          {/* BEFORE VS AFTER COMPARISON */}
           <section className="ps-section-white">
             <div className="ps-container">
-              <div className="ps-kicker dark"><i /><span>HOW AI DASHBOARDS WORK</span></div>
-              <h2 className="ps-h2">From raw warehouse tables to interactive client meetings.</h2>
-              <div className="ps-pipeline-grid">
-                <div className="ps-pipe-step">
-                  <span className="mono">01 / LIVE DATA</span>
-                  <h3>Connected to all 27 sources</h3>
-                  <p>AI Dashboards query your live UNO Data warehouse directly with scoped date, client, account, and breakdown filters.</p>
-                </div>
-                <div className="ps-pipe-step">
-                  <span className="mono">02 / BRAND EXTRACTOR</span>
-                  <h3>Instant client styling</h3>
-                  <p>Enter any client URL to automatically pull their exact color palette and logo onto the report header and charts.</p>
-                </div>
-                <div className="ps-pipe-step">
-                  <span className="mono">03 / PROMPT &amp; EDIT</span>
-                  <h3>Iterative AI + inline editing</h3>
-                  <p>Ask in plain English to add geo maps, Shorts/Reels tables with outbound links, or click directly on any narrative block to edit copy.</p>
-                </div>
-                <div className="ps-pipe-step">
-                  <span className="mono">04 / PRESENT &amp; SHARE</span>
-                  <h3>Live QBR links &amp; 16:9 PDF</h3>
-                  <p>Present full-screen during client calls, gate shared links to verified client email addresses, or export clean 16:9 PDFs.</p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* COMPARISON TABLE */}
-          <section className="ps-section-stone">
-            <div className="ps-container">
-              <div className="ps-kicker dark"><i /><span>WHY TEAMS SWITCH</span></div>
-              <h2 className="ps-h2">Built for live client calls, not static slide screenshots.</h2>
+              <div className="ps-kicker dark"><i /><span>THE DIFFERENCE</span></div>
+              <h2 className="ps-h2">Static slide screenshots vs. live AI Dashboards.</h2>
               <div className="ps-spec-table">
                 <div className="ps-st-row head mono">
-                  <span>WORKFLOW</span><span>LEGACY BI &amp; SLIDE DECKS</span><span>UNO DATA AI DASHBOARDS</span>
+                  <span>WORKFLOW</span><span>STATIC DECKS &amp; LEGACY BI</span><span>UNO DATA AI DASHBOARDS</span>
                 </div>
                 <div className="ps-st-row">
-                  <strong>Report creation</strong>
-                  <span>Hours dragging widgets &amp; pasting screenshots every month</span>
-                  <span>Prompt in plain English or launch from quick-start templates in seconds</span>
+                  <strong>Monthly prep time</strong>
+                  <span>8+ hours per client exporting CSVs and pasting charts into slides</span>
+                  <span>Under 2 minutes via plain-English prompt or quick-start template</span>
                 </div>
                 <div className="ps-st-row">
-                  <strong>Client branding</strong>
-                  <span>Manual hex codes, broken fonts &amp; unstyled generic templates</span>
-                  <span>Automatic website color system &amp; logo extraction per client</span>
+                  <strong>Client brand matching</strong>
+                  <span>Generic templates or manual hex-code formatting on every deck</span>
+                  <span>Automatic website color system and logo extraction per client</span>
                 </div>
                 <div className="ps-st-row">
-                  <strong>Social &amp; video telemetry</strong>
-                  <span>Aggregate totals only with no post thumbnails or links</span>
+                  <strong>Live client QBR calls</strong>
+                  <span>Static snapshots that stall when clients ask for a different date window</span>
+                  <span>Interactive full-width canvas with live filters and inline narrative edits</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Post &amp; video reporting</strong>
+                  <span>Channel totals only with no creative previews or post links</span>
                   <span>Ranked Videos, Shorts &amp; Reels with thumbnails and clickable outbound URLs</span>
-                </div>
-                <div className="ps-st-row">
-                  <strong>Live QBR calls</strong>
-                  <span>Static PDFs that cannot answer follow-up date or channel questions</span>
-                  <span>Full-width interactive canvas with live filters, inline text edits &amp; 16:9 PDF export</span>
                 </div>
               </div>
             </div>
@@ -1900,7 +1833,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 }}
               >
                 <img
-                  src="/uno-data-logo-dark.png"
+                  src="/uno-data-logo-light.png"
                   alt="UNO Data | All Your Data In One Place"
                   className="ps-footer-logo"
                 />

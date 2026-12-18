@@ -4053,17 +4053,17 @@ a:hover {
   padding: 0 32px;
 }
 
-/* Smoked Obsidian Glass Architectural Header */
+/* Refined Light Alabaster Architectural Header */
 .ps-header {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: rgba(15, 11, 10, 0.92);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-bottom: 1px solid rgba(255, 248, 240, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 248, 240, 0.05), 0 8px 30px -14px rgba(0, 0, 0, 0.55);
-  color: #FAF6F1;
+  background: rgba(252, 249, 245, 0.96);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid rgba(28, 22, 19, 0.1);
+  box-shadow: 0 4px 20px -14px rgba(28, 22, 19, 0.16);
+  color: #171210;
 }
 
 .ps-header-inner {
@@ -4083,7 +4083,7 @@ a:hover {
 }
 
 .ps-logo-anchor:hover {
-  opacity: 0.9;
+  opacity: 0.88;
   transform: translateY(-0.5px);
   text-decoration: none;
 }
@@ -4099,22 +4099,22 @@ a:hover {
 }
 
 .ps-header-logo {
-  height: 48px;
+  height: 46px;
   width: auto;
   display: block;
   object-fit: contain;
 }
 
-/* Centered Translucent Glass Nav Capsule */
+/* Centered Recessed Warm-Stone Nav Capsule */
 .ps-nav {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 250, 244, 0.045);
-  border: 1px solid rgba(255, 250, 244, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: #EFE9E1;
+  border: 1px solid rgba(28, 22, 19, 0.08);
+  box-shadow: inset 0 1px 2px rgba(28, 22, 19, 0.04);
 }
 
 .ps-nav-item {
@@ -4125,24 +4125,24 @@ a:hover {
   font-size: 13px;
   font-weight: 500;
   letter-spacing: -0.012em;
-  color: rgba(250, 245, 239, 0.72);
+  color: #524640;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .ps-nav-item:hover {
-  color: #FFFFFF;
-  background: rgba(255, 250, 244, 0.06);
+  color: #171210;
+  background: rgba(255, 255, 255, 0.65);
 }
 
 .ps-nav-item.active {
-  color: #FFFFFF;
+  color: #171210;
   font-weight: 600;
-  background: rgba(255, 250, 244, 0.13);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: #FFFFFF;
+  box-shadow: 0 2px 8px -2px rgba(28, 22, 19, 0.14), 0 0 0 1px rgba(28, 22, 19, 0.05);
 }
 
 .ps-nav-dot {
@@ -4165,15 +4165,16 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 9px 20px;
+  padding: 10px 22px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 252, 248, 0.25);
-  background: #FAF6F1;
-  color: #16110F;
+  border: 1px solid #171210;
+  background: linear-gradient(180deg, #2A221E 0%, #171210 100%);
+  color: #FAF6F1;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.015em;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 16px -6px rgba(23, 18, 16, 0.45);
   transition: background 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
 }
 
@@ -4182,9 +4183,9 @@ a:hover {
 }
 
 .ps-btn-header-cta:hover {
-  background: #FFFFFF;
+  background: linear-gradient(180deg, #352B26 0%, #1F1916 100%);
   transform: translateY(-1px);
-  box-shadow: 0 10px 26px -8px rgba(255, 246, 238, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 22px -6px rgba(23, 18, 16, 0.55);
 }
 
 .ps-btn-header-cta:hover svg {
@@ -4257,20 +4258,20 @@ a:hover {
 
 .ps-mobile-btn {
   display: none;
-  background: rgba(255, 250, 244, 0.06);
-  border: 1px solid rgba(255, 250, 244, 0.18);
+  background: #EFE9E1;
+  border: 1px solid rgba(28, 22, 19, 0.12);
   border-radius: 999px;
   width: 38px;
   height: 38px;
   align-items: center;
   justify-content: center;
-  color: #FAF6F1;
+  color: #171210;
   cursor: pointer;
 }
 
 .ps-mobile-drawer {
-  border-top: 1px solid rgba(255, 248, 240, 0.1);
-  background: #14100E;
+  border-top: 1px solid rgba(28, 22, 19, 0.09);
+  background: #FCF9F5;
   padding: 12px 0 18px;
 }
 
@@ -4288,20 +4289,20 @@ a:hover {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 500;
-  color: rgba(250, 246, 241, 0.8);
+  color: #3E3530;
   cursor: pointer;
 }
 
 .ps-mobile-drawer-inner button.active {
-  background: rgba(255, 250, 244, 0.1);
-  color: #FFFFFF;
+  background: #EFE9E1;
+  color: #171210;
   font-weight: 600;
 }
 
 .ps-mobile-drawer-inner button.ps-mobile-cta {
   margin-top: 8px;
-  background: var(--coral);
-  color: #FFFFFF;
+  background: #171210;
+  color: #FAF6F1;
   text-align: center;
   font-weight: 600;
   border-radius: 999px;
@@ -5582,6 +5583,58 @@ a:hover {
   max-width: 680px;
 }
 
+.ps-subhero-stats {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 252, 248, 0.12);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: rgba(250, 246, 241, 0.72);
+}
+
+.ps-subhero-stats i {
+  display: inline-block;
+  width: 1px;
+  height: 12px;
+  background: rgba(255, 252, 248, 0.22);
+}
+
+/* 6-Benefit Architectural Grid (AI Dashboards) */
+.ps-benefits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: rgba(23, 18, 16, 0.12);
+  border: 1px solid rgba(23, 18, 16, 0.12);
+}
+
+.ps-benefit-cell {
+  background: #FFFFFF;
+  padding: 30px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ps-benefit-cell h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.22;
+  color: #171210;
+}
+
+.ps-benefit-cell p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: #5C514B;
+}
+
 /* Platform 4-Stage Pipeline + Spec Table */
 .ps-pipeline-grid {
   display: grid;
@@ -6589,22 +6642,23 @@ a:hover {
   text-align: right;
 }
 
-/* Structured 5-Column Enterprise Footer */
+/* Refined Light Warm-Stone 5-Column Footer */
 .ps-footer {
-  background: #0F0D0C;
-  color: rgba(250, 246, 241, 0.65);
+  background: #F5F1EB;
+  color: #5C514B;
+  border-top: 1px solid rgba(23, 18, 16, 0.1);
   margin-top: auto;
 }
 
 .ps-footer-grid {
-  padding: 56px 0 48px;
+  padding: 56px 0 46px;
   display: grid;
   grid-template-columns: minmax(220px, 1.55fr) repeat(4, minmax(120px, 1fr));
   gap: 36px;
 }
 
 .ps-footer-logo {
-  height: 48px;
+  height: 46px;
   width: auto;
   display: block;
   object-fit: contain;
@@ -6614,7 +6668,7 @@ a:hover {
   margin: 14px 0 0;
   font-size: 13px;
   line-height: 1.65;
-  color: rgba(250, 246, 241, 0.52);
+  color: #6B5F58;
   max-width: 270px;
 }
 
@@ -6627,7 +6681,7 @@ a:hover {
 .ps-footer-title {
   font-size: 11px;
   letter-spacing: 0.1em;
-  color: rgba(250, 246, 241, 0.4);
+  color: #8A7B72;
   margin-bottom: 4px;
 }
 
@@ -6638,7 +6692,8 @@ a:hover {
   border: 0;
   padding: 0;
   font-size: 13.5px;
-  color: rgba(250, 246, 241, 0.76);
+  font-weight: 500;
+  color: #3E3530;
   cursor: pointer;
   text-decoration: none;
   transition: color 0.14s ease;
@@ -6646,18 +6701,18 @@ a:hover {
 
 .ps-footer-col button:hover,
 .ps-footer-col a:hover {
-  color: #FFFFFF;
+  color: var(--coral-dark);
 }
 
 .ps-footer-bottom {
   padding: 20px 0 28px;
-  border-top: 1px solid rgba(255, 252, 248, 0.08);
+  border-top: 1px solid rgba(23, 18, 16, 0.09);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   font-size: 12.5px;
-  color: rgba(250, 246, 241, 0.45);
+  color: #7D7068;
 }
 
 .ps-footer-links {
@@ -6667,11 +6722,11 @@ a:hover {
 }
 
 .ps-footer-links a {
-  color: rgba(250, 246, 241, 0.65);
+  color: #5C514B;
 }
 
 .ps-footer-links a:hover {
-  color: #FFFFFF;
+  color: #171210;
 }
 
 /* Responsive Breakpoints */
@@ -6685,8 +6740,8 @@ a:hover {
   .ps-login-shell {
     grid-template-columns: 1fr;
   }
-  .ps-cs-logos {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .ps-benefits-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ps-ai-kpi-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6695,7 +6750,7 @@ a:hover {
     padding: 48px 0 64px;
   }
   .ps-hero-stage-wrap {
-    padding: 20px 8px 92px 8px;
+    padding: 20px 8px 120px 8px;
   }
   .ps-hs-left,
   .ps-ch-copy {
@@ -6743,13 +6798,6 @@ a:hover {
   .ps-header-logo {
     height: 40px;
   }
-  .ps-logo-ribbon-inner {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .ps-cs-logos {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .ps-hero-stage-wrap {
     padding: 0;
   }
@@ -6765,6 +6813,7 @@ a:hover {
   }
   .ps-hc-kpis,
   .ps-ai-kpi-row,
+  .ps-benefits-grid,
   .ps-deck-mock-stats,
   .ps-deck-features,
   .ps-hairline-cols-3,
