@@ -28,6 +28,66 @@ async function refreshRedditToken(params: {
   return res.access_token;
 }
 
+async function listRedditAdAccounts(
+  accessToken: string
+): Promise<Array<{ id: string; name: string; currency: string }>> {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    'User-Agent': REDDIT_UA,
+    Accept: 'application/json',
+  };
+  const seen = new Map<string, { id: string; name: string; currency: string }>();
+
+  // Reddit Ads API v3 discovers accounts via /me/businesses -> /businesses/{id}/ad_accounts
+  try {
+    const bizRes = await fetchJsonWithRetry<{
+      data?: Array<{ id: string; name?: string }>;
+    }>(`${REDDIT_ADS_API}/me/businesses`, { headers });
+
+    for (const biz of bizRes.data || []) {
+      if (!biz?.id) continue;
+      try {
+        const acctRes = await fetchJsonWithRetry<{
+          data?: Array<{ id: string; name?: string; currency?: string }>;
+        }>(`${REDDIT_ADS_API}/businesses/${encodeURIComponent(biz.id)}/ad_accounts`, { headers });
+        for (const a of acctRes.data || []) {
+          if (!a?.id || seen.has(a.id)) continue;
+          const label = a.name || `Reddit ${a.id}`;
+          seen.set(a.id, {
+            id: a.id,
+            name: biz.name && !label.toLowerCase().includes(biz.name.toLowerCase()) ? `${biz.name} - ${label}` : label,
+            currency: a.currency || 'USD',
+          });
+        }
+      } catch {
+        // Continue checking remaining businesses
+      }
+    }
+  } catch {
+    // Fall through to legacy /me/ad_accounts fallback
+  }
+
+  if (seen.size === 0) {
+    try {
+      const legacyRes = await fetchJsonWithRetry<{
+        data?: Array<{ id: string; name?: string; currency?: string }>;
+      }>(`${REDDIT_ADS_API}/me/ad_accounts`, { headers });
+      for (const a of legacyRes.data || []) {
+        if (!a?.id || seen.has(a.id)) continue;
+        seen.set(a.id, {
+          id: a.id,
+          name: a.name || `Reddit ${a.id}`,
+          currency: a.currency || 'USD',
+        });
+      }
+    } catch {
+      // Return empty list if no accounts accessible yet
+    }
+  }
+
+  return Array.from(seen.values());
+}
+
 export const redditAdsConnector: ConnectorAdapter = {
   id: 'reddit_ads',
 
@@ -39,7 +99,8 @@ export const redditAdsConnector: ConnectorAdapter = {
       redirect_uri: redirectUri,
       response_type: 'code',
       duration: 'permanent',
-      scope: 'adsread,adsconversions,history,read',
+      // Reddit Ads API v3 only accepts Ads scopes (adsread, adsconversions, adsedit, adsdatadeletion)
+      scope: 'adsread,adsconversions',
       state,
     });
     return `${REDDIT_AUTH_URL}?${params.toString()}`;
@@ -73,15 +134,11 @@ export const redditAdsConnector: ConnectorAdapter = {
     let currency = 'USD';
 
     try {
-      const res = await fetchJsonWithRetry<{
-        data?: Array<{ id: string; name?: string; currency?: string }>;
-      }>(`${REDDIT_ADS_API}/me/ad_accounts`, {
-        headers: { Authorization: `Bearer ${tokenRes.access_token}`, 'User-Agent': REDDIT_UA },
-      });
-      const first = res.data?.[0];
+      const accounts = await listRedditAdAccounts(tokenRes.access_token);
+      const first = accounts[0];
       if (first) {
         accountId = first.id;
-        accountName = first.name || `Reddit ${first.id}`;
+        accountName = first.name;
         currency = first.currency || 'USD';
       }
     } catch {
@@ -113,16 +170,7 @@ export const redditAdsConnector: ConnectorAdapter = {
     }
     if (!accessToken) throw new Error('No Reddit access token available.');
 
-    const res = await fetchJsonWithRetry<{
-      data?: Array<{ id: string; name?: string; currency?: string }>;
-    }>(`${REDDIT_ADS_API}/me/ad_accounts`, {
-      headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': REDDIT_UA },
-    });
-    return (res.data || []).map((a) => ({
-      id: a.id,
-      name: a.name || `Reddit ${a.id}`,
-      currency: a.currency || 'USD',
-    }));
+    return listRedditAdAccounts(accessToken);
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
@@ -163,30 +211,39 @@ export const redditAdsConnector: ConnectorAdapter = {
       // Optional name enrichment
     }
 
-    const reportRes = await fetchJsonWithRetry<{
-      data?: { metrics?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
-    }>(`${REDDIT_ADS_API}/ad_accounts/${encodeURIComponent(accountId)}/reports`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        data: {
-          starts_at: `${dateFrom}T00:00:00Z`,
-          ends_at: `${dateTo}T23:59:59Z`,
-          breakdowns: ['DATE', 'CAMPAIGN_ID'],
-          fields: [
-            'IMPRESSIONS',
-            'CLICKS',
-            'SPEND',
-            'VIDEO_STARTED',
-            'VIDEO_WATCHED_100_PERCENT',
-            'CONVERSION_PURCHASE_CLICKS',
-            'CONVERSION_PURCHASE_TOTAL_VALUE',
-            'CONVERSION_LEAD_CLICKS',
-            'CONVERSION_ADD_TO_CART_CLICKS',
-          ],
-        },
-      }),
-    });
+    const runReport = async (fields: string[]) =>
+      fetchJsonWithRetry<{
+        data?: { metrics?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
+      }>(`${REDDIT_ADS_API}/ad_accounts/${encodeURIComponent(accountId)}/reports`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          data: {
+            starts_at: `${dateFrom}T00:00:00Z`,
+            ends_at: `${dateTo}T23:59:59Z`,
+            breakdowns: ['DATE', 'CAMPAIGN_ID'],
+            fields,
+          },
+        }),
+      });
+
+    let reportRes: { data?: { metrics?: Array<Record<string, unknown>> } | Array<Record<string, unknown>> };
+    try {
+      reportRes = await runReport([
+        'IMPRESSIONS',
+        'CLICKS',
+        'SPEND',
+        'VIDEO_STARTED',
+        'VIDEO_WATCHED_100_PERCENT',
+        'CONVERSION_PURCHASE_CLICKS',
+        'CONVERSION_PURCHASE_TOTAL_VALUE',
+        'CONVERSION_LEAD_CLICKS',
+        'CONVERSION_ADD_TO_CART_CLICKS',
+      ]);
+    } catch {
+      // Graceful fallback to core delivery metrics if an account rejects any conversion/video field
+      reportRes = await runReport(['IMPRESSIONS', 'CLICKS', 'SPEND']);
+    }
 
     const items = Array.isArray(reportRes.data) ? reportRes.data : reportRes.data?.metrics || [];
     const rows: NormalizedMetricRow[] = [];
