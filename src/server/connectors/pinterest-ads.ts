@@ -2,7 +2,7 @@ import type { NormalizedMetricRow } from '../../shared/types.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
 const PINTEREST_API = 'https://api.pinterest.com/v5';
-const PINTEREST_SCOPES = 'ads:read,boards:read,user_accounts:read';
+const PINTEREST_SCOPES = 'ads:read,user_accounts:read';
 
 async function refreshPinterestToken(params: {
   clientId: string;
