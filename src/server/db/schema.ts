@@ -633,6 +633,56 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys (workspace_id);
 CREATE INDEX IF NOT EXISTS idx_dashboards_workspace ON dashboards (workspace_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_llm_providers_workspace ON llm_providers (workspace_id, is_default DESC);
 CREATE INDEX IF NOT EXISTS idx_survey_responses_workspace ON survey_responses (workspace_id, response_date);
+
+-- MCP OAuth 2.1 (Dynamic Client Registration, PKCE Authorization Codes, Access/Refresh Tokens)
+CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  client_secret_hash TEXT,
+  client_name TEXT NOT NULL DEFAULT 'MCP Client',
+  redirect_uris JSONB NOT NULL DEFAULT '[]'::jsonb,
+  grant_types JSONB NOT NULL DEFAULT '["authorization_code","refresh_token"]'::jsonb,
+  response_types JSONB NOT NULL DEFAULT '["code"]'::jsonb,
+  token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mcp_oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES mcp_oauth_clients(client_id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  code_challenge_method TEXT NOT NULL DEFAULT 'S256',
+  scope TEXT NOT NULL DEFAULT 'mcp:read',
+  allowed_clients JSONB NOT NULL DEFAULT '[]'::jsonb,
+  resource TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_oauth_codes_expires ON mcp_oauth_codes (expires_at);
+
+CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES mcp_oauth_clients(client_id) ON DELETE CASCADE,
+  client_name TEXT NOT NULL DEFAULT 'MCP Client',
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  access_token_hash TEXT NOT NULL UNIQUE,
+  refresh_token_hash TEXT UNIQUE,
+  scope TEXT NOT NULL DEFAULT 'mcp:read',
+  allowed_clients JSONB NOT NULL DEFAULT '[]'::jsonb,
+  access_expires_at TIMESTAMPTZ NOT NULL,
+  refresh_expires_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  last_used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_ws ON mcp_oauth_tokens (workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_user ON mcp_oauth_tokens (user_id, created_at DESC);
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, Check, Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, Terminal, Trash2, X } from 'lucide-react';
 import type { ApiKeySummary } from '../../shared/types';
 import { api, formatRelativeTime, type SystemStatus } from '../api';
@@ -35,6 +35,45 @@ export const SettingsPage: React.FC<Props> = ({
   const [revokingPermanent, setRevokingPermanent] = useState(false);
   const [revokingBusy, setRevokingBusy] = useState(false);
   const [mcpTab, setMcpTab] = useState<'json' | 'claude_code' | 'curl'>('json');
+  const [mcpOAuthApps, setMcpOAuthApps] = useState<
+    Array<{
+      id: string;
+      clientName: string;
+      userEmail: string | null;
+      scopes: string[];
+      lastUsedAt: string | null;
+      createdAt: string;
+    }>
+  >([]);
+  const [revokingMcpId, setRevokingMcpId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listMcpOAuthConnections()
+      .then((res) => {
+        if (!cancelled) setMcpOAuthApps(res.connections);
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleRevokeMcpApp = async (id: string, name: string) => {
+    setRevokingMcpId(id);
+    try {
+      await api.revokeMcpOAuthConnection(id);
+      setMcpOAuthApps((prev) => prev.filter((c) => c.id !== id));
+      onToast(`Revoked MCP OAuth access for ${name}.`, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to revoke MCP OAuth app', 'error');
+    } finally {
+      setRevokingMcpId(null);
+    }
+  };
 
   const appOrigin = (systemStatus?.appUrl || window.location.origin).replace(/\/+$/, '');
   const mcpEndpoint = `${appOrigin}/mcp`;
@@ -369,14 +408,28 @@ export const SettingsPage: React.FC<Props> = ({
               UNO Data MCP Server
             </h2>
             <p className="panel-desc">
-              Connect any MCP-compatible assistant directly to your live UNO Data accounts, metrics, breakdowns,
-              dashboards, and syncs via Streamable HTTP.
+              Connect Claude, ChatGPT, Grok, Cursor, or any MCP-compatible assistant using 1-click OAuth 2.1 sign-in or a scoped API key.
             </p>
           </div>
-          <span className="badge badge-ok">9 Tools · Streamable HTTP</span>
+          <span className="badge badge-ok">OAuth 2.1 Ready · Streamable HTTP</span>
         </div>
 
         <div className="panel-body">
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'rgba(31, 107, 92, 0.08)',
+              border: '1px solid rgba(31, 107, 92, 0.22)',
+              marginBottom: 14,
+              fontSize: 13,
+              lineHeight: 1.5,
+            }}
+          >
+            <strong style={{ color: 'var(--teal)' }}>OAuth 2.1 Enabled (Recommended):</strong>{' '}
+            Paste the MCP Endpoint URL below into Claude, ChatGPT, Grok, or Cursor and select <strong>OAuth</strong> authentication. UNO Data handles discovery, client registration, PKCE sign-in, and workspace selection automatically with no API key required.
+          </div>
+
           <div
             style={{
               display: 'flex',
@@ -408,6 +461,54 @@ export const SettingsPage: React.FC<Props> = ({
               Copy URL
             </button>
           </div>
+
+          {mcpOAuthApps.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-muted)', marginBottom: 8 }}>
+                Authorized MCP Assistants ({mcpOAuthApps.length})
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {mcpOAuthApps.map((app) => (
+                  <div
+                    key={app.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>
+                        {app.clientName}{' '}
+                        <span className="badge badge-neutral" style={{ marginLeft: 6 }}>
+                          {app.scopes.join(', ')}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
+                        {app.userEmail ? `Authorized by ${app.userEmail}` : 'Workspace authorization'} ·{' '}
+                        {app.lastUsedAt ? `Last used ${formatRelativeTime(app.lastUsedAt)}` : `Connected ${formatRelativeTime(app.createdAt)}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={revokingMcpId === app.id}
+                      style={{ color: 'var(--status-err)' }}
+                      onClick={() => void handleRevokeMcpApp(app.id, app.clientName)}
+                    >
+                      <Trash2 size={13} /> {revokingMcpId === app.id ? 'Revoking...' : 'Revoke'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex-between" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <div className="flex-row" style={{ gap: 6 }}>

@@ -35,6 +35,7 @@ import type {
 } from '../../shared/ai-dashboards.js';
 import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
 import { AuthRepository, DEFAULT_WORKSPACE_ID } from './auth-repository.js';
+import { McpOAuthRepository } from './mcp-oauth-repository.js';
 
 export interface StoredConnection extends ConnectionSummary {
   workspaceId: string;
@@ -78,12 +79,14 @@ function toIso(val: unknown): string | null {
 
 export class Repository {
   public readonly auth: AuthRepository;
+  public readonly mcpOAuth: McpOAuthRepository;
 
   constructor(
     public readonly db: Database,
     private readonly encryptionKey: string | null
   ) {
     this.auth = new AuthRepository(db);
+    this.mcpOAuth = new McpOAuthRepository(db);
   }
 
   // ---------------------------------------------------------------------------

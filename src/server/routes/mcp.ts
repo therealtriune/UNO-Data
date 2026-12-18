@@ -430,7 +430,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       'Access-Control-Allow-Headers',
       'Content-Type, Authorization, X-API-Key, Mcp-Session-Id, MCP-Protocol-Version, Accept'
     );
-    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate');
     if (req.method === 'OPTIONS') {
       return res.status(204).end();
     }
@@ -438,27 +438,40 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
   });
 
   async function authenticate(req: Request, res: Response): Promise<VerifiedApiKey | null> {
+    const metadataUrl = `${config.appUrl.replace(/\/+$/, '')}/.well-known/oauth-protected-resource`;
     const rawKey = extractApiKey(req);
     if (!rawKey) {
+      res.setHeader(
+        'WWW-Authenticate',
+        `Bearer resource_metadata="${metadataUrl}", scope="mcp:read"`
+      );
       res.status(401).json({
         jsonrpc: '2.0',
         id: null,
         error: {
           code: -32001,
           message:
-            'Missing UNO Data API key. Send Authorization: Bearer YOUR_API_KEY (generate one in UNO Data -> API Keys & Settings).',
+            'Authentication required. Connect via MCP OAuth 2.1 sign-in or send Authorization: Bearer YOUR_API_KEY.',
         },
       });
       return null;
     }
-    const verified = await repo.verifyApiKey(rawKey);
+
+    const verified =
+      (await repo.verifyApiKey(rawKey)) ||
+      (await repo.mcpOAuth.verifyAccessToken(rawKey));
+
     if (!verified) {
+      res.setHeader(
+        'WWW-Authenticate',
+        `Bearer error="invalid_token", resource_metadata="${metadataUrl}", scope="mcp:read"`
+      );
       res.status(401).json({
         jsonrpc: '2.0',
         id: null,
         error: {
           code: -32001,
-          message: 'Invalid or revoked UNO Data API key.',
+          message: 'Invalid, expired, or revoked UNO Data MCP token or API key.',
         },
       });
       return null;

@@ -761,7 +761,9 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
 
     const inviteToken = typeof req.query.invite === 'string' ? req.query.invite.trim() : '';
     const workspaceName = typeof req.query.workspace === 'string' ? req.query.workspace.trim() : '';
-    const state = await repo.createAuthOAuthState({ inviteToken, workspaceName });
+    const rawReturnTo = typeof req.query.return_to === 'string' ? req.query.return_to.trim() : '';
+    const returnTo = rawReturnTo.startsWith('/oauth/authorize') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
+    const state = await repo.createAuthOAuthState({ inviteToken, workspaceName, returnTo });
     const redirectUri = `${config.appUrl}/api/auth/google/callback`;
 
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -920,7 +922,13 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         ipAddress: req.ip,
       });
       setUserSessionCookie(res, rawToken);
-      return res.redirect('/');
+      const returnTo =
+        typeof meta.returnTo === 'string' &&
+        meta.returnTo.startsWith('/oauth/authorize') &&
+        !meta.returnTo.startsWith('//')
+          ? meta.returnTo
+          : '/';
+      return res.redirect(returnTo);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed';
       return res.redirect(`/login?auth_error=${encodeURIComponent(msg)}`);

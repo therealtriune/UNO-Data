@@ -224,6 +224,30 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  // MCP OAuth 2.1 Connected Assistants
+  listMcpOAuthConnections: () =>
+    request<{
+      connections: Array<{
+        id: string;
+        clientId: string;
+        clientName: string;
+        workspaceId: string;
+        userId: string | null;
+        userName: string | null;
+        userEmail: string | null;
+        scopes: string[];
+        allowedClients: string[];
+        lastUsedAt: string | null;
+        createdAt: string;
+        accessExpiresAt: string;
+        refreshExpiresAt: string | null;
+      }>;
+    }>('/api/mcp-oauth/connections'),
+  revokeMcpOAuthConnection: (id: string) =>
+    request<{ ok: boolean }>(`/api/mcp-oauth/connections/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
   getOverview: (
     datePreset: string,
     filters?: { source?: string; account?: string; client?: string; dateFrom?: string; dateTo?: string }

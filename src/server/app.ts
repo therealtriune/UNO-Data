@@ -19,6 +19,11 @@ import { createOverviewRouter } from './routes/overview.js';
 import { createDashboardsAdminRouter, createDashboardsPublicRouter } from './routes/dashboards.js';
 import { createAiRouter } from './routes/ai.js';
 import { createMcpRouter } from './routes/mcp.js';
+import {
+  createMcpOAuthAdminRouter,
+  createMcpOAuthRouter,
+  createMcpOAuthWellKnownRouter,
+} from './routes/mcp-oauth.js';
 import { createAttributionRouter } from './routes/attribution.js';
 
 export interface AppContext {
@@ -78,7 +83,17 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   const publicApiCors = cors();
 
   app.use((req, res, next) => {
-    if (req.path.startsWith('/api/v1') || req.path === '/mcp' || req.path.startsWith('/mcp/') || req.path === '/api/mcp' || req.path.startsWith('/api/mcp/')) {
+    if (
+      req.path.startsWith('/api/v1') ||
+      req.path === '/mcp' ||
+      req.path.startsWith('/mcp/') ||
+      req.path === '/api/mcp' ||
+      req.path.startsWith('/api/mcp/') ||
+      req.path.startsWith('/.well-known/') ||
+      req.path === '/oauth/register' ||
+      req.path === '/oauth/token' ||
+      req.path === '/oauth/revoke'
+    ) {
       return publicApiCors(req, res, next);
     }
     return restrictedCors(req, res, next);
@@ -239,7 +254,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   // Unified REST API (authenticated via scoped API key or workspace session)
   app.use('/api/v1', windsorApiLimiter, createWindsorApiRouter(repo, config));
 
-  // Streamable HTTP MCP Server (authenticated via scoped UNO Data API key)
+  // MCP OAuth 2.1 Discovery Metadata (RFC 9728 & RFC 8414) + Authorization Server (/oauth/*)
+  app.use('/.well-known', createMcpOAuthWellKnownRouter(config));
+  app.use('/oauth/authorize/login', authLoginLimiter);
+  app.use('/oauth/register', authSignupLimiter);
+  app.use('/oauth', createMcpOAuthRouter(repo, config));
+
+  // Streamable HTTP MCP Server (authenticated via MCP OAuth 2.1 Bearer token or scoped UNO Data API key)
   const mcpRouter = createMcpRouter(repo, syncEngine, config);
   app.use('/mcp', mcpLimiter, mcpRouter);
   app.use('/api/mcp', mcpLimiter, mcpRouter);
@@ -250,6 +271,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
   app.use('/api/workspaces', authGuard, createWorkspacesRouter(repo, config));
   app.use('/api/super-admin', authGuard, createSuperAdminRouter(repo, config));
+  app.use('/api/mcp-oauth', authGuard, createMcpOAuthAdminRouter(repo));
 
   app.use('/api/connections', (req, res, next) => {
     // Allow OAuth callbacks from third-party redirects without failing cross-site cookie edge cases
@@ -281,7 +303,15 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   if (fs.existsSync(webDist)) {
     app.use(express.static(webDist));
     app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/') || req.path === '/health' || req.path === '/mcp') return next();
+      if (
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/.well-known/') ||
+        req.path.startsWith('/oauth/') ||
+        req.path === '/health' ||
+        req.path === '/mcp'
+      ) {
+        return next();
+      }
       res.sendFile(path.join(webDist, 'index.html'));
     });
   }
