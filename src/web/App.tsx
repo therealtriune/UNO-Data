@@ -614,7 +614,7 @@ const AdminApp: React.FC = () => {
           <div className="driver-pill">
             <span>
               <span className="status-dot" />
-              {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'UNO Data Local'}
+              {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Local'}
             </span>
             <Database size={13} />
           </div>

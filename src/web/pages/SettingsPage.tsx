@@ -483,14 +483,14 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="panel-body">
           <div className="grid-4">
             <div className="kpi-card">
-              <div className="kpi-label">Database Engine</div>
+              <div className="kpi-label">Data Engine</div>
               <div className="kpi-value" style={{ fontSize: 17 }}>
-                {systemStatus?.databaseDriver === 'postgres' ? 'PostgreSQL' : 'UNO Data Local'}
+                {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Local'}
               </div>
               <div className="kpi-meta">
                 {systemStatus?.databaseDriver === 'postgres'
-                  ? 'Connected via DATABASE_URL'
-                  : 'Set DATABASE_URL in UNO Data environment'}
+                  ? 'Connected to managed UNO Data Warehouse'
+                  : 'Running in UNO Data Local mode'}
               </div>
             </div>
             <div className="kpi-card">
