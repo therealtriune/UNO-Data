@@ -172,22 +172,28 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           <div className="pub-float-label">ROAS Reconciled</div>
           <div className="pub-float-row">
             <span className="pub-float-val">+14.2%</span>
-            <svg width="58" height="20" viewBox="0 0 58 20" fill="none" aria-hidden="true">
+            <svg width="62" height="22" viewBox="0 0 62 22" fill="none" aria-hidden="true">
               <path
-                d="M2 16C10 15 15 12 22 13C29 14 35 7 42 8C48 9 52 4 56 2"
+                d="M2 18C10 16 16 13 24 14C31 15 37 8 44 9C50 10 55 4 60 2"
                 stroke="#FA6F61"
-                strokeWidth="2"
+                strokeWidth="2.2"
                 strokeLinecap="round"
               />
+              <circle cx="60" cy="2" r="2.5" fill="#FA6F61" />
             </svg>
           </div>
-          <div className="pub-float-sub">vs prior 30 days</div>
+          <div className="pub-float-sub">Verified vs prior 30d</div>
         </div>
 
         {/* Main crisp warm-white UNO Data workspace window */}
         <div className="pub-workspace-card">
           <div className="pub-ws-header">
-            <div className="pub-ws-title">UNO Data &middot; Blended Performance</div>
+            <div className="pub-ws-title-group">
+              <div className="pub-ws-title">Blended Performance</div>
+              <span className="pub-ws-live-pill">
+                <i /> Synced 2m ago
+              </span>
+            </div>
             <div className="pub-ws-tabs" role="tablist">
               <button
                 type="button"
@@ -216,82 +222,98 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           {heroTab === 'overview' && (
             <>
               <div className="pub-ws-kpis">
-                <div>
+                <div className="pub-ws-kpi-box">
+                  <div className="pub-ws-kpi-lbl">Verified Revenue</div>
                   <div className="pub-ws-kpi-top">
                     <span className="pub-ws-kpi-val">$1.91M</span>
                     <span className="pub-ws-delta pos">+12.4%</span>
                   </div>
-                  <div className="pub-ws-kpi-lbl">Verified Revenue</div>
+                  <svg viewBox="0 0 80 18" className="pub-mini-spark" aria-hidden="true">
+                    <path d="M2 14 L18 11 L34 12 L50 7 L66 5 L78 2" fill="none" stroke="#1F6B5C" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
                 </div>
-                <div>
+                <div className="pub-ws-kpi-box">
+                  <div className="pub-ws-kpi-lbl">Blended MER</div>
                   <div className="pub-ws-kpi-top">
                     <span className="pub-ws-kpi-val">4.57x</span>
+                    <span className="pub-ws-delta pos">+0.34x</span>
                   </div>
-                  <div className="pub-ws-kpi-lbl">Blended MER</div>
+                  <svg viewBox="0 0 80 18" className="pub-mini-spark" aria-hidden="true">
+                    <path d="M2 13 L18 14 L34 9 L50 10 L66 6 L78 4" fill="none" stroke="#1F6B5C" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
                 </div>
-                <div>
+                <div className="pub-ws-kpi-box">
+                  <div className="pub-ws-kpi-lbl">New Customer CAC</div>
                   <div className="pub-ws-kpi-top">
                     <span className="pub-ws-kpi-val">$38.40</span>
                     <span className="pub-ws-delta pos">-4.1%</span>
                   </div>
-                  <div className="pub-ws-kpi-lbl">New Customer CAC</div>
+                  <svg viewBox="0 0 80 18" className="pub-mini-spark" aria-hidden="true">
+                    <path d="M2 4 L18 6 L34 8 L50 11 L66 12 L78 15" fill="none" stroke="#FA6F61" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
                 </div>
               </div>
 
               <div className="pub-ws-chart-wrap">
-                <div className="pub-ws-legend">
-                  <span>
-                    <i className="pub-dot teal" /> Verified Revenue
-                  </span>
-                  <span>
-                    <i className="pub-dot coral" /> Blended Spend
-                  </span>
+                <div className="pub-ws-legend-row">
+                  <div className="pub-ws-legend">
+                    <span>
+                      <i className="pub-dot teal" /> Verified Revenue
+                    </span>
+                    <span>
+                      <i className="pub-dot coral" /> Blended Spend
+                    </span>
+                  </div>
+                  <span className="pub-ws-callout-chip mono">Jun &middot; $41.8K Rev &middot; 4.9x MER</span>
                 </div>
                 <svg viewBox="0 0 460 132" className="pub-ws-svg" aria-label="Revenue vs Spend trend chart">
                   <defs>
                     <linearGradient id="unoRevGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#1F6B5C" stopOpacity="0.16" />
+                      <stop offset="0%" stopColor="#1F6B5C" stopOpacity="0.2" />
                       <stop offset="100%" stopColor="#1F6B5C" stopOpacity="0" />
                     </linearGradient>
                     <linearGradient id="unoSpendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#FA6F61" stopOpacity="0.14" />
+                      <stop offset="0%" stopColor="#FA6F61" stopOpacity="0.16" />
                       <stop offset="100%" stopColor="#FA6F61" stopOpacity="0" />
                     </linearGradient>
                   </defs>
                   <line x1="28" y1="22" x2="452" y2="22" stroke="rgba(36,28,26,0.07)" strokeDasharray="3 3" />
                   <line x1="28" y1="62" x2="452" y2="62" stroke="rgba(36,28,26,0.07)" strokeDasharray="3 3" />
-                  <line x1="28" y1="102" x2="452" y2="102" stroke="rgba(36,28,26,0.09)" />
+                  <line x1="28" y1="102" x2="452" y2="102" stroke="rgba(36,28,26,0.1)" />
+                  <line x1="448" y1="16" x2="448" y2="102" stroke="rgba(31,107,92,0.28)" strokeDasharray="3 3" />
                   <text x="0" y="25" fontSize="9" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$40K</text>
                   <text x="0" y="65" fontSize="9" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$20K</text>
                   <text x="12" y="105" fontSize="9" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$0</text>
                   <path
-                    d="M32 88 C82 72, 118 58, 158 72 C198 86, 242 46, 294 42 C346 38, 384 62, 450 16 L450 102 L32 102 Z"
+                    d="M32 88 C82 72, 118 58, 158 72 C198 86, 242 46, 294 42 C346 38, 384 62, 448 16 L448 102 L32 102 Z"
                     fill="url(#unoRevGrad)"
                   />
                   <path
-                    d="M32 76 C84 94, 128 84, 174 68 C220 52, 266 78, 318 68 C370 58, 404 42, 450 58 L450 102 L32 102 Z"
+                    d="M32 76 C84 94, 128 84, 174 68 C220 52, 266 78, 318 68 C370 58, 404 42, 448 56 L448 102 L32 102 Z"
                     fill="url(#unoSpendGrad)"
                   />
                   <path
-                    d="M32 88 C82 72, 118 58, 158 72 C198 86, 242 46, 294 42 C346 38, 384 62, 450 16"
+                    d="M32 88 C82 72, 118 58, 158 72 C198 86, 242 46, 294 42 C346 38, 384 62, 448 16"
                     fill="none"
                     stroke="#1F6B5C"
-                    strokeWidth="2.3"
+                    strokeWidth="2.5"
                     strokeLinecap="round"
                   />
                   <path
-                    d="M32 76 C84 94, 128 84, 174 68 C220 52, 266 78, 318 68 C370 58, 404 42, 450 58"
+                    d="M32 76 C84 94, 128 84, 174 68 C220 52, 266 78, 318 68 C370 58, 404 42, 448 56"
                     fill="none"
                     stroke="#FA6F61"
-                    strokeWidth="2"
+                    strokeWidth="2.1"
                     strokeLinecap="round"
                   />
+                  <circle cx="448" cy="16" r="4.5" fill="#FFFCF8" stroke="#1F6B5C" strokeWidth="2.4" />
+                  <circle cx="448" cy="56" r="4" fill="#FFFCF8" stroke="#FA6F61" strokeWidth="2.2" />
                   <text x="32" y="120" fontSize="9" fill="#8A7B72">Jan</text>
                   <text x="114" y="120" fontSize="9" fill="#8A7B72">Feb</text>
                   <text x="196" y="120" fontSize="9" fill="#8A7B72">Mar</text>
                   <text x="278" y="120" fontSize="9" fill="#8A7B72">Apr</text>
                   <text x="360" y="120" fontSize="9" fill="#8A7B72">May</text>
-                  <text x="434" y="120" fontSize="9" fill="#8A7B72">Jun</text>
+                  <text x="434" y="120" fontSize="9" fill="#241C1A" fontWeight="600">Jun</text>
                 </svg>
               </div>
 
@@ -301,41 +323,29 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <span>Attributed Rev</span>
                   <span>Efficiency</span>
                 </div>
-                <div className="pub-ws-table-row">
-                  <span className="pub-ch-name">
-                    <i className="pub-ch-dot" style={{ background: '#4285F4' }} /> Google Ads
-                  </span>
-                  <span className="mono">$642,800</span>
-                  <span className="mono pub-roas">4.8x</span>
-                </div>
-                <div className="pub-ws-table-row">
-                  <span className="pub-ch-name">
-                    <i className="pub-ch-dot" style={{ background: '#1877F2' }} /> Meta Ads
-                  </span>
-                  <span className="mono">$512,100</span>
-                  <span className="mono pub-roas">4.2x</span>
-                </div>
-                <div className="pub-ws-table-row">
-                  <span className="pub-ch-name">
-                    <i className="pub-ch-dot" style={{ background: '#232F3E' }} /> Amazon DSP
-                  </span>
-                  <span className="mono">$318,400</span>
-                  <span className="mono pub-roas">3.9x</span>
-                </div>
-                <div className="pub-ws-table-row">
-                  <span className="pub-ch-name">
-                    <i className="pub-ch-dot" style={{ background: '#111111' }} /> Apple Ads
-                  </span>
-                  <span className="mono">$184,200</span>
-                  <span className="mono pub-roas">5.1x</span>
-                </div>
-                <div className="pub-ws-table-row">
-                  <span className="pub-ch-name">
-                    <i className="pub-ch-dot" style={{ background: '#5E8E3E' }} /> Shopify
-                  </span>
-                  <span className="mono">$256,500</span>
-                  <span className="mono pub-reconciled">Verified Ledger</span>
-                </div>
+                {(
+                  [
+                    ['google_ads', 'Google Ads', '$642,800', '4.8x', 86],
+                    ['meta_ads', 'Meta Ads', '$512,100', '4.2x', 74],
+                    ['amazon_dsp', 'Amazon DSP', '$318,400', '3.9x', 62],
+                    ['apple_ads', 'Apple Ads', '$184,200', '5.1x', 92],
+                    ['shopify', 'Shopify', '$256,500', 'Verified Ledger', 100],
+                  ] as const
+                ).map(([cid, label, rev, eff, pct]) => (
+                  <div key={cid} className="pub-ws-table-row">
+                    <span className="pub-ch-name">
+                      <PlatformIcon connectorId={cid} size={20} />
+                      <span>{label}</span>
+                    </span>
+                    <span className="mono pub-rev-cell">
+                      <span>{rev}</span>
+                      <i className="pub-rev-bar">
+                        <b style={{ width: `${pct}%`, background: cid === 'shopify' ? '#1F6B5C' : '#FA6F61' }} />
+                      </i>
+                    </span>
+                    <span className={`mono ${cid === 'shopify' ? 'pub-reconciled' : 'pub-roas'}`}>{eff}</span>
+                  </div>
+                ))}
               </div>
             </>
           )}
@@ -350,7 +360,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="pub-bar-track light">
                   <div className="pub-bar-fill amber" style={{ width: '94%' }} />
                 </div>
-                <div className="pub-ws-alt-row" style={{ marginTop: 12 }}>
+                <div className="pub-ws-alt-row" style={{ marginTop: 14 }}>
                   <span>Verified Commerce Revenue</span>
                   <strong className="mono" style={{ color: '#1F6B5C' }}>$1,914,600</strong>
                 </div>
@@ -358,16 +368,27 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <div className="pub-bar-fill teal" style={{ width: '78%' }} />
                 </div>
               </div>
-              <div className="pub-ws-alt-grid">
-                <div className="pub-ws-mini">
-                  <span>Creative Fatigue Alert</span>
-                  <strong>Meta · UGC_Hook_04</strong>
-                  <small>Freq 4.9 · CTR -34%</small>
+              <div className="pub-fatigue-list">
+                <div className="pub-fatigue-row">
+                  <div>
+                    <strong>Meta &middot; Spring_Hook_UGC_04</strong>
+                    <span>Freq 4.9 &middot; CTR -34% vs 14d baseline</span>
+                  </div>
+                  <em className="pub-tag-err mono">FATIGUED</em>
                 </div>
-                <div className="pub-ws-mini">
-                  <span>New Customer Revenue</span>
-                  <strong>64.8% of Orders</strong>
-                  <small>aMER 2.96x · nCAC $38.40</small>
+                <div className="pub-fatigue-row">
+                  <div>
+                    <strong>StackAdapt &middot; CTV_Brand_30s</strong>
+                    <span>Freq 3.8 &middot; CPA +16% over 7d</span>
+                  </div>
+                  <em className="pub-tag-warn mono">WATCH</em>
+                </div>
+                <div className="pub-fatigue-row">
+                  <div>
+                    <strong>YouTube &middot; Product_Demo_Cutdown</strong>
+                    <span>Freq 1.9 &middot; ROAS 5.1x holding steady</span>
+                  </div>
+                  <em className="pub-tag-ok mono">SCALING</em>
                 </div>
               </div>
             </div>
@@ -375,25 +396,33 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
           {heroTab === 'reports' && (
             <div className="pub-ws-alt">
-              <div className="pub-ws-alt-block">
-                <div className="pub-ws-alt-row">
-                  <strong>Live Client Executive Deck</strong>
-                  <span className="pub-reconciled mono">Brand-Matched</span>
+              <div className="pub-deck-preview">
+                <div className="pub-deck-bar">
+                  <div className="pub-deck-brand">
+                    <span className="pub-deck-swatch" />
+                    <div>
+                      <strong>Q4 Executive Growth Brief</strong>
+                      <small>Auto-styled to client brand palette &amp; logo</small>
+                    </div>
+                  </div>
+                  <span className="pub-deck-live mono">LIVE LINK</span>
                 </div>
-                <p className="pub-ws-alt-desc">
-                  Automatically pulls client brand colors and logo, refreshes live on client calls, supports email-gated share links, and exports crisp 16:9 or portrait PDFs.
-                </p>
+                <div className="pub-deck-kpis">
+                  <div><small>Total Reach</small><strong>4.82M</strong></div>
+                  <div><small>Video Views</small><strong>1.14M</strong></div>
+                  <div><small>Verified Rev</small><strong style={{ color: '#4FD8B8' }}>$842K</strong></div>
+                </div>
               </div>
               <div className="pub-ws-alt-grid">
                 <div className="pub-ws-mini">
-                  <span>Interactive Filters</span>
+                  <span>Interactive Controls</span>
                   <strong>Date, Channel &amp; Campaign</strong>
-                  <small>Zero static slide screenshots</small>
+                  <small>Built for live client meetings</small>
                 </div>
                 <div className="pub-ws-mini">
-                  <span>Content Breakdowns</span>
+                  <span>Content Performance</span>
                   <strong>Videos, Shorts &amp; Reels</strong>
-                  <small>Real thumbnails &amp; outbound links</small>
+                  <small>Real thumbnails &amp; outbound clicks</small>
                 </div>
               </div>
             </div>
@@ -419,13 +448,13 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
   return (
     <div className="pub-shell">
-      {/* HIGH-CONTRAST WARM-CREAM HEADER OVER DARK ESPRESSO HERO */}
+      {/* SINGLE-ROW HIGH-CONTRAST WARM-CREAM HEADER OVER DARK ESPRESSO HERO */}
       <header className="pub-header">
         <div className="pub-wrap pub-header-inner">
           <a
             href="/"
             className="pub-logo-link"
-            aria-label="UNO Data — All Your Data In One Place"
+            aria-label="UNO Data | All Your Data In One Place"
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
@@ -435,7 +464,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           >
             <img
               src="/uno-data-logo-light.png"
-              alt="UNO Data — All Your Data In One Place"
+              alt="UNO Data | All Your Data In One Place"
               className="pub-header-logo"
             />
           </a>
@@ -552,23 +581,35 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="pub-paper-card">
                   <div className="pub-matrix-list">
                     <div className="pub-matrix-row">
-                      <strong>27-Source Data Pipelines</strong>
-                      <span>Unified ingestion across ad, DSP, social, commerce &amp; CRM APIs with zero maintenance</span>
+                      <div className="pub-matrix-lead">
+                        <em className="mono">01</em>
+                        <strong>27-Source Data Pipelines</strong>
+                      </div>
+                      <span>Direct OAuth &amp; API ingestion across ad, DSP, social, commerce &amp; CRM accounts with zero per-row fees</span>
                     </div>
                     <div className="pub-matrix-row">
-                      <strong>First-Party Attribution &amp; MER</strong>
-                      <span>True cross-channel contribution, aMER, nCAC, and creative fatigue diagnostics</span>
+                      <div className="pub-matrix-lead">
+                        <em className="mono">02</em>
+                        <strong>First-Party Attribution &amp; MER</strong>
+                      </div>
+                      <span>Reconcile platform-claimed ROAS against verified orders, new-customer CAC, and creative fatigue</span>
                     </div>
                     <div className="pub-matrix-row">
-                      <strong>Live Brand-Matched Client Reports</strong>
-                      <span>Custom-built interactive decks styled to each client with email-gated sharing</span>
+                      <div className="pub-matrix-lead">
+                        <em className="mono">03</em>
+                        <strong>Live Brand-Matched Client Decks</strong>
+                      </div>
+                      <span>Custom-built interactive reports styled to each client's real colors and logo with email-gated links</span>
                     </div>
                     <div className="pub-matrix-row">
-                      <strong>Native MCP AI Layer</strong>
-                      <span>Client-scoped read-only telemetry endpoint ready for your AI agents and workflows</span>
+                      <div className="pub-matrix-lead">
+                        <em className="mono">04</em>
+                        <strong>Native MCP AI Layer</strong>
+                      </div>
+                      <span>Client-scoped read-only endpoint letting any authorized AI assistant query live campaign data</span>
                     </div>
                   </div>
-                  <div className="pub-matrix-tag mono">REPLACES 4 LEGACY TOOLS</div>
+                  <div className="pub-matrix-tag mono">4 SUBSCRIPTIONS CONSOLIDATED INTO UNO DATA</div>
                 </div>
 
                 <div className="pub-espresso-card">
@@ -610,47 +651,111 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             </div>
           </section>
 
-          {/* MULTI-PAGE EXPLORATION GATEWAYS (Warm White #FFFCF8) */}
+          {/* LIVE VISUAL EXAMPLES SHOWCASE (Warm White #FFFCF8) */}
           <section className="pub-section-white">
             <div className="pub-wrap">
               <div className="pub-eyebrow dark">
                 <i className="pub-eyebrow-rule" />
-                <span>EXPLORE THE PLATFORM</span>
+                <span>SEE WHAT UNO DATA PRODUCES</span>
               </div>
-              <h2 className="pub-h2">Built for every layer of agency reporting.</h2>
+              <h2 className="pub-h2">Built for live client meetings, not static exports.</h2>
 
-              <div className="pub-gateway-grid">
-                <article className="pub-gateway-card">
-                  <div className="pub-gw-kicker mono">INTEGRATION CATALOG</div>
-                  <h3>27 Native Connectors</h3>
-                  <p>
-                    Paid search, social, Amazon DSP, Apple Ads, StackAdapt, AdRoll, YouTube, GA4, Shopify, Stripe, HubSpot, Salesforce, and more.
-                  </p>
-                  <button type="button" className="pub-link-btn" onClick={() => navigate('connectors')}>
-                    Browse all 27 connectors <ArrowRight size={14} />
-                  </button>
+              <div className="pub-showcase-grid">
+                {/* Example 1: Brand-Matched Client Deck */}
+                <article className="pub-showcase-card">
+                  <div className="pub-sc-visual pub-sc-deck">
+                    <div className="pub-sc-deck-head">
+                      <span>EXECUTIVE REPORT</span>
+                      <em className="mono">4.6x MER</em>
+                    </div>
+                    <div className="pub-sc-deck-bars">
+                      <i style={{ height: '44%' }} />
+                      <i style={{ height: '62%' }} />
+                      <i style={{ height: '54%' }} />
+                      <i style={{ height: '78%' }} />
+                      <i style={{ height: '70%' }} />
+                      <i className="accent" style={{ height: '94%' }} />
+                    </div>
+                    <div className="pub-sc-deck-foot mono">
+                      <span>Google + Meta + DSP</span>
+                      <span>+24.8% QoQ</span>
+                    </div>
+                  </div>
+                  <div className="pub-sc-body">
+                    <div className="pub-gw-kicker mono">AI REPORT STUDIO</div>
+                    <h3>Brand-Matched Live Decks</h3>
+                    <p>
+                      Pull any client's real colors and logo, prompt custom executive layouts, and share full-width interactive links built for live screen-sharing.
+                    </p>
+                    <button type="button" className="pub-link-btn" onClick={() => navigate('platform')}>
+                      Inspect reporting studio <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </article>
 
-                <article className="pub-gateway-card">
-                  <div className="pub-gw-kicker mono teal">AI INFRASTRUCTURE</div>
-                  <h3>Native MCP Server</h3>
-                  <p>
-                    Query blended performance, creative fatigue, and individual post metrics directly from your AI assistants using scoped read-only keys.
-                  </p>
-                  <button type="button" className="pub-link-btn" onClick={() => navigate('ai-mcp')}>
-                    Explore AI &amp; MCP <ArrowRight size={14} />
-                  </button>
+                {/* Example 2: Individual Video, Short & Reel Performance */}
+                <article className="pub-showcase-card">
+                  <div className="pub-sc-visual pub-sc-media">
+                    <div className="pub-sc-media-item">
+                      <span className="pub-sc-thumb yt">&#9654;</span>
+                      <div>
+                        <strong>Weekly Episode Clip #shorts</strong>
+                        <small>YouTube Short &middot; 94.2K views</small>
+                      </div>
+                      <em className="mono">5.4% ER</em>
+                    </div>
+                    <div className="pub-sc-media-item">
+                      <span className="pub-sc-thumb ig">&#9654;</span>
+                      <div>
+                        <strong>Behind the Scenes Studio Reel</strong>
+                        <small>Instagram Reel &middot; 28.4K views</small>
+                      </div>
+                      <em className="mono">8.7% ER</em>
+                    </div>
+                    <div className="pub-sc-media-item">
+                      <span className="pub-sc-thumb fb">&#9654;</span>
+                      <div>
+                        <strong>Full Q4 Growth Breakdown</strong>
+                        <small>YouTube Video &middot; 48.9K views</small>
+                      </div>
+                      <em className="mono">6.5% ER</em>
+                    </div>
+                  </div>
+                  <div className="pub-sc-body">
+                    <div className="pub-gw-kicker mono teal">CONTENT TELEMETRY</div>
+                    <h3>Ranked Post &amp; Video Cards</h3>
+                    <p>
+                      Surface individual YouTube videos, Shorts, Instagram Reels, and Facebook posts with real thumbnails, engagement rates, and clickable outbound links.
+                    </p>
+                    <button type="button" className="pub-link-btn" onClick={() => navigate('connectors')}>
+                      Browse all 27 connectors <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </article>
 
-                <article className="pub-gateway-card">
-                  <div className="pub-gw-kicker mono">GOVERNANCE</div>
-                  <h3>Read-Only OAuth Vault</h3>
-                  <p>
-                    AES-256-GCM encrypted credentials, strict read-only reporting scopes, client-isolated API keys, and zero third-party data resale.
-                  </p>
-                  <button type="button" className="pub-link-btn" onClick={() => navigate('security')}>
-                    Review security &amp; privacy <ArrowRight size={14} />
-                  </button>
+                {/* Example 3: Live MCP Agent Answer */}
+                <article className="pub-showcase-card">
+                  <div className="pub-sc-visual pub-sc-agent">
+                    <div className="pub-sc-q">
+                      &ldquo;Which channels drove the best verified ROAS last 30 days, and which creatives are fatiguing?&rdquo;
+                    </div>
+                    <div className="pub-sc-a">
+                      <div className="pub-sc-a-head mono">UNO DATA MCP &middot; 2 TOOLS CALLED</div>
+                      <div className="pub-sc-a-line">
+                        Apple Ads (<strong>5.1x</strong>) and Google Ads (<strong>4.8x</strong>) led verified return. Rotate <strong>Meta UGC_Hook_04</strong> (freq 4.9, CTR -34%).
+                      </div>
+                    </div>
+                  </div>
+                  <div className="pub-sc-body">
+                    <div className="pub-gw-kicker mono">NATIVE MCP SERVER</div>
+                    <h3>Ask Your Live Data Anything</h3>
+                    <p>
+                      Connect authorized AI assistants directly to <code>/mcp</code> with client-scoped read-only keys for instant cross-channel answers and diagnostics.
+                    </p>
+                    <button type="button" className="pub-link-btn" onClick={() => navigate('ai-mcp')}>
+                      Explore AI &amp; MCP <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </article>
               </div>
             </div>
@@ -1128,19 +1233,47 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       )}
 
       {/* =================================================================== */}
+      {/* ELEVATED EDITORIAL CTA SPOTLIGHT BAND                               */}
+      {/* =================================================================== */}
+      {page !== 'login' && (
+        <section className="pub-cta-band">
+          <div className="pub-wrap">
+            <div className="pub-cta-spotlight">
+              <div className="pub-cta-copy">
+                <div className="pub-eyebrow">
+                  <i className="pub-eyebrow-rule" />
+                  <span>CONSOLIDATE YOUR REPORTING STACK</span>
+                </div>
+                <h2>
+                  Your marketing data is already out there. Bring it into <em>one workspace.</em>
+                </h2>
+                <p>
+                  Connect 27 native sources, reconcile real storefront revenue against ad spend, and present live brand-matched client decks from one unified platform.
+                </p>
+              </div>
+              <div className="pub-cta-actions-col">
+                <div className="pub-cta-btn-group">
+                  <button type="button" className="pub-btn-coral pub-btn-lg" onClick={() => navigate('login')}>
+                    Sign In to Workspace <ArrowRight size={15} />
+                  </button>
+                  <button type="button" className="pub-btn-outline-dark pub-btn-lg" onClick={() => navigate('connectors')}>
+                    Browse {CONNECTOR_LIST.length} Connectors
+                  </button>
+                </div>
+                <div className="pub-cta-trust mono">
+                  AES-256-GCM Encrypted &middot; Read-Only OAuth &middot; Zero Per-Row Fees
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================== */}
       {/* STRUCTURED 5-COLUMN ENTERPRISE FOOTER                               */}
       {/* =================================================================== */}
       <footer className="pub-footer">
         <div className="pub-wrap">
-          {page !== 'login' && (
-            <div className="pub-footer-cta">
-              <h2>All your marketing data, ready in one workspace.</h2>
-              <button type="button" className="pub-btn-coral pub-btn-lg" onClick={() => navigate('login')}>
-                Sign In to Workspace <ArrowRight size={15} />
-              </button>
-            </div>
-          )}
-
           <div className="pub-footer-grid">
             <div className="pub-footer-brand">
               <a
@@ -1154,7 +1287,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               >
                 <img
                   src="/uno-data-logo-dark.png"
-                  alt="UNO Data — All Your Data In One Place"
+                  alt="UNO Data | All Your Data In One Place"
                   className="pub-footer-logo"
                 />
               </a>
