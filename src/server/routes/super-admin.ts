@@ -40,6 +40,30 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
     }
   });
 
+  router.delete('/workspaces/:id', async (req, res) => {
+    try {
+      const targetId = req.params.id;
+      if (targetId === 'ws_default') {
+        return res.status(400).json({ error: 'The primary UNO Workspace cannot be deleted.' });
+      }
+      const deleted = await repo.auth.deleteWorkspace(targetId);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Workspace not found.' });
+      }
+
+      const auth = req.auth!;
+      if (auth.sessionId && auth.workspaceId === targetId) {
+        await repo.auth.updateSessionWorkspace(auth.sessionId, 'ws_default');
+      }
+
+      const status = await buildAuthStatus(req, repo, config);
+      return res.json({ ok: true, deletedWorkspaceId: targetId, auth: status });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete workspace';
+      return res.status(msg.includes('cannot be deleted') ? 400 : 500).json({ error: msg });
+    }
+  });
+
   router.patch('/users/:id', async (req, res) => {
     try {
       const parsed = updateUserAdminSchema.safeParse(req.body);

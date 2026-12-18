@@ -319,6 +319,29 @@ export class AuthRepository {
     return this.getWorkspaceById(workspaceId, 'owner');
   }
 
+  async deleteWorkspace(workspaceId: string): Promise<boolean> {
+    if (workspaceId === DEFAULT_WORKSPACE_ID) {
+      throw new Error('The primary UNO Workspace cannot be deleted.');
+    }
+    const check = await this.db.query<{ id: string }>('SELECT id FROM workspaces WHERE id = $1 LIMIT 1', [workspaceId]);
+    if (!check.rows[0]) return false;
+
+    // Delete all tenant-scoped resources cleanly (connections & dashboards cascade metrics, orders, shares, OTPs)
+    await this.db.query('DELETE FROM connections WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM destinations WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM schedules WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM sync_runs WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM api_keys WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM oauth_states WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM dashboards WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM llm_providers WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('DELETE FROM survey_responses WHERE workspace_id = $1', [workspaceId]);
+    await this.db.query('UPDATE user_sessions SET active_workspace_id = NULL WHERE active_workspace_id = $1', [workspaceId]);
+
+    const res = await this.db.query('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
+    return res.rowCount > 0;
+  }
+
   async listUserWorkspaces(userId: string): Promise<WorkspaceSummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT w.*, wm.role, wm.client_scope,

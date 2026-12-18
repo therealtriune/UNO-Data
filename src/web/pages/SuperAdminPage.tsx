@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -10,20 +11,24 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import type { AuthStatusResponse, SuperAdminOverviewData } from '../../shared/types';
+import type { AuthStatusResponse, SuperAdminOverviewData, SuperAdminWorkspaceRow } from '../../shared/types';
 import { api } from '../api';
 
 interface SuperAdminPageProps {
   auth: AuthStatusResponse;
   onWorkspaceSwitched: (nextAuth: AuthStatusResponse) => Promise<void>;
+  onAuthUpdated: (nextAuth: AuthStatusResponse) => void;
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
 export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   auth,
   onWorkspaceSwitched,
+  onAuthUpdated,
   onToast,
 }) => {
   const [data, setData] = useState<SuperAdminOverviewData | null>(null);
@@ -31,6 +36,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const [wsQuery, setWsQuery] = useState('');
   const [userQuery, setUserQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SuperAdminWorkspaceRow | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -78,6 +85,28 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
       onToast(`Now inspecting workspace "${name}".`, 'success');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to switch workspace', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmDeleteWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    if (deleteConfirmText.trim() !== deleteTarget.name.trim()) {
+      onToast('Type the exact workspace name to confirm deletion.', 'error');
+      return;
+    }
+    setBusyId(deleteTarget.id);
+    try {
+      const res = await api.superAdminDeleteWorkspace(deleteTarget.id);
+      onAuthUpdated(res.auth);
+      onToast(`Deleted workspace "${deleteTarget.name}".`, 'success');
+      setDeleteTarget(null);
+      setDeleteConfirmText('');
+      await loadOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to delete workspace', 'error');
     } finally {
       setBusyId(null);
     }
@@ -145,7 +174,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
               <Building2 size={17} /> All Workspaces ({filteredWorkspaces.length})
             </h2>
             <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-              Inspect any customer workspace with full visibility across connections, data, and dashboards.
+              Inspect or remove any non-primary workspace across the platform.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -174,18 +203,19 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 <th>Sources</th>
                 <th>Dashboards</th>
                 <th>Created</th>
-                <th style={{ textAlign: 'right' }}>Action</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredWorkspaces.map((w) => {
                 const isActive = auth.activeWorkspace?.id === w.id;
+                const isPrimary = w.id === 'ws_default';
                 return (
                   <tr key={w.id}>
                     <td>
                       <div style={{ fontWeight: 600 }}>
                         {w.name}
-                        {w.id === 'ws_default' && (
+                        {isPrimary && (
                           <span className="badge badge-ok" style={{ marginLeft: 8 }}>Primary</span>
                         )}
                       </div>
@@ -208,19 +238,36 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                       {new Date(w.createdAt).toLocaleDateString()}
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      {isActive ? (
-                        <span className="badge badge-ok">Active</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={busyId === w.id || !auth.user}
-                          title={!auth.user ? 'Claim your Super Admin email account first' : `Inspect ${w.name}`}
-                          onClick={() => handleInspectWorkspace(w.id, w.name)}
-                        >
-                          Inspect <ArrowRight size={13} />
-                        </button>
-                      )}
+                      <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        {isActive ? (
+                          <span className="badge badge-ok">Active</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={busyId === w.id || !auth.user}
+                            title={!auth.user ? 'Claim your Super Admin email account first' : `Inspect ${w.name}`}
+                            onClick={() => handleInspectWorkspace(w.id, w.name)}
+                          >
+                            Inspect <ArrowRight size={13} />
+                          </button>
+                        )}
+                        {!isPrimary && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={busyId === w.id}
+                            title={`Delete ${w.name}`}
+                            style={{ color: 'var(--status-err)' }}
+                            onClick={() => {
+                              setDeleteTarget(w);
+                              setDeleteConfirmText('');
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -339,6 +386,75 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           </table>
         </div>
       </section>
+
+      {/* DELETE WORKSPACE CONFIRMATION MODAL */}
+      {deleteTarget && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Workspace">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3 style={{ color: 'var(--status-err)' }}>
+                <AlertTriangle size={16} /> Delete Workspace
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmText('');
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleConfirmDeleteWorkspace}
+              style={{ display: 'flex', flexDirection: 'column', gap: 13, marginTop: 12 }}
+            >
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                This permanently deletes <strong>{deleteTarget.name}</strong> along with{' '}
+                <strong>{deleteTarget.connectionCount}</strong> data source{deleteTarget.connectionCount === 1 ? '' : 's'},{' '}
+                <strong>{deleteTarget.dashboardCount}</strong> dashboard{deleteTarget.dashboardCount === 1 ? '' : 's'},{' '}
+                all synced metrics, API keys, and team memberships inside it. This action cannot be undone.
+              </p>
+              <div className="field-group">
+                <label className="field-label" htmlFor="sa-delete-ws-confirm">
+                  Type <strong>{deleteTarget.name}</strong> to confirm
+                </label>
+                <input
+                  id="sa-delete-ws-confirm"
+                  type="text"
+                  className="input"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder={deleteTarget.name}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteConfirmText('');
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ background: 'var(--status-err)', borderColor: 'var(--status-err)' }}
+                  disabled={busyId === deleteTarget.id || deleteConfirmText.trim() !== deleteTarget.name.trim()}
+                >
+                  <Trash2 size={14} /> {busyId === deleteTarget.id ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

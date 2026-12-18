@@ -152,6 +152,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  deleteCurrentWorkspace: () =>
+    request<{ ok: boolean; deletedWorkspaceId: string; auth: AuthStatusResponse }>('/api/workspaces/current', {
+      method: 'DELETE',
+    }),
   switchWorkspace: (workspaceId: string) =>
     request<{ ok: boolean; auth: AuthStatusResponse }>('/api/workspaces/switch', {
       method: 'POST',
@@ -208,6 +212,11 @@ export const api = {
     request<{ ok: boolean; auth: AuthStatusResponse }>(
       `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}/switch`,
       { method: 'POST' }
+    ),
+  superAdminDeleteWorkspace: (workspaceId: string) =>
+    request<{ ok: boolean; deletedWorkspaceId: string; auth: AuthStatusResponse }>(
+      `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: 'DELETE' }
     ),
   superAdminUpdateUser: (userId: string, patch: { isSuperAdmin?: boolean; emailVerified?: boolean }) =>
     request<{ ok: boolean; user: UserSummary }>(`/api/super-admin/users/${encodeURIComponent(userId)}`, {

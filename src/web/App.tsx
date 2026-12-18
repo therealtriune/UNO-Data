@@ -1167,7 +1167,12 @@ const WorkspaceApp: React.FC = () => {
           )}
 
           {activeTab === 'team' && (
-            <TeamPage auth={authState} onAuthRefresh={refreshAuthStatus} onToast={pushToast} />
+            <TeamPage
+              auth={authState}
+              onAuthRefresh={refreshAuthStatus}
+              onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
+              onToast={pushToast}
+            />
           )}
 
           {activeTab === 'settings' && !isClientPortal && isAdminOrOwner && (
@@ -1185,6 +1190,10 @@ const WorkspaceApp: React.FC = () => {
             <SuperAdminPage
               auth={authState}
               onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
+              onAuthUpdated={(nextAuth) => {
+                setAuthState({ checked: true, ...nextAuth });
+                void loadAll(nextAuth);
+              }}
               onToast={pushToast}
             />
           )}

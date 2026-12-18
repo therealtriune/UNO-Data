@@ -95,6 +95,47 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
     }
   });
 
+  router.delete('/current', async (req, res) => {
+    try {
+      const auth = req.auth!;
+      if (auth.role !== 'owner' && !auth.isSuperAdmin) {
+        return res.status(403).json({ error: 'Only a Workspace Owner can delete a workspace.' });
+      }
+      if (auth.workspaceId === 'ws_default') {
+        return res.status(400).json({ error: 'The primary UNO Workspace cannot be deleted.' });
+      }
+
+      const userWorkspaces = auth.userId ? await repo.auth.listUserWorkspaces(auth.userId) : [];
+      const remaining = userWorkspaces.filter((w) => w.id !== auth.workspaceId);
+      if (!auth.isSuperAdmin && remaining.length === 0) {
+        return res.status(400).json({
+          error: 'You cannot delete your only workspace. Create another workspace first.',
+        });
+      }
+
+      const deletedId = auth.workspaceId;
+      const deleted = await repo.auth.deleteWorkspace(deletedId);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Workspace not found.' });
+      }
+
+      const nextWorkspaceId =
+        remaining.find((w) => w.id === 'ws_default')?.id ||
+        remaining[0]?.id ||
+        'ws_default';
+
+      if (auth.sessionId) {
+        await repo.auth.updateSessionWorkspace(auth.sessionId, nextWorkspaceId);
+      }
+
+      const status = await buildAuthStatus(req, repo, config);
+      return res.json({ ok: true, deletedWorkspaceId: deletedId, auth: status });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete workspace';
+      return res.status(msg.includes('cannot be deleted') ? 400 : 500).json({ error: msg });
+    }
+  });
+
   router.post('/switch', async (req, res) => {
     try {
       const auth = req.auth!;

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Check,
   Copy,
@@ -10,6 +11,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   AuthStatusResponse,
@@ -22,6 +24,7 @@ import { api } from '../api';
 interface TeamPageProps {
   auth: AuthStatusResponse;
   onAuthRefresh: () => Promise<void>;
+  onWorkspaceSwitched: (nextAuth: AuthStatusResponse) => Promise<void>;
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
@@ -53,9 +56,18 @@ const ROLE_META: Record<WorkspaceRole, { label: string; desc: string; badgeClass
   },
 };
 
-export const TeamPage: React.FC<TeamPageProps> = ({ auth, onAuthRefresh, onToast }) => {
+export const TeamPage: React.FC<TeamPageProps> = ({
+  auth,
+  onAuthRefresh,
+  onWorkspaceSwitched,
+  onToast,
+}) => {
   const isClientUser = auth.role === 'client' && !auth.isSuperAdmin;
   const canManageTeam = auth.role === 'owner' || auth.role === 'admin' || auth.isSuperAdmin;
+  const canDeleteWorkspace =
+    (auth.role === 'owner' || auth.isSuperAdmin) &&
+    Boolean(auth.activeWorkspace) &&
+    auth.activeWorkspace?.id !== 'ws_default';
 
   // Workspace team state
   const [members, setMembers] = useState<WorkspaceMemberSummary[]>([]);
@@ -63,10 +75,13 @@ export const TeamPage: React.FC<TeamPageProps> = ({ auth, onAuthRefresh, onToast
   const [availableClients, setAvailableClients] = useState<string[]>([]);
   const [loadingTeam, setLoadingTeam] = useState(false);
 
-  // Workspace settings state
+  // Workspace settings & deletion state
   const [wsName, setWsName] = useState(auth.activeWorkspace?.name || '');
   const [wsBrandColor, setWsBrandColor] = useState(auth.activeWorkspace?.brandColor || '#1F6B5C');
   const [savingWs, setSavingWs] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingWs, setDeletingWs] = useState(false);
 
   // Invite form state
   const [inviteEmail, setInviteEmail] = useState('');
@@ -768,6 +783,108 @@ export const TeamPage: React.FC<TeamPageProps> = ({ auth, onAuthRefresh, onToast
               </div>
             </form>
           </section>
+        </div>
+      )}
+
+      {/* DANGER ZONE: DELETE WORKSPACE (OWNERS / SUPER ADMINS ON NON-PRIMARY WORKSPACES) */}
+      {!isClientUser && canDeleteWorkspace && auth.activeWorkspace && (
+        <section
+          className="card"
+          style={{ borderColor: 'rgba(196, 59, 46, 0.28)', background: '#fffaf9' }}
+        >
+          <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--status-err)' }}>
+                <AlertTriangle size={17} /> Danger Zone
+              </h2>
+              <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                Permanently delete <strong>{auth.activeWorkspace.name}</strong> and all connections, metrics, dashboards, API keys, and team memberships inside it.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ background: 'var(--status-err)', borderColor: 'var(--status-err)' }}
+              onClick={() => {
+                setDeleteConfirmText('');
+                setDeleteModalOpen(true);
+              }}
+            >
+              <Trash2 size={14} /> Delete Workspace
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* DELETE WORKSPACE CONFIRMATION MODAL */}
+      {deleteModalOpen && auth.activeWorkspace && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Workspace">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3 style={{ color: 'var(--status-err)' }}>
+                <AlertTriangle size={16} /> Delete Workspace
+              </h3>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteModalOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!auth.activeWorkspace) return;
+                if (deleteConfirmText.trim() !== auth.activeWorkspace.name.trim()) {
+                  onToast('Type the exact workspace name to confirm deletion.', 'error');
+                  return;
+                }
+                setDeletingWs(true);
+                try {
+                  const deletedName = auth.activeWorkspace.name;
+                  const res = await api.deleteCurrentWorkspace();
+                  setDeleteModalOpen(false);
+                  setDeleteConfirmText('');
+                  await onWorkspaceSwitched(res.auth);
+                  onToast(`Deleted workspace "${deletedName}".`, 'success');
+                } catch (err) {
+                  onToast(err instanceof Error ? err.message : 'Failed to delete workspace', 'error');
+                } finally {
+                  setDeletingWs(false);
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 13, marginTop: 12 }}
+            >
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                This permanently deletes <strong>{auth.activeWorkspace.name}</strong> along with every connected data source, synced metric row, dashboard, destination, schedule, API key, and member assignment inside it. This action cannot be undone.
+              </p>
+              <div className="field-group">
+                <label className="field-label" htmlFor="team-delete-ws-confirm">
+                  Type <strong>{auth.activeWorkspace.name}</strong> to confirm
+                </label>
+                <input
+                  id="team-delete-ws-confirm"
+                  type="text"
+                  className="input"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder={auth.activeWorkspace.name}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setDeleteModalOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ background: 'var(--status-err)', borderColor: 'var(--status-err)' }}
+                  disabled={deletingWs || deleteConfirmText.trim() !== auth.activeWorkspace.name.trim()}
+                >
+                  <Trash2 size={14} /> {deletingWs ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

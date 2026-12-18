@@ -452,5 +452,39 @@ describe('Multi-Tenant Auth, Workspaces, RBAC, Client Portals & Super Admin', ()
       .send({ workspaceId: 'ws_default' });
     expect(switchBack.status).toBe(200);
     expect(switchBack.body.auth.activeWorkspace.id).toBe('ws_default');
+
+    // Primary ws_default cannot be deleted
+    const delPrimary = await request(app)
+      .delete('/api/super-admin/workspaces/ws_default')
+      .set('Cookie', founderCookie);
+    expect(delPrimary.status).toBe(400);
+
+    // Owner creates a disposable secondary workspace and deletes it via DELETE /api/workspaces/current
+    const tempWsRes = await request(app)
+      .post('/api/workspaces')
+      .set('Cookie', founderCookie)
+      .send({ name: 'Disposable Sandbox Workspace' });
+    expect(tempWsRes.status).toBe(201);
+    const tempWsId = tempWsRes.body.workspace.id as string;
+
+    const delCurrentRes = await request(app)
+      .delete('/api/workspaces/current')
+      .set('Cookie', founderCookie);
+    expect(delCurrentRes.status).toBe(200);
+    expect(delCurrentRes.body.deletedWorkspaceId).toBe(tempWsId);
+    expect(delCurrentRes.body.auth.activeWorkspace.id).toBe('ws_default');
+
+    // Super Admin deletes Agency Beta cleanly without touching ws_default data
+    const delBetaRes = await request(app)
+      .delete(`/api/super-admin/workspaces/${betaWs.id}`)
+      .set('Cookie', founderCookie);
+    expect(delBetaRes.status).toBe(200);
+    expect(delBetaRes.body.deletedWorkspaceId).toBe(betaWs.id);
+
+    // Confirm ws_default legacy connection is still untouched
+    const stillIntact = await request(app).get('/api/connections').set('Cookie', founderCookie);
+    expect(stillIntact.status).toBe(200);
+    expect(stillIntact.body.connections).toHaveLength(1);
+    expect(stillIntact.body.connections[0].name).toBe('Legacy UNO Meta Account');
   });
 });
