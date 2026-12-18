@@ -49,6 +49,7 @@ describe('UNO Data P0 Security Hardening', () => {
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 

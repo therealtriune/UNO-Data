@@ -50,6 +50,7 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 

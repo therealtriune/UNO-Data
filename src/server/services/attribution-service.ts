@@ -25,6 +25,8 @@ export const PAID_MEDIA_SOURCES: readonly ConnectorId[] = [
   'snapchat_ads',
   'reddit_ads',
   'amazon_ads',
+  'adroll',
+  'stackadapt',
 ];
 
 export const COMMERCE_SOURCES: readonly ConnectorId[] = ['shopify', 'woocommerce', 'stripe'];
@@ -39,6 +41,8 @@ export const CONNECTOR_TO_CHANNEL: Record<string, string> = {
   snapchat_ads: 'Snapchat Ads',
   reddit_ads: 'Reddit Ads',
   amazon_ads: 'Amazon Ads',
+  adroll: 'AdRoll',
+  stackadapt: 'StackAdapt',
 };
 
 const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
@@ -51,6 +55,8 @@ const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
   'Snapchat Ads': 'snapchat_ads',
   'Reddit Ads': 'reddit_ads',
   'Amazon Ads': 'amazon_ads',
+  AdRoll: 'adroll',
+  StackAdapt: 'stackadapt',
 };
 
 function safeDiv(num: number, den: number, multiplier = 1, digits = 2): number {

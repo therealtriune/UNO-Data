@@ -14,6 +14,8 @@ export type ConnectorId =
   | 'snapchat_ads'
   | 'reddit_ads'
   | 'amazon_ads'
+  | 'adroll'
+  | 'stackadapt'
   | 'shopify'
   | 'woocommerce'
   | 'stripe'

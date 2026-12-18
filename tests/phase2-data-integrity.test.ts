@@ -55,6 +55,7 @@ describe('UNO Data Phase 2: Data Accuracy, FX, Rollups, Warehouse Parity & HA Sc
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 

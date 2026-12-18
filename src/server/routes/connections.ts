@@ -291,6 +291,8 @@ export function createConnectionsRouter(
         else if (conn.connectorId === 'youtube_analytics') credPatch.channelId = accountId;
         else if (conn.connectorId === 'meta_organic') credPatch.pageId = accountId;
         else if (conn.connectorId === 'amazon_ads') credPatch.profileId = accountId;
+        else if (conn.connectorId === 'adroll') credPatch.advertisableEid = accountId;
+        else if (conn.connectorId === 'stackadapt') credPatch.advertiserId = accountId;
         else if (conn.connectorId === 'google_ads') credPatch.customerId = accountId;
         else if (conn.connectorId === 'tiktok_ads') credPatch.advertiserId = accountId;
         else if (conn.connectorId === 'shopify') credPatch.shopDomain = accountId;

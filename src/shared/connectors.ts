@@ -551,6 +551,41 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     defaultLookbackDays: 30,
     docsUrl: 'https://advertising.amazon.com/API/docs/en-us/reporting/v3/overview',
   },
+  adroll: {
+    id: 'adroll',
+    name: 'AdRoll',
+    shortName: 'AdRoll',
+    category: 'paid_media',
+    description: 'Daily retargeting, display, and ABM campaign spend, impressions, clicks, view-through & click-through conversions, and attributed revenue via NextRoll GraphQL Reporting API.',
+    color: '#00AEEF',
+    supportsOAuth: true,
+    supportsToken: true,
+    oauthEnvVars: ['ADROLL_CLIENT_ID', 'ADROLL_CLIENT_SECRET'],
+    manualFields: [
+      { key: 'personalAccessToken', label: 'AdRoll Personal Access Token', placeholder: 'Paste Personal Access Token', secret: true, required: true, helpText: 'Generated in your AdRoll / NextRoll Developer Portal.' },
+      { key: 'apiKey', label: 'Consumer API Key', placeholder: 'Paste Consumer Key (apikey)', secret: true, required: true },
+      { key: 'advertisableEid', label: 'Advertisable EID (optional)', placeholder: '1B7FE86503D853E1BBA3EE', required: false, helpText: 'Leave blank to auto-discover your first Advertisable.' },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://developers.adroll.com/guide/fetch-metrics',
+  },
+  stackadapt: {
+    id: 'stackadapt',
+    name: 'StackAdapt',
+    shortName: 'StackAdapt',
+    category: 'paid_media',
+    description: 'Daily programmatic native, display, video, CTV, and audio campaign spend, impressions, reach, clicks, engagements, video completions, and conversion revenue via StackAdapt GraphQL API.',
+    color: '#0052FF',
+    supportsOAuth: false,
+    supportsToken: true,
+    oauthEnvVars: [],
+    manualFields: [
+      { key: 'apiKey', label: 'StackAdapt GraphQL API Token', placeholder: 'Paste GraphQL API Token', secret: true, required: true, helpText: 'Request a GraphQL API token from your StackAdapt account manager or support (legacy REST keys are deprecated).' },
+      { key: 'advertiserId', label: 'Advertiser ID (optional)', placeholder: 'Leave blank for all accessible advertisers', required: false },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://www.stackadapt.com/enterprise-api-solution',
+  },
 };
 
 export const CONNECTOR_LIST: ConnectorDefinition[] = Object.values(CONNECTOR_DEFINITIONS);

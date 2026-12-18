@@ -60,7 +60,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   sources: {
     title: 'Data Sources',
-    subtitle: 'Connect 23 paid media, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
+    subtitle: 'Connect 25 paid media, programmatic DSP, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
   },
   api: {
     title: 'API & Query Explorer',

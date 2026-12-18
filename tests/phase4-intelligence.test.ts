@@ -50,6 +50,7 @@ describe('UNO Data Phase 4: HDYHAU Survey Webhooks, Anomaly/Pacing Digests & Mer
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 

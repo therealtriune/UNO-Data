@@ -39,6 +39,7 @@ describe('UNO Data full API integration', () => {
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 
@@ -362,7 +363,7 @@ describe('UNO Data full API integration', () => {
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 
-  it('syncs and queries all 9 expanded agency connectors in sandbox mode', async () => {
+  it('syncs and queries all 11 expanded agency connectors in sandbox mode', async () => {
     const expandedConnectors = [
       'mailchimp',
       'meta_organic',
@@ -373,6 +374,8 @@ describe('UNO Data full API integration', () => {
       'snapchat_ads',
       'reddit_ads',
       'amazon_ads',
+      'adroll',
+      'stackadapt',
     ] as const;
 
     for (const connectorId of expandedConnectors) {

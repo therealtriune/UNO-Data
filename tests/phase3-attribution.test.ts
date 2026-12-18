@@ -51,6 +51,7 @@ describe('UNO Data Phase 3: Attribution Lite (MER/aMER/nCAC, UTM Orders & Creati
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 

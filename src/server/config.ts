@@ -29,6 +29,7 @@ export interface AppConfig {
     snapchat: { clientId?: string; clientSecret?: string };
     reddit: { clientId?: string; clientSecret?: string };
     amazonAds: { clientId?: string; clientSecret?: string };
+    adroll: { clientId?: string; clientSecret?: string };
   };
 }
 
@@ -107,6 +108,10 @@ export function loadConfig(): AppConfig {
         clientId: process.env.AMAZON_ADS_CLIENT_ID?.trim(),
         clientSecret: process.env.AMAZON_ADS_CLIENT_SECRET?.trim(),
       },
+      adroll: {
+        clientId: process.env.ADROLL_CLIENT_ID?.trim(),
+        clientSecret: process.env.ADROLL_CLIENT_SECRET?.trim(),
+      },
     },
   };
 }
@@ -145,12 +150,15 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.reddit.clientId && config.oauth.reddit.clientSecret);
     case 'amazon_ads':
       return Boolean(config.oauth.amazonAds.clientId && config.oauth.amazonAds.clientSecret);
+    case 'adroll':
+      return Boolean(config.oauth.adroll.clientId && config.oauth.adroll.clientSecret);
     case 'shopify':
       return Boolean(config.oauth.shopify.clientId && config.oauth.shopify.clientSecret);
     case 'hubspot':
       return Boolean(config.oauth.hubspot.clientId && config.oauth.hubspot.clientSecret);
     case 'salesforce':
       return Boolean(config.oauth.salesforce.clientId && config.oauth.salesforce.clientSecret);
+    case 'stackadapt':
     case 'woocommerce':
     case 'stripe':
     case 'klaviyo':

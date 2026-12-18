@@ -369,6 +369,22 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'amz_sp_cat', name: 'Sponsored Products: Category Conquest', adgroup: 'Phrase & ASIN Targets', ad: 'B0UNO002', channel: 'Retail Media', dailySpend: 240, ctr: 0.0052, cpc: 1.18, cvr: 0.098, aov: 74 },
     ],
   },
+  adroll: {
+    accountId: '1B7FE86503D853E1BBA3EE',
+    accountName: 'UNO Display & ABM (AdRoll)',
+    campaigns: [
+      { id: 'adr_cmp_1', name: 'Web Retargeting: Cart & Pricing Visitors', adgroup: '30d High Intent', ad: 'Dynamic_Banner_300x250', channel: 'Programmatic Display', dailySpend: 135, ctr: 0.0062, cpc: 1.45, cvr: 0.056, aov: 245 },
+      { id: 'adr_cmp_2', name: 'ABM Display: Target Account List', adgroup: 'Enterprise Decision Makers', ad: 'ABM_Display_728x90', channel: 'Programmatic Display', dailySpend: 95, ctr: 0.0044, cpc: 1.92, cvr: 0.038, aov: 410 },
+    ],
+  },
+  stackadapt: {
+    accountId: 'sa_adv_4821',
+    accountName: 'UNO Programmatic Seat (StackAdapt)',
+    campaigns: [
+      { id: 'sa_cmp_1', name: 'CTV & Video Awareness: Regional Reach', adgroup: 'Connected TV 15s/30s', ad: 'CTV_Brand_Spot_30s', channel: 'Programmatic DSP', dailySpend: 260, ctr: 0.0038, cpc: 2.15, cvr: 0.028, aov: 310 },
+      { id: 'sa_cmp_2', name: 'Native Content & Display Retargeting', adgroup: 'Contextual + Site Visitors', ad: 'Native_Editorial_01', channel: 'Programmatic DSP', dailySpend: 145, ctr: 0.0081, cpc: 1.12, cvr: 0.052, aov: 265 },
+    ],
+  },
 };
 
 export function generateDemoMetrics(

@@ -40,6 +40,7 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
       snapchat: {},
       reddit: {},
       amazonAds: {},
+      adroll: {},
     },
   };
 
