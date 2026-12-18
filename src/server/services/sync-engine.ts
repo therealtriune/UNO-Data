@@ -6,6 +6,7 @@ import { syncToGoogleSheets, testGoogleSheetsDestination } from '../destinations
 import { syncToPostgres, testPostgresDestination } from '../destinations/postgres.js';
 import { syncToBigQuery, testBigQueryDestination } from '../destinations/bigquery.js';
 import { QueryService } from './query-service.js';
+import { AnomalyAndMmmService } from './anomaly-service.js';
 
 const WAREHOUSE_EXPORT_FIELDS = [
   'date',
@@ -173,6 +174,16 @@ export class SyncEngine {
     }
 
     return expiring;
+  }
+
+  private anomalyService?: AnomalyAndMmmService;
+
+  async sendDailyAnomalyDigest(): Promise<{ sent: boolean; anomalyCount: number; reason?: string }> {
+    if (!this.anomalyService) {
+      this.anomalyService = new AnomalyAndMmmService(this.repo);
+    }
+    const res = await this.anomalyService.sendAnomalyDigest(this.config, { force: false });
+    return { sent: res.sent, anomalyCount: res.anomalyCount, reason: res.reason };
   }
 
   private async notifySyncFailure(payload: {

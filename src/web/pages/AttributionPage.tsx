@@ -1,14 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  Download,
   Flame,
+  MessageSquare,
   RefreshCw,
+  Send,
   ShieldCheck,
   Target,
   TrendingUp,
 } from 'lucide-react';
 import { DATE_PRESETS } from '../../shared/fields';
-import type { AttributionSummaryData, CreativeFatigueData } from '../../shared/types';
+import type {
+  AnomalyAndPacingData,
+  AttributionSummaryData,
+  CreativeFatigueData,
+} from '../../shared/types';
 import { api, formatCurrency, formatDecimal, formatNumber } from '../api';
 
 interface Props {
@@ -133,7 +141,12 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<AttributionSummaryData | null>(null);
   const [fatigue, setFatigue] = useState<CreativeFatigueData | null>(null);
-  const [tableTab, setTableTab] = useState<'channels' | 'campaigns' | 'fatigue'>('channels');
+  const [anomalies, setAnomalies] = useState<AnomalyAndPacingData | null>(null);
+  const [sendingDigest, setSendingDigest] = useState(false);
+  const [surveyAnswer, setSurveyAnswer] = useState('');
+  const [surveyRevenue, setSurveyRevenue] = useState('');
+  const [submittingSurvey, setSubmittingSurvey] = useState(false);
+  const [tableTab, setTableTab] = useState<'channels' | 'campaigns' | 'surveys' | 'fatigue' | 'anomalies'>('channels');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -142,18 +155,72 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
         client: selectedClient,
         reportingCurrency: reportingCurrency || undefined,
       };
-      const [attrRes, fatRes] = await Promise.all([
+      const [attrRes, fatRes, anomRes] = await Promise.all([
         api.getAttributionSummary(datePreset, filters),
         api.getCreativeFatigue(datePreset, filters),
+        api.getAnomaliesAndPacing(filters),
       ]);
       setSummary(attrRes);
       setFatigue(fatRes);
+      setAnomalies(anomRes);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load Attribution Lite data', 'error');
     } finally {
       setLoading(false);
     }
   }, [datePreset, selectedClient, reportingCurrency, onToast]);
+
+  const handleDownloadMmmCsv = () => {
+    const params = new URLSearchParams({
+      date_preset: datePreset === 'last_7d' || datePreset === 'last_14d' ? 'last_90d' : datePreset,
+      granularity: 'weekly',
+      format: 'csv',
+    });
+    if (selectedClient !== 'all') params.set('client', selectedClient);
+    if (reportingCurrency) params.set('reporting_currency', reportingCurrency);
+    window.open(`/api/attribution/mmm-export?${params.toString()}`, '_blank', 'noopener');
+  };
+
+  const handleSendDigest = async () => {
+    setSendingDigest(true);
+    try {
+      const res = await api.sendAnomalyDigest({
+        force: true,
+        clients: selectedClient !== 'all' ? [selectedClient] : undefined,
+      });
+      if (res.sent) {
+        onToast(`Anomaly & pacing digest sent (${res.anomalyCount} alerts).`, 'success');
+      } else {
+        onToast(res.reason || 'Digest not sent.', 'error');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to send digest', 'error');
+    } finally {
+      setSendingDigest(false);
+    }
+  };
+
+  const handleTestSurveySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!surveyAnswer.trim()) return;
+    setSubmittingSurvey(true);
+    try {
+      const res = await api.ingestSurveyResponse({
+        clientName: selectedClient !== 'all' ? selectedClient : undefined,
+        answer: surveyAnswer.trim(),
+        orderRevenue: surveyRevenue ? Number(surveyRevenue) : undefined,
+        sourcePlatform: 'admin_test',
+      });
+      onToast(`Logged response under "${res.channels[0] || 'Other'}".`, 'success');
+      setSurveyAnswer('');
+      setSurveyRevenue('');
+      void loadData();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save survey response', 'error');
+    } finally {
+      setSubmittingSurvey(false);
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -241,9 +308,19 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
           )}
         </div>
 
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadData()} disabled={loading}>
-          <RefreshCw size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleDownloadMmmCsv}
+            title="Download wide-format weekly CSV ready for Google Meridian or Meta Robyn"
+          >
+            <Download size={14} /> Export MMM CSV
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadData()} disabled={loading}>
+            <RefreshCw size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
       {/* Empty Commerce Guidance */}
@@ -394,10 +471,24 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
           </button>
           <button
             type="button"
+            className={`btn btn-sm ${tableTab === 'surveys' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setTableTab('surveys')}
+          >
+            <MessageSquare size={14} /> Self-Reported HDYHAU ({summary?.surveyAttribution?.totalResponses || 0})
+          </button>
+          <button
+            type="button"
             className={`btn btn-sm ${tableTab === 'fatigue' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTableTab('fatigue')}
           >
             <Flame size={14} /> Creative Fatigue Radar ({fatigue?.summary.fatiguedCount || 0} critical)
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${tableTab === 'anomalies' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setTableTab('anomalies')}
+          >
+            <Bell size={14} /> Anomalies &amp; Pacing ({anomalies?.summary.totalCount || 0})
           </button>
         </div>
 
@@ -586,6 +677,195 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {tableTab === 'surveys' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Self-Reported Channel (HDYHAU)</th>
+                    <th style={{ textAlign: 'right' }}>Responses</th>
+                    <th style={{ textAlign: 'right' }}>Share %</th>
+                    <th style={{ textAlign: 'right' }}>New Customers</th>
+                    <th style={{ textAlign: 'right' }}>Attributed Revenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(summary?.surveyAttribution?.byChannel || []).map((row) => (
+                    <tr key={row.channel}>
+                      <td style={{ fontWeight: 600 }}>{row.channel}</td>
+                      <td style={{ textAlign: 'right' }}>{formatNumber(row.responses)}</td>
+                      <td style={{ textAlign: 'right' }}>{row.sharePct.toFixed(1)}%</td>
+                      <td style={{ textAlign: 'right' }}>{formatNumber(row.newCustomerResponses)}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(row.attributedRevenue)}</td>
+                    </tr>
+                  ))}
+                  {(summary?.surveyAttribution?.byChannel || []).length === 0 && (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 20 }}>
+                        No post-purchase survey responses recorded yet. Point Fairing, KnoCommerce, Typeform, or Zapier
+                        to <code>POST /api/v1/surveys/ingest</code> or log a test response below.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              style={{
+                background: 'var(--surface-soft, #FAF5EE)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 600 }}>
+                Webhook Endpoint (Fairing · KnoCommerce · Typeform · Shopify Checkout)
+              </div>
+              <code style={{ fontSize: 12, wordBreak: 'break-all', color: 'var(--ink)' }}>
+                POST {window.location.origin}/api/v1/surveys/ingest · Header: Authorization: Bearer YOUR_WRITE_KEY ·
+                Body: {`{"client_name":"Client","order_id":"1001","answer":"Heard on a podcast"}`}
+              </code>
+              <form
+                onSubmit={(e) => void handleTestSurveySubmit(e)}
+                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+              >
+                <input
+                  className="input"
+                  placeholder='Log response (e.g. "Saw a TikTok creator" or "Joe Rogan podcast")'
+                  value={surveyAnswer}
+                  onChange={(e) => setSurveyAnswer(e.target.value)}
+                  style={{ flex: 1, minWidth: 240 }}
+                />
+                <input
+                  className="input"
+                  type="number"
+                  step="0.01"
+                  placeholder="Order $ (optional)"
+                  value={surveyRevenue}
+                  onChange={(e) => setSurveyRevenue(e.target.value)}
+                  style={{ width: 150 }}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={submittingSurvey}>
+                  {submittingSurvey ? 'Saving…' : 'Log Response'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {tableTab === 'anomalies' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--taupe)' }}>
+                Evaluated day: <strong>{anomalies?.evaluatedDate || '—'}</strong> vs. 14d baseline (
+                {anomalies?.baselineRange.from} → {anomalies?.baselineRange.to})
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleSendDigest()}
+                disabled={sendingDigest}
+              >
+                <Send size={13} /> {sendingDigest ? 'Sending…' : 'Send Slack / Discord Digest'}
+              </button>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Client</th>
+                    <th>Alert</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(anomalies?.anomalies || []).map((a) => {
+                    const pill =
+                      a.severity === 'critical'
+                        ? { background: '#FEE2E2', color: '#B91C1C' }
+                        : a.severity === 'warning'
+                        ? { background: '#FEF3C7', color: '#B45309' }
+                        : { background: '#E0F2FE', color: '#0369A1' };
+                    return (
+                      <tr key={a.id}>
+                        <td>
+                          <span
+                            style={{
+                              ...pill,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            {a.severity}
+                          </span>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{a.clientName}</td>
+                        <td style={{ fontWeight: 600 }}>{a.title}</td>
+                        <td style={{ fontSize: 12, color: 'var(--taupe)' }}>{a.detail}</td>
+                      </tr>
+                    );
+                  })}
+                  {(anomalies?.anomalies || []).length === 0 && (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 20 }}>
+                        No spend, CPA, ROAS, or zero-spend anomalies detected on {anomalies?.evaluatedDate || 'the latest day'}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {(anomalies?.pacingByClient || []).length > 0 && (
+              <div style={{ overflowX: 'auto' }}>
+                <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>Month-to-Date Spend Pacing by Client</h4>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th style={{ textAlign: 'right' }}>MTD Spend</th>
+                      <th style={{ textAlign: 'right' }}>Projected Month</th>
+                      <th style={{ textAlign: 'right' }}>Prior Month</th>
+                      <th style={{ textAlign: 'right' }}>vs. Prior Month</th>
+                      <th style={{ textAlign: 'right' }}>MTD Verified Rev</th>
+                      <th style={{ textAlign: 'right' }}>MTD MER</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(anomalies?.pacingByClient || []).map((p) => (
+                      <tr key={p.clientName}>
+                        <td style={{ fontWeight: 600 }}>{p.clientName}</td>
+                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.mtdSpend)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(p.projectedMonthSpend)}</td>
+                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.priorMonthSpend)}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          {p.vsPriorMonthPct !== null
+                            ? `${p.vsPriorMonthPct > 0 ? '+' : ''}${p.vsPriorMonthPct.toFixed(1)}%`
+                            : '—'}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.mtdVerifiedRevenue)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                          {p.mtdMer > 0 ? `${p.mtdMer.toFixed(2)}x` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

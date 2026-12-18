@@ -486,10 +486,38 @@ export interface AttributionSummaryData {
   byDate: AttributionDailyPoint[];
   byChannel: AttributionChannelRow[];
   byCampaign: AttributionCampaignRow[];
+  surveyAttribution?: SurveyAttributionSummary;
   availableFilters: {
     clients: string[];
     sources: ConnectorId[];
   };
+}
+
+export interface SurveyResponseInput {
+  clientName?: string;
+  sourcePlatform?: string;
+  orderId?: string;
+  responseId?: string;
+  responseDate?: string;
+  answer: string;
+  orderRevenue?: number;
+  currency?: string;
+  isNewCustomer?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface SurveyAttributionChannelRow {
+  channel: string;
+  responses: number;
+  sharePct: number;
+  attributedRevenue: number;
+  newCustomerResponses: number;
+}
+
+export interface SurveyAttributionSummary {
+  totalResponses: number;
+  totalSurveyRevenue: number;
+  byChannel: SurveyAttributionChannelRow[];
 }
 
 export type CreativeFatigueStatus = 'fatigued' | 'watch' | 'healthy';
@@ -545,4 +573,61 @@ export interface CreativeFatigueData {
     spendAtRisk: number;
   };
   items: CreativeFatigueItem[];
+}
+
+export type AnomalySeverity = 'critical' | 'warning' | 'info';
+
+export interface AnomalyAlertItem {
+  id: string;
+  severity: AnomalySeverity;
+  category: 'zero_spend' | 'spend_spike' | 'spend_drop' | 'cpa_spike' | 'roas_drop' | 'creative_fatigue' | 'pacing';
+  clientName: string;
+  source: string;
+  accountName: string;
+  title: string;
+  detail: string;
+  currentValue: number;
+  baselineValue: number;
+  changePct: number | null;
+}
+
+export interface PacingClientRow {
+  clientName: string;
+  mtdSpend: number;
+  projectedMonthSpend: number;
+  priorMonthSpend: number;
+  vsPriorMonthPct: number | null;
+  mtdVerifiedRevenue: number;
+  mtdMer: number;
+  daysElapsed: number;
+  daysInMonth: number;
+}
+
+export interface AnomalyAndPacingData {
+  evaluatedDate: string;
+  baselineRange: { from: string; to: string };
+  currency: {
+    reportingCurrency: string;
+    currenciesDetected: string[];
+    fxApplied: boolean;
+  };
+  summary: {
+    criticalCount: number;
+    warningCount: number;
+    infoCount: number;
+    totalCount: number;
+  };
+  anomalies: AnomalyAlertItem[];
+  pacingByClient: PacingClientRow[];
+}
+
+export interface MmmExportResult {
+  granularity: 'weekly' | 'daily';
+  dateFrom: string;
+  dateTo: string;
+  reportingCurrency: string;
+  fxApplied: boolean;
+  columns: string[];
+  rows: Array<Record<string, string | number>>;
+  rowCount: number;
 }

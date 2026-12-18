@@ -497,6 +497,31 @@ CREATE INDEX IF NOT EXISTS idx_commerce_orders_date
 CREATE INDEX IF NOT EXISTS idx_commerce_orders_channel_date
   ON commerce_orders (attributed_channel, order_date);
 
+CREATE TABLE IF NOT EXISTS survey_responses (
+  id BIGSERIAL PRIMARY KEY,
+  client_name TEXT NOT NULL DEFAULT '',
+  source_platform TEXT NOT NULL DEFAULT 'webhook',
+  order_id TEXT NOT NULL DEFAULT '',
+  response_id TEXT NOT NULL,
+  response_date TEXT NOT NULL,
+  raw_answer TEXT NOT NULL,
+  normalized_channel TEXT NOT NULL,
+  order_revenue DOUBLE PRECISION NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  is_new_customer BOOLEAN NOT NULL DEFAULT TRUE,
+  metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_survey_responses_grain
+  ON survey_responses (client_name, source_platform, response_id);
+
+CREATE INDEX IF NOT EXISTS idx_survey_responses_date
+  ON survey_responses (response_date);
+
+CREATE INDEX IF NOT EXISTS idx_survey_responses_client_date
+  ON survey_responses (client_name, response_date);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

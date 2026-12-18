@@ -246,7 +246,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
   app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));
-  app.use('/api/attribution', adminGuard, createAttributionRouter(repo));
+  app.use('/api/attribution', adminGuard, createAttributionRouter(repo, config));
   app.use('/api', adminGuard, createOverviewRouter(repo, config, scheduler));
 
   // Serve built React SPA in production

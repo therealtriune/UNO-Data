@@ -19,6 +19,7 @@ import {
   type RequiredPermission,
   type VerifiedApiKey,
 } from '../services/api-key-auth.js';
+import { AnomalyAndMmmService } from '../services/anomaly-service.js';
 import { AttributionService } from '../services/attribution-service.js';
 import { QueryService } from '../services/query-service.js';
 import type { SyncEngine } from '../services/sync-engine.js';
@@ -282,6 +283,40 @@ const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_anomalies_and_pacing',
+    description:
+      'Detect daily paid-media anomalies (zero-spend outages, +/-40% spend spikes/drops, CPA spikes, ROAS drops, critical creative fatigue) and month-to-date spend pacing projections by client.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        as_of_date: { type: 'string', description: 'Optional ISO date to evaluate (YYYY-MM-DD, defaults to yesterday UTC).' },
+        sources: { type: 'array', items: { type: 'string' } },
+        accounts: { type: 'array', items: { type: 'string' } },
+        clients: { type: 'array', items: { type: 'string' } },
+        reporting_currency: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'export_mmm_dataset',
+    description:
+      'Export a wide-format weekly (or daily) Marketing Mix Modeling dataset ready for Google Meridian or Meta Robyn with FX-normalized verified revenue, orders, per-channel spend & impressions, and organic/email controls.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_preset: { type: 'string', description: 'Date preset (default: last_90d).' },
+        date_from: { type: 'string' },
+        date_to: { type: 'string' },
+        granularity: { type: 'string', enum: ['weekly', 'daily'], description: 'Time bucket grain (default: weekly ISO Monday).' },
+        accounts: { type: 'array', items: { type: 'string' } },
+        clients: { type: 'array', items: { type: 'string' } },
+        reporting_currency: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const MCP_RESOURCES = [
@@ -365,6 +400,8 @@ const TOOL_REQUIRED_PERMISSION: Record<string, RequiredPermission> = {
   list_supported_connectors: 'metrics:read',
   get_attribution_summary: 'metrics:read',
   get_creative_fatigue: 'metrics:read',
+  get_anomalies_and_pacing: 'metrics:read',
+  export_mmm_dataset: 'metrics:read',
   list_dashboards: 'dashboards:read',
   get_dashboard_summary: 'dashboards:read',
   upsert_ai_dashboard: 'dashboards:write',
@@ -382,6 +419,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
   const router = Router();
   const queryService = new QueryService(repo);
   const attributionService = new AttributionService(repo);
+  const anomalyService = new AnomalyAndMmmService(repo);
 
   // Explicit CORS headers for MCP clients (Mcp-Session-Id & MCP-Protocol-Version)
   router.use((req, res, next) => {
@@ -552,6 +590,42 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           clients: scoped.clients,
           minSpend: args.min_spend !== undefined ? Number(args.min_spend) : undefined,
           limit: args.limit !== undefined ? Number(args.limit) : 30,
+        });
+      }
+
+      case 'get_anomalies_and_pacing': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
+        return anomalyService.getAnomaliesAndPacing({
+          asOfDate: typeof args.as_of_date === 'string' ? args.as_of_date : undefined,
+          sources: asStringArray(args.sources),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
+          reportingCurrency:
+            typeof args.reporting_currency === 'string' ? args.reporting_currency : undefined,
+        });
+      }
+
+      case 'export_mmm_dataset': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
+        return anomalyService.exportMmmDataset({
+          datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_90d',
+          dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+          dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+          granularity: args.granularity === 'daily' ? 'daily' : 'weekly',
+          accounts: scoped.accounts,
+          clients: scoped.clients,
+          reportingCurrency:
+            typeof args.reporting_currency === 'string' ? args.reporting_currency : undefined,
         });
       }
 

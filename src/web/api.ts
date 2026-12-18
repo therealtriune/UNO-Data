@@ -1,4 +1,5 @@
 import type {
+  AnomalyAndPacingData,
   ApiKeySummary,
   AttributionSummaryData,
   ConnectionSummary,
@@ -111,6 +112,30 @@ export const api = {
     }
     return request<CreativeFatigueData>(`/api/attribution/creative-fatigue?${params.toString()}`);
   },
+  getAnomaliesAndPacing: (filters?: { client?: string; reportingCurrency?: string; asOfDate?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.client && filters.client !== 'all') params.set('client', filters.client);
+    if (filters?.reportingCurrency) params.set('reporting_currency', filters.reportingCurrency);
+    if (filters?.asOfDate) params.set('as_of_date', filters.asOfDate);
+    const qs = params.toString();
+    return request<AnomalyAndPacingData>(`/api/attribution/anomalies${qs ? `?${qs}` : ''}`);
+  },
+  sendAnomalyDigest: (body?: { force?: boolean; clients?: string[] }) =>
+    request<{ sent: boolean; reason?: string; anomalyCount: number; message: string }>(
+      '/api/attribution/anomalies/send-digest',
+      { method: 'POST', body: JSON.stringify(body || { force: true }) }
+    ),
+  ingestSurveyResponse: (body: {
+    clientName?: string;
+    answer: string;
+    orderId?: string;
+    orderRevenue?: number;
+    sourcePlatform?: string;
+  }) =>
+    request<{ ingested: number; enrichedFromOrders: number; channels: string[] }>(
+      '/api/attribution/surveys/ingest',
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
   getSystemStatus: () => request<SystemStatus>('/api/system/status'),
 
   listConnections: () => request<{ connections: ConnectionSummary[] }>('/api/connections'),

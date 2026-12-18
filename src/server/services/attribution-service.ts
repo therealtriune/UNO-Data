@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import { buildFxSqlMultiplier, resolveQueryFx } from './fx-service.js';
+import { SurveyService } from './survey-service.js';
 
 export const PAID_MEDIA_SOURCES: readonly ConnectorId[] = [
   'meta_ads',
@@ -686,6 +687,14 @@ export class AttributionService {
       .sort((a, b) => b.verifiedRevenue + b.paidSpend - (a.verifiedRevenue + a.paidSpend))
       .slice(0, 50);
 
+    const surveyService = new SurveyService(this.repo);
+    const surveyAttribution = await surveyService.getSurveyAttribution({
+      dateFrom,
+      dateTo,
+      clients: validClients.length > 0 ? validClients : undefined,
+      reportingCurrency: fx.reportingCurrency,
+    });
+
     return {
       dateRange: { from: dateFrom, to: dateTo, previousFrom, previousTo, days },
       currency: {
@@ -707,6 +716,7 @@ export class AttributionService {
       byDate,
       byChannel,
       byCampaign,
+      surveyAttribution,
       availableFilters: {
         clients: availableClientsRes.rows.map((r) => String(r.client_name)),
         sources: availableSourcesRes.rows.map((r) => String(r.source)).filter(isConnectorId),

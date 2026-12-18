@@ -7,8 +7,10 @@ import {
   hasApiKeyPermission,
   type VerifiedApiKey,
 } from '../services/api-key-auth.js';
+import { AnomalyAndMmmService } from '../services/anomaly-service.js';
 import { AttributionService } from '../services/attribution-service.js';
 import { QueryService, serializeToCsv, serializeToNdjson } from '../services/query-service.js';
+import { extractSurveyPayloads, SurveyService } from '../services/survey-service.js';
 import { isAdminAuthenticated } from './auth.js';
 
 function extractApiKey(req: Request): string | null {
@@ -288,10 +290,148 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
     }
   }
 
+  const anomalyService = new AnomalyAndMmmService(repo);
+  const surveyService = new SurveyService(repo);
+
+  async function handleAnomalies(req: Request, res: Response) {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients) || splitCsvParam(req.query.select_clients);
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) return res.status(403).json({ error: scoped.error });
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      }
+
+      const data = await anomalyService.getAnomaliesAndPacing({
+        asOfDate: typeof req.query.as_of_date === 'string' ? req.query.as_of_date : undefined,
+        sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.sources),
+        accounts,
+        clients,
+        reportingCurrency:
+          typeof req.query.reporting_currency === 'string'
+            ? req.query.reporting_currency
+            : typeof req.query.currency === 'string'
+            ? req.query.currency
+            : undefined,
+      });
+      return res.json(data);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async function handleMmmExport(req: Request, res: Response) {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients) || splitCsvParam(req.query.select_clients);
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) return res.status(403).json({ error: scoped.error });
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      }
+
+      const granularity = req.query.granularity === 'daily' ? 'daily' : 'weekly';
+      const result = await anomalyService.exportMmmDataset({
+        datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_90d',
+        dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
+        dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
+        granularity,
+        accounts,
+        clients,
+        reportingCurrency:
+          typeof req.query.reporting_currency === 'string'
+            ? req.query.reporting_currency
+            : typeof req.query.currency === 'string'
+            ? req.query.currency
+            : undefined,
+      });
+
+      const format = String(req.query.format || 'json').toLowerCase();
+      if (format === 'csv') {
+        const csv = serializeToCsv(result.rows, result.columns);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `inline; filename="uno-data-mmm-${granularity}-${result.dateFrom}_${result.dateTo}.csv"`
+        );
+        return res.send(csv);
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async function handleSurveyIngest(req: Request, res: Response) {
+    try {
+      const rawKey = extractApiKey(req);
+      let allowedClients: string[] = [];
+      if (rawKey) {
+        const verified = await repo.verifyApiKey(rawKey);
+        if (!verified) {
+          return res.status(401).json({ error: 'Invalid or revoked API key.' });
+        }
+        if (!hasApiKeyPermission(verified.scopes, 'sync:write')) {
+          return res.status(403).json({
+            error: 'API key lacks write permission to ingest surveys (requires "sync:write", "mcp:write", or "admin" scope).',
+          });
+        }
+        allowedClients = verified.allowedClients;
+      } else if (!isAdminAuthenticated(req, config)) {
+        return res.status(401).json({ error: 'Missing API key. Send Authorization: Bearer YOUR_WRITE_KEY.' });
+      }
+
+      const defaultClient =
+        typeof req.query.client === 'string' && req.query.client.trim()
+          ? req.query.client.trim()
+          : allowedClients.length === 1
+          ? allowedClients[0]
+          : undefined;
+      const payloads = extractSurveyPayloads(req.body, {
+        clientName: defaultClient,
+        sourcePlatform: typeof req.query.platform === 'string' ? req.query.platform : 'webhook',
+      });
+      if (payloads.length === 0) {
+        return res.status(400).json({ error: 'No valid survey responses found. Provide at least an "answer" field.' });
+      }
+
+      if (allowedClients.length > 0) {
+        const allowedLower = new Set(allowedClients.map((c) => c.toLowerCase()));
+        for (const p of payloads) {
+          if (!p.clientName && allowedClients.length === 1) {
+            p.clientName = allowedClients[0];
+          }
+          if (!p.clientName || !allowedLower.has(p.clientName.toLowerCase())) {
+            return res.status(403).json({
+              error: `API key is restricted to client(s): ${allowedClients.join(', ')}.`,
+            });
+          }
+        }
+      }
+
+      const result = await surveyService.ingestResponses(payloads);
+      return res.status(201).json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   router.get('/all', (req, res) => void handleQuery(req, res, 'all'));
   router.get('/breakdowns', (req, res) => void handleBreakdowns(req, res));
   router.get('/attribution', (req, res) => void handleAttribution(req, res));
   router.get('/creative-fatigue', (req, res) => void handleCreativeFatigue(req, res));
+  router.get('/anomalies', (req, res) => void handleAnomalies(req, res));
+  router.get('/mmm-export', (req, res) => void handleMmmExport(req, res));
+  router.post('/surveys/ingest', (req, res) => void handleSurveyIngest(req, res));
   router.get('/:connector', (req, res) => void handleQuery(req, res, req.params.connector));
 
   return router;

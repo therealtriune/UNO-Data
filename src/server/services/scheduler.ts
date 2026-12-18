@@ -39,7 +39,14 @@ export class SyncScheduler {
         console.warn('[scheduler] Daily FX rate refresh skipped:', err instanceof Error ? err.message : String(err));
       }
       const expiring = await this.syncEngine.checkExpiringTokens(7);
-      return { fxUpdated, expiringTokens: expiring.length };
+      let anomalyDigestSent = false;
+      try {
+        const digest = await this.syncEngine.sendDailyAnomalyDigest();
+        anomalyDigestSent = digest.sent;
+      } catch (err) {
+        console.warn('[scheduler] Daily anomaly digest skipped:', err instanceof Error ? err.message : String(err));
+      }
+      return { fxUpdated, expiringTokens: expiring.length, anomalyDigestSent };
     });
     return {
       acquired: lockRes.acquired,
