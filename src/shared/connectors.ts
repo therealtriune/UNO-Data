@@ -5,6 +5,7 @@ export interface ManualFieldSpec {
   label: string;
   placeholder: string;
   secret?: boolean;
+  multiline?: boolean;
   required?: boolean;
   helpText?: string;
 }
@@ -550,6 +551,47 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     ],
     defaultLookbackDays: 30,
     docsUrl: 'https://advertising.amazon.com/API/docs/en-us/reporting/v3/overview',
+  },
+  amazon_dsp: {
+    id: 'amazon_dsp',
+    name: 'Amazon DSP',
+    shortName: 'Amazon DSP',
+    category: 'paid_media',
+    description: 'Daily programmatic display, video, Prime Video / CTV, and audio campaign spend, impressions, clicks, video completions, detail page views, purchases, and sales via Amazon DSP Reporting API v3. Reuses your Amazon Ads OAuth app.',
+    color: '#232F3E',
+    supportsOAuth: true,
+    supportsToken: true,
+    oauthEnvVars: ['AMAZON_ADS_CLIENT_ID', 'AMAZON_ADS_CLIENT_SECRET'],
+    manualFields: [
+      { key: 'accessToken', label: 'Login with Amazon Access Token', placeholder: 'Atza|...', secret: true, required: true },
+      { key: 'clientId', label: 'Amazon Ads Client ID', placeholder: 'amzn1.application-oa2-client....', required: true },
+      { key: 'advertiserId', label: 'DSP Advertiser ID', placeholder: 'ENTITY... or numeric DSP Advertiser ID', required: true },
+      { key: 'profileId', label: 'Agency Profile ID (optional, Admin seats only)', placeholder: 'Leave blank for ADSP Reports linked seats', required: false },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://advertising.amazon.com/API/docs/en-us/guides/reporting/dsp/creating-reports',
+  },
+  apple_ads: {
+    id: 'apple_ads',
+    name: 'Apple Ads',
+    shortName: 'Apple Ads',
+    category: 'paid_media',
+    description: 'Daily App Store Search & Display campaign spend, impressions, taps, tap-through & view-through installs, and search term breakdowns via Apple Ads API (ES256 JWT auto-signing).',
+    color: '#111111',
+    supportsOAuth: false,
+    supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['search_term'],
+    oauthEnvVars: [],
+    manualFields: [
+      { key: 'clientId', label: 'Client ID', placeholder: 'SEARCHADS.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', required: true, helpText: 'Found under Apple Ads Account Settings -> API after uploading your P-256 public key.' },
+      { key: 'teamId', label: 'Team ID', placeholder: 'SEARCHADS.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', required: true },
+      { key: 'keyId', label: 'Key ID', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', required: true },
+      { key: 'privateKey', label: 'Private Key (ECDSA P-256 PEM)', placeholder: '-----BEGIN EC PRIVATE KEY-----\n...\n-----END EC PRIVATE KEY-----', secret: true, multiline: true, required: true, helpText: 'Encrypted at rest with AES-256-GCM. UNO Data signs the ES256 client secret JWT automatically on every sync.' },
+      { key: 'orgId', label: 'Organization ID (optional)', placeholder: 'Leave blank to auto-discover via /acls', required: false },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://developer.apple.com/documentation/apple_ads',
   },
   adroll: {
     id: 'adroll',

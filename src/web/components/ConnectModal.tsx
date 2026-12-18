@@ -250,6 +250,16 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                       required={f.required}
                       onChange={(nextVal) => setFields((prev) => ({ ...prev, [f.key]: nextVal }))}
                     />
+                  ) : f.multiline ? (
+                    <textarea
+                      className="input mono"
+                      rows={4}
+                      placeholder={f.placeholder}
+                      required={f.required}
+                      value={fields[f.key] || ''}
+                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                      style={{ resize: 'vertical', minHeight: 92, fontFamily: 'var(--font-mono, monospace)', fontSize: 12 }}
+                    />
                   ) : (
                     <input
                       type={f.secret ? 'password' : 'text'}

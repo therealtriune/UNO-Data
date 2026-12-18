@@ -25,6 +25,8 @@ export const PAID_MEDIA_SOURCES: readonly ConnectorId[] = [
   'snapchat_ads',
   'reddit_ads',
   'amazon_ads',
+  'amazon_dsp',
+  'apple_ads',
   'adroll',
   'stackadapt',
 ];
@@ -41,6 +43,8 @@ export const CONNECTOR_TO_CHANNEL: Record<string, string> = {
   snapchat_ads: 'Snapchat Ads',
   reddit_ads: 'Reddit Ads',
   amazon_ads: 'Amazon Ads',
+  amazon_dsp: 'Amazon DSP',
+  apple_ads: 'Apple Ads',
   adroll: 'AdRoll',
   stackadapt: 'StackAdapt',
 };
@@ -55,6 +59,8 @@ const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
   'Snapchat Ads': 'snapchat_ads',
   'Reddit Ads': 'reddit_ads',
   'Amazon Ads': 'amazon_ads',
+  'Amazon DSP': 'amazon_dsp',
+  'Apple Ads': 'apple_ads',
   AdRoll: 'adroll',
   StackAdapt: 'stackadapt',
 };

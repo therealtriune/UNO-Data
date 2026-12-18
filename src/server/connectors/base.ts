@@ -369,6 +369,22 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'amz_sp_cat', name: 'Sponsored Products: Category Conquest', adgroup: 'Phrase & ASIN Targets', ad: 'B0UNO002', channel: 'Retail Media', dailySpend: 240, ctr: 0.0052, cpc: 1.18, cvr: 0.098, aov: 74 },
     ],
   },
+  amazon_dsp: {
+    accountId: 'ENTITY3DSP99412',
+    accountName: 'UNO Programmatic US (Amazon DSP)',
+    campaigns: [
+      { id: 'adsp_ctv_1', name: 'Prime Video & Fire TV Streaming Awareness', adgroup: 'In-Market Shoppers', ad: 'Streaming_TV_30s', channel: 'Programmatic DSP', dailySpend: 340, ctr: 0.0032, cpc: 2.35, cvr: 0.042, aov: 118 },
+      { id: 'adsp_ret_2', name: 'DSP Display Retargeting: Product Viewers', adgroup: 'DPV 30d Lookback', ad: 'REC_Dynamic_300x250', channel: 'Programmatic DSP', dailySpend: 195, ctr: 0.0068, cpc: 1.24, cvr: 0.088, aov: 96 },
+    ],
+  },
+  apple_ads: {
+    accountId: '3910482',
+    accountName: 'UNO Mobile Apps US (Apple Ads)',
+    campaigns: [
+      { id: 'asa_brand_1', name: 'App Store Search: Brand Exact US', adgroup: 'Exact Brand Terms', ad: 'App_ID_14902819', channel: 'App Store Search', dailySpend: 165, ctr: 0.092, cpc: 1.48, cvr: 0.42, aov: 0 },
+      { id: 'asa_cat_2', name: 'App Store Search: Category Discovery', adgroup: 'Search Match & Broad', ad: 'App_ID_14902819', channel: 'App Store Search', dailySpend: 210, ctr: 0.058, cpc: 2.05, cvr: 0.27, aov: 0 },
+    ],
+  },
   adroll: {
     accountId: '1B7FE86503D853E1BBA3EE',
     accountName: 'UNO Display & ABM (AdRoll)',
@@ -868,6 +884,17 @@ export function generateDemoBreakdowns(
           clicks: Math.round(160 * q.weight * r),
           conversions: Number((9 * q.weight * r).toFixed(2)),
           revenue: Number((1450 * q.weight * r).toFixed(2)),
+        });
+      }
+    } else if (connection.connectorId === 'apple_ads') {
+      for (const q of queries) {
+        rows.push({
+          source: 'apple_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'search_term', dimension1: q.d1, dimension2: 'EXACT', currency,
+          spend: Number((140 * q.weight * r).toFixed(2)),
+          impressions: Math.round(2800 * q.weight * r),
+          clicks: Math.round(210 * q.weight * r),
+          conversions: Number((64 * q.weight * r).toFixed(2)),
         });
       }
     } else if (connection.connectorId === 'google_search_console') {

@@ -149,6 +149,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'reddit_ads':
       return Boolean(config.oauth.reddit.clientId && config.oauth.reddit.clientSecret);
     case 'amazon_ads':
+    case 'amazon_dsp':
       return Boolean(config.oauth.amazonAds.clientId && config.oauth.amazonAds.clientSecret);
     case 'adroll':
       return Boolean(config.oauth.adroll.clientId && config.oauth.adroll.clientSecret);
@@ -158,6 +159,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.hubspot.clientId && config.oauth.hubspot.clientSecret);
     case 'salesforce':
       return Boolean(config.oauth.salesforce.clientId && config.oauth.salesforce.clientSecret);
+    case 'apple_ads':
     case 'stackadapt':
     case 'woocommerce':
     case 'stripe':

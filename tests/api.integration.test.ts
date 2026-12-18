@@ -363,7 +363,7 @@ describe('UNO Data full API integration', () => {
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 
-  it('syncs and queries all 11 expanded agency connectors in sandbox mode', async () => {
+  it('syncs and queries all 13 expanded agency connectors in sandbox mode', async () => {
     const expandedConnectors = [
       'mailchimp',
       'meta_organic',
@@ -374,6 +374,8 @@ describe('UNO Data full API integration', () => {
       'snapchat_ads',
       'reddit_ads',
       'amazon_ads',
+      'amazon_dsp',
+      'apple_ads',
       'adroll',
       'stackadapt',
     ] as const;
@@ -451,5 +453,50 @@ describe('UNO Data full API integration', () => {
       await new Promise((r) => setTimeout(r, 150));
     }
     expect(allSettled).toBe(true);
+  });
+
+  it('signs valid ES256 Apple Ads client_secret JWTs even from single-line PEM keys', async () => {
+    const crypto = await import('node:crypto');
+    const { signAppleClientSecret, normalizeApplePrivateKeyPem } = await import(
+      '../src/server/connectors/apple-ads.js'
+    );
+
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', {
+      namedCurve: 'P-256',
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+
+    // Simulate a single-line collapsed PEM paste
+    const collapsed = String(privateKey).replace(/\n/g, ' ');
+    expect(normalizeApplePrivateKeyPem(collapsed)).toContain('-----BEGIN PRIVATE KEY-----\n');
+
+    const jwt = signAppleClientSecret({
+      clientId: 'SEARCHADS.client-123',
+      teamId: 'SEARCHADS.team-456',
+      keyId: 'key-789',
+      privateKey: collapsed,
+      nowSec: 1700000000,
+    });
+
+    const [h, p, s] = jwt.split('.');
+    const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+    expect(header).toEqual({ alg: 'ES256', kid: 'key-789' });
+    expect(payload).toEqual({
+      sub: 'SEARCHADS.client-123',
+      aud: 'https://appleid.apple.com',
+      iat: 1700000000,
+      exp: 1700003600,
+      iss: 'SEARCHADS.team-456',
+    });
+
+    const verified = crypto.verify(
+      'sha256',
+      Buffer.from(`${h}.${p}`, 'utf8'),
+      { key: publicKey, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(s, 'base64url')
+    );
+    expect(verified).toBe(true);
   });
 });

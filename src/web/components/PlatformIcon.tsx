@@ -229,6 +229,27 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             <path d="M8.5 12.5V8.8C8.5 7.4 9.7 6.4 11.4 6.4C13.1 6.4 14.3 7.3 14.3 8.8V12.5M14.3 10.1C13.6 9.6 12.6 9.4 11.5 9.4C9.8 9.4 8.5 10.2 8.5 11.3C8.5 12.3 9.6 12.9 11.1 12.9C12.5 12.9 13.7 12.3 14.3 11.3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         );
+      case 'amazon_dsp':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="4.5" width="16" height="10.2" rx="2.2" stroke="currentColor" strokeWidth="2" />
+            <path d="M10.4 7.7L14.4 9.6L10.4 11.5V7.7Z" fill="currentColor" />
+            <path d="M6.5 18C9.8 20.1 14.4 20.1 17.8 17.8" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M16.3 17.2L18.3 17.5L17.8 19.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      case 'apple_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M15.4 12.5C15.4 10.6 16.9 9.6 17 9.5C16.1 8.2 14.7 8 14.2 8C13 7.9 11.9 8.7 11.3 8.7C10.7 8.7 9.8 8 8.8 8C7.5 8 6.3 8.8 5.6 10C4.2 12.4 5.2 16 6.6 18C7.3 19 8.1 20 9.2 20C10.2 20 10.6 19.3 11.8 19.3C13 19.3 13.4 20 14.5 20C15.6 20 16.3 19 17 18C17.8 16.9 18.1 15.8 18.1 15.7C18.1 15.7 15.4 14.7 15.4 12.5Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            />
+            <path d="M13.6 6.2C14.2 5.5 14.6 4.6 14.5 3.6C13.6 3.7 12.6 4.2 12 4.9C11.5 5.5 11.1 6.4 11.2 7.3C12.2 7.4 13.1 6.8 13.6 6.2Z" fill="currentColor" />
+          </svg>
+        );
       case 'adroll':
         return (
           <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">

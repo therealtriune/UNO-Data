@@ -21,6 +21,8 @@ import { pinterestAdsConnector } from './pinterest-ads.js';
 import { snapchatAdsConnector } from './snapchat-ads.js';
 import { redditAdsConnector } from './reddit-ads.js';
 import { amazonAdsConnector } from './amazon-ads.js';
+import { amazonDspConnector } from './amazon-dsp.js';
+import { appleAdsConnector } from './apple-ads.js';
 import { adrollConnector } from './adroll.js';
 import { stackadaptConnector } from './stackadapt.js';
 import { hubspotConnector } from './hubspot.js';
@@ -42,6 +44,8 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   snapchat_ads: snapchatAdsConnector,
   reddit_ads: redditAdsConnector,
   amazon_ads: amazonAdsConnector,
+  amazon_dsp: amazonDspConnector,
+  apple_ads: appleAdsConnector,
   adroll: adrollConnector,
   stackadapt: stackadaptConnector,
   shopify: shopifyConnector,

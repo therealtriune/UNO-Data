@@ -291,6 +291,16 @@ export function createConnectionsRouter(
         else if (conn.connectorId === 'youtube_analytics') credPatch.channelId = accountId;
         else if (conn.connectorId === 'meta_organic') credPatch.pageId = accountId;
         else if (conn.connectorId === 'amazon_ads') credPatch.profileId = accountId;
+        else if (conn.connectorId === 'amazon_dsp') {
+          if (accountId.includes('::')) {
+            const [dspProfileId, dspAdvertiserId] = accountId.split('::');
+            credPatch.profileId = dspProfileId?.trim() || '';
+            credPatch.advertiserId = dspAdvertiserId?.trim() || '';
+          } else {
+            credPatch.profileId = '';
+            credPatch.advertiserId = accountId;
+          }
+        } else if (conn.connectorId === 'apple_ads') credPatch.orgId = accountId;
         else if (conn.connectorId === 'adroll') credPatch.advertisableEid = accountId;
         else if (conn.connectorId === 'stackadapt') credPatch.advertiserId = accountId;
         else if (conn.connectorId === 'google_ads') credPatch.customerId = accountId;
