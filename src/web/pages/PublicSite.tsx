@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUpRight,
   Check,
+  Edit3,
+  ExternalLink,
+  FileText,
   Lock,
   Menu,
+  Palette,
   Search,
+  Share2,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { CONNECTOR_LIST } from '../../shared/connectors';
@@ -53,7 +58,66 @@ interface PublicSiteProps {
 type HeroViewId = 'overview' | 'attribution' | 'decks' | 'content';
 type ChapterId = 'decks' | 'content' | 'attribution' | 'fatigue';
 type IndustryScenarioId = 'ecommerce' | 'healthcare' | 'b2b';
-type ReportTemplateKey = 'executive' | 'social' | 'search' | 'commerce';
+type ReportTemplateKey = 'executive' | 'social' | 'search' | 'fatigue';
+type BrandThemeKey = 'meridian' | 'apex' | 'nova';
+
+const FEATURED_CONNECTOR_IDS: ConnectorId[] = [
+  'google_ads',
+  'meta_ads',
+  'amazon_dsp',
+  'apple_ads',
+  'tiktok_ads',
+  'linkedin_ads',
+  'stackadapt',
+  'youtube_analytics',
+  'ga4',
+  'shopify',
+  'stripe',
+  'hubspot',
+  'salesforce',
+  'klaviyo',
+];
+
+const BRAND_THEMES: Record<
+  BrandThemeKey,
+  {
+    client: string;
+    domain: string;
+    monogram: string;
+    headerBg: string;
+    accent: string;
+    secondary: string;
+    surfaceTint: string;
+  }
+> = {
+  meridian: {
+    client: 'Meridian Outdoor Co.',
+    domain: 'meridianoutdoor.com',
+    monogram: 'MO',
+    headerBg: '#153A32',
+    accent: '#D98A2B',
+    secondary: '#1F6B5C',
+    surfaceTint: '#F4F8F6',
+  },
+  apex: {
+    client: 'Apex Health Partners',
+    domain: 'apexhealthpartners.org',
+    monogram: 'AH',
+    headerBg: '#132440',
+    accent: '#FA6F61',
+    secondary: '#2B5EA7',
+    surfaceTint: '#F4F6FA',
+  },
+  nova: {
+    client: 'NovaCloud Systems',
+    domain: 'novacloud.io',
+    monogram: 'NC',
+    headerBg: '#1C1917',
+    accent: '#10B981',
+    secondary: '#0F766E',
+    surfaceTint: '#F5F7F6',
+  },
+};
 
 const INDUSTRY_SCENARIOS: Record<
   IndustryScenarioId,
@@ -116,75 +180,119 @@ const INDUSTRY_SCENARIOS: Record<
   },
 };
 
-const REPORT_GALLERY: Record<
+const AI_REPORT_BLUEPRINTS: Record<
   ReportTemplateKey,
   {
     name: string;
     badge: string;
-    summary: string;
+    prompt: string;
+    deckTitle: string;
+    deckSubtitle: string;
     kpis: Array<[string, string, string]>;
-    highlights: string[];
+    rowsHead: [string, string, string, string];
+    rows: Array<{
+      title: string;
+      meta: string;
+      col2: string;
+      col3: string;
+      badge: string;
+      outbound?: boolean;
+      thumbColor?: string;
+    }>;
+    narrative: string;
   }
 > = {
   executive: {
-    name: 'Executive Blended Board Deck',
-    badge: 'Paid Media + Commerce',
-    summary: 'Full-width live C-suite report combining Google Ads, Meta Ads, Amazon DSP, Apple Ads, and verified storefront revenue with MoM pacing.',
+    name: 'Executive QBR Board Deck',
+    badge: 'Paid Media · Commerce · MER',
+    prompt:
+      'Build an executive QBR comparing daily paid spend across Google, Meta, and Amazon DSP against verified Shopify revenue with MER pacing.',
+    deckTitle: 'Executive Growth & Blended MER Review',
+    deckSubtitle: 'Live warehouse sync · Last 30 days · 7 connected channels',
     kpis: [
-      ['Verified Revenue', '$1.91M', '+16.2%'],
+      ['Verified Revenue', '$1,914,600', '+16.2%'],
       ['Blended MER', '4.57x', '+0.34x'],
       ['New Customer CAC', '$38.40', '-6.1%'],
+      ['Media Spend', '$418,920', '98.4% paced'],
     ],
-    highlights: [
-      'Auto-styled to each client’s brand colors and logo',
-      'Live date range, channel, and campaign filters for client calls',
-      'One-click 16:9 widescreen or portrait PDF export',
+    rowsHead: ['Channel', 'Media Spend', 'Verified Rev', 'Efficiency'],
+    rows: [
+      { title: 'Google Ads (Search + PMax)', meta: '48 active campaigns', col2: '$148,400', col3: '$715,288', badge: '4.82x MER' },
+      { title: 'Meta Ads (ASC + Retargeting)', meta: '31 active ad sets', col2: '$132,100', col3: '$560,104', badge: '4.24x MER' },
+      { title: 'Amazon DSP Programmatic', meta: 'Upper + mid funnel', col2: '$64,820', col3: '$252,150', badge: '3.89x MER' },
+      { title: 'Apple Ads (App Store)', meta: 'Exact & brand terms', col2: '$41,200', col3: '$210,120', badge: '5.10x MER' },
     ],
+    narrative:
+      'Blended MER rose 0.34x month-over-month after shifting 14% of fatigued social spend into high-intent Search and Amazon DSP retargeting.',
   },
   social: {
-    name: 'Social & Video Content Brief',
-    badge: 'YouTube · IG · FB · TikTok',
-    summary: 'Ranks individual YouTube videos, Shorts, Instagram Reels, and Facebook posts with real thumbnails, view velocity, engagement rates, and outbound links.',
+    name: 'Social, Video & Post Telemetry',
+    badge: 'YouTube · Shorts · Reels · Geo',
+    prompt:
+      'Create a creator & social report ranking top YouTube videos, Shorts, and Instagram Reels with clickable outbound post links and engagement rates.',
+    deckTitle: 'Cross-Platform Video & Post Performance',
+    deckSubtitle: 'Individual post telemetry · Direct outbound links · US geo breakdown',
     kpis: [
       ['Total Video Views', '1.84M', '+29.4%'],
-      ['Avg. Engagement', '6.8%', '+1.4 pts'],
-      ['Top Short Reach', '94.2K', '5.4% ER'],
+      ['Avg. Engagement', '6.84%', '+1.4 pts'],
+      ['Top Short Views', '94,200', '5.4% ER'],
+      ['Outbound Clicks', '18,420', '+22.1%'],
     ],
-    highlights: [
-      'Real post and video thumbnails pulled directly from each channel',
-      'Click any post title to jump straight to the live native video',
-      'Audience geography, device, and demographic breakdowns included',
+    rowsHead: ['Post / Video Asset', 'Format', 'Views', 'Engagement'],
+    rows: [
+      { title: 'Weekly Highlight Breakdown #shorts', meta: 'Click to open native post', col2: 'YouTube Short', col3: '94,200', badge: '5.4% ER', outbound: true, thumbColor: '#DC2626' },
+      { title: 'Behind the Scenes Studio Tour Reel', meta: 'Click to open native post', col2: 'Instagram Reel', col3: '28,400', badge: '8.7% ER', outbound: true, thumbColor: '#DB2777' },
+      { title: 'Full Q4 Strategy Live Deep Dive', meta: 'Click to open native post', col2: 'YouTube Video', col3: '48,900', badge: '6.5% ER', outbound: true, thumbColor: '#B91C1C' },
+      { title: 'Paid vs Organic Attribution Carousel', meta: 'Click to open native post', col2: 'LinkedIn Post', col3: '19,640', badge: '6.2% ER', outbound: true, thumbColor: '#0A66C2' },
     ],
+    narrative:
+      'Short-form vertical clips drove 62% of net-new subscriber discovery, led by California (18.6%), Texas (12.4%), and Florida (9.8%).',
   },
   search: {
     name: 'Search, SEO & Local Growth',
     badge: 'GA4 · Search Console · GBP',
-    summary: 'Pairs organic query rankings and click-through gains with GA4 sessions, local Maps actions, and paid search impression share.',
+    prompt:
+      'Combine Google Search Console non-brand query wins with GA4 engaged sessions and Google Business Profile call clicks by market.',
+    deckTitle: 'Organic Search, SEO & Local Maps Impact',
+    deckSubtitle: 'Query-level rankings · Landing page conversions · Local Maps actions',
     kpis: [
-      ['Organic Clicks', '142.8K', '+21.5%'],
+      ['Organic Clicks', '142,840', '+21.5%'],
       ['Avg. Position', '4.2', '+1.6 ranks'],
+      ['GA4 Engaged Sessions', '218,900', '+14.8%'],
       ['Local Call Clicks', '3,910', '+18.2%'],
     ],
-    highlights: [
-      'Top converting search queries alongside paid keyword overlap',
-      'Regional geo performance and mobile vs. desktop split',
-      'Automated weekly snapshot delivery via verified share link',
+    rowsHead: ['Top Search Query', 'Impressions', 'Clicks', 'Avg. Pos'],
+    rows: [
+      { title: 'enterprise sports medicine clinic near me', meta: 'High-intent local', col2: '68,400', col3: '11,240', badge: '#1.8' },
+      { title: 'same day orthopedic evaluation', meta: 'Commercial query', col2: '44,120', col3: '6,890', badge: '#2.4' },
+      { title: 'physical therapy recovery timeline', meta: 'Mid-funnel guide', col2: '91,300', col3: '8,410', badge: '#3.1' },
+      { title: 'multi-location clinic booking', meta: 'Branded + local', col2: '29,800', col3: '5,120', badge: '#1.4' },
     ],
+    narrative:
+      'Non-brand local queries climbed 1.6 positions after technical landing-page updates, lifting verified Google Business Profile call actions by 18.2%.',
   },
-  commerce: {
-    name: 'Cohort & Revenue Ledger',
-    badge: 'Shopify · Stripe · Klaviyo',
-    summary: 'Separates new-customer acquisition revenue from repeat lifecycle email flows so founders see true margin impact per channel.',
+  fatigue: {
+    name: 'Creative Fatigue & DSP Radar',
+    badge: 'Meta · TikTok · StackAdapt',
+    prompt:
+      'Flag every paid creative whose 14-day CTR dropped more than 20% or frequency exceeded 4.0 across Meta, TikTok, and StackAdapt CTV.',
+    deckTitle: 'Creative Health & Frequency Diagnostics',
+    deckSubtitle: 'Automated 14-day decay monitoring · Media buyer rotation queue',
     kpis: [
-      ['New Customer Rev', '$1.24M', '64.8% mix'],
-      ['Lifecycle Email Rev', '$412K', '21.5% mix'],
-      ['First-Order AOV', '$148.20', '+9.4%'],
+      ['Active Creatives', '64', '3 platforms'],
+      ['Fatigued Alerts', '4', 'Rotate now'],
+      ['Scaling Winners', '19', '+14.6% CTR'],
+      ['Protected Spend', '$42,800', 'Reallocated'],
     ],
-    highlights: [
-      'Verified storefront order deduplication against ad claims',
-      'Email & SMS campaign revenue side-by-side with paid spend',
-      'Client-isolated email verification for executive stakeholders',
+    rowsHead: ['Creative Asset', 'Channel', 'Freq / 14d CTR', 'Action'],
+    rows: [
+      { title: 'Spring_Offer_UGC_04 (9:16)', meta: '$18,400 spend · 14d decay', col2: 'Meta Ads', col3: '4.9x · -34.2%', badge: 'ROTATE' },
+      { title: 'CTV_Brand_Spot_30s_v2', meta: '$11,200 spend · rising freq', col2: 'StackAdapt', col3: '4.1x · -21.0%', badge: 'WATCH' },
+      { title: 'Founder_Hook_Demo_15s', meta: '$14,600 spend · strong hold', col2: 'TikTok Ads', col3: '1.8x · +12.4%', badge: 'SCALE' },
+      { title: 'Comparison_Carousel_Q4', meta: '$9,850 spend · steady CPA', col2: 'Meta Ads', col3: '2.1x · +6.8%', badge: 'HEALTHY' },
     ],
+    narrative:
+      'Rotating the 4 flagged high-frequency hooks into fresh creator cutdowns preserves an estimated $42,800 in monthly acquisition efficiency.',
   },
 };
 
@@ -200,6 +308,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const [activeChapter, setActiveChapter] = useState<ChapterId>('decks');
   const [industry, setIndustry] = useState<IndustryScenarioId>('ecommerce');
   const [reportTab, setReportTab] = useState<ReportTemplateKey>('executive');
+  const [brandTheme, setBrandTheme] = useState<BrandThemeKey>('meridian');
   const [connSearch, setConnSearch] = useState('');
   const [connCategory, setConnCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnectorId, setSelectedConnectorId] = useState<ConnectorId>('google_ads');
@@ -233,6 +342,12 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
     });
   }, [connSearch, connCategory]);
 
+  const featuredConnectors = useMemo(() => {
+    return FEATURED_CONNECTOR_IDS.map((id) => CONNECTOR_LIST.find((c) => c.id === id)).filter(
+      (c): c is (typeof CONNECTOR_LIST)[number] => Boolean(c)
+    );
+  }, []);
+
   const selectedConnector = useMemo(() => {
     return (
       filteredConnectors.find((c) => c.id === selectedConnectorId) ||
@@ -255,17 +370,18 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const navItems: Array<{ id: PublicPageId; label: string }> = [
     { id: 'platform', label: 'Platform' },
     { id: 'connectors', label: 'Connectors' },
-    { id: 'reporting', label: 'Reporting' },
+    { id: 'reporting', label: 'AI Reporting' },
     { id: 'attribution', label: 'Attribution' },
     { id: 'security', label: 'Security' },
   ];
 
   const scenario = INDUSTRY_SCENARIOS[industry];
-  const activeReport = REPORT_GALLERY[reportTab];
+  const activeReport = AI_REPORT_BLUEPRINTS[reportTab];
+  const activeBrand = BRAND_THEMES[brandTheme];
 
   return (
     <div className="ps-root">
-      {/* ARCHITECTURAL SINGLE-ROW HEADER (Pure White Hairline Contrast) */}
+      {/* SMOKED OBSIDIAN GLASS ARCHITECTURAL HEADER */}
       <header className="ps-header">
         <div className="ps-container ps-header-inner">
           <a
@@ -280,7 +396,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             }}
           >
             <img
-              src="/uno-data-logo-light.png"
+              src="/uno-data-logo-dark.png"
               alt="UNO Data | All Your Data In One Place"
               className="ps-header-logo"
             />
@@ -294,26 +410,19 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 className={`ps-nav-item ${page === item.id ? 'active' : ''}`}
                 onClick={() => navigate(item.id)}
               >
+                {page === item.id && <span className="ps-nav-dot" aria-hidden="true" />}
                 {item.label}
               </button>
             ))}
           </nav>
 
           <div className="ps-header-right">
-            <a
-              href="https://unomarketing.net"
-              target="_blank"
-              rel="noreferrer"
-              className="ps-header-quiet"
-            >
-              UNO Marketing <ArrowUpRight size={13} />
-            </a>
             <button
               type="button"
-              className="ps-btn-ink"
+              className="ps-btn-header-cta"
               onClick={() => navigate('login')}
             >
-              Sign In
+              Sign In <ArrowRight size={14} />
             </button>
             <button
               type="button"
@@ -416,7 +525,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         ['overview', 'Overview'],
                         ['attribution', 'Attribution'],
                         ['decks', 'Live Decks'],
-                        ['content', 'Post Telemetry'],
+                        ['content', 'Content'],
                       ] as Array<[HeroViewId, string]>
                     ).map(([id, label]) => (
                       <button
@@ -650,6 +759,37 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 }`}</pre>
                 </div>
               </div>
+            </div>
+          </section>
+
+          {/* CLASSY PLATFORM LOGO RIBBON */}
+          <section className="ps-logo-ribbon">
+            <div className="ps-container ps-logo-ribbon-inner">
+              <span className="ps-ribbon-label mono">NATIVE CONNECTIONS</span>
+              <div className="ps-ribbon-grid">
+                {featuredConnectors.slice(0, 8).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="ps-ribbon-chip"
+                    onClick={() => {
+                      setSelectedConnectorId(c.id);
+                      setConnCategory('all');
+                      navigate('connectors');
+                    }}
+                  >
+                    <PlatformIcon connectorId={c.id} size={20} />
+                    <span>{c.shortName || c.name}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="ps-ribbon-more mono"
+                onClick={() => navigate('connectors')}
+              >
+                All {CONNECTOR_LIST.length} <ArrowRight size={12} />
+              </button>
             </div>
           </section>
 
@@ -1068,7 +1208,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   type="text"
                   value={connSearch}
                   onChange={(e) => setConnSearch(e.target.value)}
-                  placeholder="Filter connectors (e.g. Amazon DSP, Apple, GA4)..."
+                  placeholder="Filter connectors (e.g. Amazon DSP, GA4)..."
                 />
               </div>
             </div>
@@ -1076,6 +1216,37 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
           <section className="ps-section-white">
             <div className="ps-container">
+              {/* CLASSY FRAMED PLATFORM LOGO SHOWCASE */}
+              <div className="ps-conn-showcase">
+                <div className="ps-cs-head">
+                  <span className="mono">ECOSYSTEM COVERAGE · DIRECT NATIVE API INTEGRATIONS</span>
+                  <span className="mono">CLICK ANY LOGO TO INSPECT</span>
+                </div>
+                <div className="ps-cs-logos">
+                  {featuredConnectors.map((c) => {
+                    const isSelected = selectedConnector?.id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`ps-cs-logo-tile ${isSelected ? 'active' : ''}`}
+                        onClick={() => {
+                          setConnCategory('all');
+                          setConnSearch('');
+                          setSelectedConnectorId(c.id);
+                        }}
+                        title={`Inspect ${c.name}`}
+                      >
+                        <span className="ps-cs-icon-frame">
+                          <PlatformIcon connectorId={c.id} size={22} />
+                        </span>
+                        <span>{c.shortName || c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="ps-cat-strip">
                 {(
                   [
@@ -1103,6 +1274,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     const authLabel =
                       c.id === 'apple_ads' ? 'ES256 JWT' : c.supportsOAuth ? 'OAuth 2.0' : 'API Key';
                     const active = selectedConnector?.id === c.id;
+                    const catLabel = c.category === 'crm' ? 'CRM' : c.category.replace('_', ' ');
                     return (
                       <button
                         key={c.id}
@@ -1111,24 +1283,46 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         onClick={() => setSelectedConnectorId(c.id)}
                       >
                         <div className="ps-conn-row-l">
-                          <PlatformIcon connectorId={c.id} size={28} />
-                          <div>
+                          <span className="ps-conn-icon-box">
+                            <PlatformIcon connectorId={c.id} size={22} />
+                          </span>
+                          <div className="ps-conn-row-txt">
                             <strong>{c.name}</strong>
-                            <span>{c.category.replace('_', ' ')}</span>
+                            <span>{catLabel}</span>
                           </div>
                         </div>
                         <span className="mono ps-conn-auth">{authLabel}</span>
                       </button>
                     );
                   })}
+                  {filteredConnectors.length % 2 === 1 && (
+                    <div className="ps-conn-row ps-conn-filler" aria-hidden="true">
+                      <div className="ps-conn-row-l">
+                        <span className="ps-conn-icon-box mono" style={{ fontSize: 12, fontWeight: 700, color: '#1F6B5C' }}>
+                          {CONNECTOR_LIST.length}
+                        </span>
+                        <div className="ps-conn-row-txt">
+                          <strong>Zero Per-Row Fees</strong>
+                          <span>All {CONNECTOR_LIST.length} native sources included</span>
+                        </div>
+                      </div>
+                      <span className="mono ps-conn-auth">UNLIMITED</span>
+                    </div>
+                  )}
                 </div>
 
                 {selectedConnector && (
                   <aside className="ps-conn-inspector">
                     <div className="ps-ci-head">
-                      <PlatformIcon connectorId={selectedConnector.id} size={42} />
+                      <span className="ps-ci-icon-box">
+                        <PlatformIcon connectorId={selectedConnector.id} size={32} />
+                      </span>
                       <div>
-                        <span className="mono ps-ci-cat">{selectedConnector.category.replace('_', ' ')}</span>
+                        <span className="mono ps-ci-cat">
+                          {selectedConnector.category === 'crm'
+                            ? 'CRM'
+                            : selectedConnector.category.replace('_', ' ')}
+                        </span>
                         <h2>{selectedConnector.name}</h2>
                       </div>
                     </div>
@@ -1175,88 +1369,249 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* PAGE 4: LIVE REPORTING & CLIENT DECKS STUDIO                        */}
+      {/* PAGE 4: AI DASHBOARDS & LIVE REPORTING STUDIO                       */}
       {/* =================================================================== */}
       {page === 'reporting' && (
         <main>
           <section className="ps-subhero">
             <div className="ps-container">
-              <div className="ps-kicker light"><i /><span>LIVE REPORTING STUDIO</span></div>
-              <h1 className="ps-h1-sub">Client-ready dashboards styled to <em>every brand automatically.</em></h1>
+              <div className="ps-kicker light"><i /><span>AI DASHBOARDS &amp; REPORTING STUDIO</span></div>
+              <h1 className="ps-h1-sub">Describe the report you want. Watch live data become a <em>brand-matched AI dashboard.</em></h1>
               <p className="ps-hero-sub">
-                Replace static PDF decks and slow BI iframes. UNO Data extracts each client's real colors and logo, builds live interactive executive reports, and shares securely via email-gated links.
+                Design unlimited custom-built live UNO Data reports powered by your connected data and AI model. Drop in any client website to extract their real colors and logo, edit any section directly on the canvas, and present live during client calls.
               </p>
             </div>
           </section>
 
+          {/* INTERACTIVE AI DASHBOARD STUDIO SIMULATOR */}
           <section className="ps-section-stone">
             <div className="ps-container">
-              <div className="ps-report-workbench">
-                <div className="ps-wb-sidebar">
-                  <div className="ps-wb-head mono">REPORT BLUEPRINTS</div>
-                  {(Object.keys(REPORT_GALLERY) as ReportTemplateKey[]).map((key) => {
-                    const r = REPORT_GALLERY[key];
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`ps-wb-item ${reportTab === key ? 'active' : ''}`}
-                        onClick={() => setReportTab(key)}
-                      >
-                        <strong>{r.name}</strong>
-                        <span>{r.badge}</span>
-                      </button>
-                    );
-                  })}
+              <div className="ps-section-head">
+                <div>
+                  <div className="ps-kicker dark"><i /><span>INTERACTIVE AI STUDIO PREVIEW</span></div>
+                  <h2 className="ps-h2">Prompt to live client deck in seconds.</h2>
+                </div>
+                <p className="ps-section-intro">
+                  Switch client websites below to watch the Brand Theme Extractor re-skin the dashboard live, or pick any AI quick-start prompt.
+                </p>
+              </div>
+
+              <div className="ps-ai-studio">
+                {/* LEFT RAIL: BRAND EXTRACTOR + QUICK-START AI PROMPTS */}
+                <div className="ps-ai-rail">
+                  <div className="ps-ai-rail-block">
+                    <div className="ps-ai-rail-head mono">
+                      <Palette size={13} />
+                      <span>1 · AUTO BRAND THEME EXTRACTOR</span>
+                    </div>
+                    <div className="ps-brand-switcher">
+                      {(Object.keys(BRAND_THEMES) as BrandThemeKey[]).map((key) => {
+                        const b = BRAND_THEMES[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`ps-brand-pill ${brandTheme === key ? 'active' : ''}`}
+                            onClick={() => setBrandTheme(key)}
+                          >
+                            <span className="ps-brand-swatch" style={{ background: b.headerBg }}>
+                              <i style={{ background: b.accent }} />
+                            </span>
+                            <span className="ps-brand-txt">
+                              <strong>{b.client}</strong>
+                              <em className="mono">{b.domain}</em>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="ps-ai-rail-block">
+                    <div className="ps-ai-rail-head mono">
+                      <Sparkles size={13} />
+                      <span>2 · AI QUICK-START PROMPTS</span>
+                    </div>
+                    <div className="ps-prompt-list">
+                      {(Object.keys(AI_REPORT_BLUEPRINTS) as ReportTemplateKey[]).map((key) => {
+                        const r = AI_REPORT_BLUEPRINTS[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`ps-prompt-btn ${reportTab === key ? 'active' : ''}`}
+                            onClick={() => setReportTab(key)}
+                          >
+                            <strong>{r.name}</strong>
+                            <span className="mono">{r.badge}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="ps-ai-rail-foot mono">
+                    <span>POWERED BY YOUR CONNECTED AI MODEL + LIVE UNO DATA SDK</span>
+                  </div>
                 </div>
 
-                <div className="ps-wb-console ps-rep-stage">
-                  <div className="ps-wb-bar mono">
-                    <span>{activeReport.name.toUpperCase()}</span>
-                    <span className="teal">{activeReport.badge}</span>
+                {/* RIGHT STAGE: LIVE RE-THEMED AI DASHBOARD PREVIEW */}
+                <div className="ps-ai-canvas-shell">
+                  {/* Live Prompt Input Strip */}
+                  <div className="ps-ai-prompt-bar">
+                    <span className="ps-ai-prompt-tag mono">
+                      <Sparkles size={12} /> AI PROMPT
+                    </span>
+                    <p>&ldquo;{activeReport.prompt}&rdquo;</p>
                   </div>
-                  <div className="ps-rep-body">
-                    <p className="ps-rep-summary">{activeReport.summary}</p>
-                    <div className="ps-rep-kpis">
-                      {activeReport.kpis.map(([lbl, val, delta]) => (
-                        <div key={lbl} className="ps-rep-kpi">
-                          <span>{lbl}</span>
-                          <strong className="mono">{val}</strong>
-                          <em className="mono">{delta}</em>
+
+                  {/* Generated Brand-Matched Report Canvas */}
+                  <div className="ps-ai-deck" style={{ background: activeBrand.surfaceTint }}>
+                    <div className="ps-ai-deck-header" style={{ background: activeBrand.headerBg }}>
+                      <div className="ps-ai-deck-brand">
+                        <span
+                          className="ps-ai-monogram mono"
+                          style={{ background: activeBrand.accent }}
+                        >
+                          {activeBrand.monogram}
+                        </span>
+                        <div>
+                          <div className="ps-ai-deck-client mono">{activeBrand.client} · {activeBrand.domain}</div>
+                          <h3>{activeReport.deckTitle}</h3>
                         </div>
-                      ))}
+                      </div>
+                      <div className="ps-ai-deck-actions mono">
+                        <span className="ps-ai-chip"><Edit3 size={11} /> Click-to-Edit</span>
+                        <span className="ps-ai-chip"><Share2 size={11} /> Share Link</span>
+                        <span className="ps-ai-chip"><FileText size={11} /> 16:9 PDF</span>
+                      </div>
                     </div>
-                    <ul className="ps-rep-checks">
-                      {activeReport.highlights.map((h) => (
-                        <li key={h}>
-                          <Check size={14} color="#4FD8B8" />
-                          <span>{h}</span>
-                        </li>
-                      ))}
-                    </ul>
+
+                    <div className="ps-ai-deck-body">
+                      <div className="ps-ai-deck-meta">
+                        <span>{activeReport.deckSubtitle}</span>
+                        <span className="mono" style={{ color: activeBrand.secondary }}>● LIVE WAREHOUSE QUERY</span>
+                      </div>
+
+                      <div className="ps-ai-kpi-row">
+                        {activeReport.kpis.map(([lbl, val, delta]) => (
+                          <div key={lbl} className="ps-ai-kpi-card">
+                            <span className="ps-ai-kpi-lbl">{lbl}</span>
+                            <strong className="mono">{val}</strong>
+                            <em className="mono" style={{ color: activeBrand.secondary }}>{delta}</em>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Editable Executive Summary Callout */}
+                      <div className="ps-ai-narrative" style={{ borderLeftColor: activeBrand.accent }}>
+                        <div className="ps-ai-narr-head mono">
+                          <span>EXECUTIVE SUMMARY · EDITABLE INLINE</span>
+                          <Edit3 size={12} />
+                        </div>
+                        <p>{activeReport.narrative}</p>
+                      </div>
+
+                      {/* Data Table / Post Telemetry Cards */}
+                      <div className="ps-ai-table">
+                        <div className="ps-ai-thead mono">
+                          <span>{activeReport.rowsHead[0]}</span>
+                          <span>{activeReport.rowsHead[1]}</span>
+                          <span>{activeReport.rowsHead[2]}</span>
+                          <span>{activeReport.rowsHead[3]}</span>
+                        </div>
+                        {activeReport.rows.map((row) => (
+                          <div key={row.title} className="ps-ai-trow">
+                            <div className="ps-ai-tcell-main">
+                              {row.thumbColor && (
+                                <span className="ps-ai-thumb" style={{ background: row.thumbColor }}>
+                                  &#9654;
+                                </span>
+                              )}
+                              <div>
+                                <strong>
+                                  {row.title}
+                                  {row.outbound && <ExternalLink size={11} style={{ marginLeft: 5, opacity: 0.65 }} />}
+                                </strong>
+                                <span>{row.meta}</span>
+                              </div>
+                            </div>
+                            <span className="mono">{row.col2}</span>
+                            <span className="mono">{row.col3}</span>
+                            <span
+                              className="mono ps-ai-row-badge"
+                              style={{ color: activeBrand.headerBg, background: `${activeBrand.accent}22` }}
+                            >
+                              {row.badge}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </section>
 
+          {/* 4-STAGE AI DASHBOARD WORKFLOW */}
           <section className="ps-section-white">
             <div className="ps-container">
-              <div className="ps-hairline-cols-3">
-                <div className="ps-hc-cell">
-                  <span className="mono ps-hc-idx">BRAND MATCHING</span>
-                  <h3>Zero manual styling</h3>
-                  <p>Point UNO Data at a client website to automatically extract their primary colors, accents, and logo into every report header.</p>
+              <div className="ps-kicker dark"><i /><span>HOW AI DASHBOARDS WORK</span></div>
+              <h2 className="ps-h2">From raw warehouse tables to interactive client meetings.</h2>
+              <div className="ps-pipeline-grid">
+                <div className="ps-pipe-step">
+                  <span className="mono">01 / LIVE DATA</span>
+                  <h3>Connected to all 27 sources</h3>
+                  <p>AI Dashboards query your live UNO Data warehouse directly with scoped date, client, account, and breakdown filters.</p>
                 </div>
-                <div className="ps-hc-cell">
-                  <span className="mono ps-hc-idx">MEETING MODE</span>
-                  <h3>Built for live screen-sharing</h3>
-                  <p>Full-width interactive canvas with live date presets, channel filters, and clickable post thumbnails with zero slide exports.</p>
+                <div className="ps-pipe-step">
+                  <span className="mono">02 / BRAND EXTRACTOR</span>
+                  <h3>Instant client styling</h3>
+                  <p>Enter any client URL to automatically pull their exact color palette and logo onto the report header and charts.</p>
                 </div>
-                <div className="ps-hc-cell">
-                  <span className="mono ps-hc-idx">ACCESS CONTROL</span>
-                  <h3>Email-verified client links</h3>
-                  <p>Lock shared report links to approved client emails or export presentation-ready 16:9 and portrait PDFs in one click.</p>
+                <div className="ps-pipe-step">
+                  <span className="mono">03 / PROMPT &amp; EDIT</span>
+                  <h3>Iterative AI + inline editing</h3>
+                  <p>Ask in plain English to add geo maps, Shorts/Reels tables with outbound links, or click directly on any narrative block to edit copy.</p>
+                </div>
+                <div className="ps-pipe-step">
+                  <span className="mono">04 / PRESENT &amp; SHARE</span>
+                  <h3>Live QBR links &amp; 16:9 PDF</h3>
+                  <p>Present full-screen during client calls, gate shared links to verified client email addresses, or export clean 16:9 PDFs.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* COMPARISON TABLE */}
+          <section className="ps-section-stone">
+            <div className="ps-container">
+              <div className="ps-kicker dark"><i /><span>WHY TEAMS SWITCH</span></div>
+              <h2 className="ps-h2">Built for live client calls, not static slide screenshots.</h2>
+              <div className="ps-spec-table">
+                <div className="ps-st-row head mono">
+                  <span>WORKFLOW</span><span>LEGACY BI &amp; SLIDE DECKS</span><span>UNO DATA AI DASHBOARDS</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Report creation</strong>
+                  <span>Hours dragging widgets &amp; pasting screenshots every month</span>
+                  <span>Prompt in plain English or launch from quick-start templates in seconds</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Client branding</strong>
+                  <span>Manual hex codes, broken fonts &amp; unstyled generic templates</span>
+                  <span>Automatic website color system &amp; logo extraction per client</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Social &amp; video telemetry</strong>
+                  <span>Aggregate totals only with no post thumbnails or links</span>
+                  <span>Ranked Videos, Shorts &amp; Reels with thumbnails and clickable outbound URLs</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Live QBR calls</strong>
+                  <span>Static PDFs that cannot answer follow-up date or channel questions</span>
+                  <span>Full-width interactive canvas with live filters, inline text edits &amp; 16:9 PDF export</span>
                 </div>
               </div>
             </div>
@@ -1468,7 +1823,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div>
                 <div className="ps-kicker dark"><i /><span>AUTHENTICATION</span></div>
                 <h2>Workspace Sign In</h2>
-                <p>Authorized UNO Marketing team access.</p>
+                <p>Authorized UNO Data workspace access.</p>
               </div>
 
               {loginError && <div className="badge badge-err">{loginError}</div>}
@@ -1511,15 +1866,15 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div className="ps-kicker light"><i /><span>READY FOR ONE SOURCE OF TRUTH</span></div>
               <h2>Your reporting stack, unified in <em>one workspace.</em></h2>
               <p>
-                Connect 27 native sources, reconcile real revenue against ad spend, and present live brand-matched client decks without stitching four subscriptions together.
+                Connect 27 native sources, reconcile real revenue against ad spend, and build live brand-matched AI dashboards without stitching four subscriptions together.
               </p>
             </div>
             <div className="ps-closing-right">
               <div className="ps-closing-btns">
-                <button type="button" className="ps-btn-coral-sharp" onClick={() => navigate('login')}>
+                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('login')}>
                   Sign In to Workspace <ArrowRight size={15} />
                 </button>
-                <button type="button" className="ps-btn-ghost-dark" onClick={() => navigate('connectors')}>
+                <button type="button" className="ps-btn-ghost-pill" onClick={() => navigate('connectors')}>
                   View {CONNECTOR_LIST.length} Connectors
                 </button>
               </div>
@@ -1551,7 +1906,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 />
               </a>
               <p>
-                Unified marketing telemetry, first-party attribution, and live brand-matched client reporting by UNO Marketing Creative.
+                Unified marketing data pipelines, verified first-party attribution, and live brand-matched AI dashboards.
               </p>
             </div>
 
@@ -1559,7 +1914,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div className="ps-footer-title mono">PLATFORM</div>
               <button type="button" onClick={() => navigate('home')}>Overview</button>
               <button type="button" onClick={() => navigate('platform')}>Architecture</button>
-              <button type="button" onClick={() => navigate('reporting')}>Live Reporting</button>
+              <button type="button" onClick={() => navigate('reporting')}>AI Dashboards</button>
               <button type="button" onClick={() => navigate('attribution')}>Attribution &amp; MER</button>
             </div>
 
@@ -1574,7 +1929,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
             <div className="ps-footer-col">
               <div className="ps-footer-title mono">SOLUTIONS</div>
-              <button type="button" onClick={() => navigate('reporting')}>Executive Client Decks</button>
+              <button type="button" onClick={() => navigate('reporting')}>AI Client Decks</button>
               <button type="button" onClick={() => navigate('attribution')}>Creative Fatigue Radar</button>
               <button type="button" onClick={() => navigate('platform')}>Multi-Client Workspaces</button>
               <button type="button" onClick={() => navigate('login')}>Workspace Sign In</button>
@@ -1590,15 +1945,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           </div>
 
           <div className="ps-footer-bottom">
-            <span>&copy; {new Date().getFullYear()} UNO Marketing Creative &middot; All Your Data In One Place</span>
+            <span>&copy; {new Date().getFullYear()} UNO Data &middot; All Your Data In One Place</span>
             <div className="ps-footer-links">
               <a href="/privacy">Privacy Policy</a>
               <span>&middot;</span>
               <a href="/terms">Terms of Service</a>
-              <span>&middot;</span>
-              <a href="https://unomarketing.net" target="_blank" rel="noreferrer">
-                UNO Marketing
-              </a>
             </div>
           </div>
         </div>
