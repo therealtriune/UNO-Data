@@ -15,6 +15,8 @@ export function createOverviewRouter(
 
   router.get('/overview', async (req, res) => {
     try {
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
+      const isClientPortal = req.auth?.role === 'client' && !req.auth?.isSuperAdmin;
       const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d';
       const dateFrom = typeof req.query.date_from === 'string' && req.query.date_from.trim() ? req.query.date_from.trim() : undefined;
       const dateTo = typeof req.query.date_to === 'string' && req.query.date_to.trim() ? req.query.date_to.trim() : undefined;
@@ -23,12 +25,16 @@ export function createOverviewRouter(
       const clientParam = typeof req.query.client === 'string' ? req.query.client : '';
       const sources = sourceParam ? sourceParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
       const accounts = accountParam ? accountParam.split(',').map((a) => a.trim()).filter(Boolean) : undefined;
-      const clients = clientParam ? clientParam.split(',').map((c) => c.trim()).filter(Boolean) : undefined;
+      const requestedClients = clientParam ? clientParam.split(',').map((c) => c.trim()).filter(Boolean) : undefined;
+      const clients = isClientPortal
+        ? [req.auth?.clientScope?.trim() || '__no_client_assigned__']
+        : requestedClients;
       const reportingCurrency =
         typeof req.query.reporting_currency === 'string' && req.query.reporting_currency.trim()
           ? req.query.reporting_currency.trim()
           : undefined;
       const data = await queryService.getOverview(datePreset, {
+        workspaceId,
         sources,
         accounts,
         clients,
@@ -36,14 +42,22 @@ export function createOverviewRouter(
         dateTo,
         reportingCurrency,
       });
+      if (isClientPortal && data.availableFilters) {
+        const scope = req.auth?.clientScope?.trim() || '';
+        data.availableFilters.clients = scope ? [scope] : [];
+        data.availableFilters.accounts = data.availableFilters.accounts.filter(
+          (a) => (a.clientName || '').toLowerCase() === scope.toLowerCase()
+        );
+      }
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.get('/system/status', async (_req, res) => {
-    const connections = await repo.listConnections().catch(() => []);
+  router.get('/system/status', async (req, res) => {
+    const workspaceId = req.auth?.workspaceId || 'ws_default';
+    const connections = await repo.listConnections(workspaceId).catch(() => []);
     const now = Date.now();
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     const expiringTokens = connections

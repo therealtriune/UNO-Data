@@ -9,6 +9,7 @@ export interface AppConfig {
   pgliteDir: string;
   encryptionKey: string | null;
   adminPassword: string | null;
+  superAdminEmail?: string | null;
   enableEmbeddedWorker: boolean;
   syncAlertWebhookUrl: string | null;
   email: {
@@ -18,6 +19,7 @@ export interface AppConfig {
   oauth: {
     meta: { clientId?: string; clientSecret?: string };
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
+    googleAuth?: { clientId?: string; clientSecret?: string };
     microsoftAds: { clientId?: string; clientSecret?: string; developerToken?: string };
     tiktok: { appId?: string; appSecret?: string };
     linkedin: { clientId?: string; clientSecret?: string };
@@ -46,6 +48,7 @@ export function loadConfig(): AppConfig {
     pgliteDir: process.env.PGLITE_DIR?.trim() || './data/pglite',
     encryptionKey: process.env.ENCRYPTION_KEY?.trim() || null,
     adminPassword: process.env.ADMIN_PASSWORD?.trim() || null,
+    superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() || null,
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
     syncAlertWebhookUrl: process.env.SYNC_ALERT_WEBHOOK_URL?.trim() || null,
     email: {
@@ -61,6 +64,10 @@ export function loadConfig(): AppConfig {
         clientId: process.env.GOOGLE_CLIENT_ID?.trim(),
         clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim(),
         developerToken: process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim(),
+      },
+      googleAuth: {
+        clientId: (process.env.GOOGLE_AUTH_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)?.trim(),
+        clientSecret: (process.env.GOOGLE_AUTH_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET)?.trim(),
       },
       microsoftAds: {
         clientId: process.env.MICROSOFT_ADS_CLIENT_ID?.trim(),

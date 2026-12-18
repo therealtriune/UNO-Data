@@ -119,7 +119,7 @@ export class SyncEngine {
   async checkExpiringTokens(daysThreshold = 7): Promise<
     Array<{ id: string; name: string; connectorId: string; clientName: string | null; tokenExpiresAt: number; daysRemaining: number }>
   > {
-    const connections = await this.repo.listConnections();
+    const connections = await this.repo.listAllConnections();
     const now = Date.now();
     const cutoff = now + daysThreshold * 86_400_000;
     const expiring = connections
@@ -261,6 +261,7 @@ export class SyncEngine {
     const fromDate = options.dateFrom || formatIsoDate(fromDt);
 
     const runId = await this.repo.startSyncRun({
+      workspaceId: conn.workspaceId,
       runType: 'source',
       targetId: conn.id,
       targetName: conn.name,
@@ -412,20 +413,26 @@ export class SyncEngine {
     return { synced, failed, totalRows };
   }
 
-  async syncAllConnections(trigger: 'manual' | 'schedule' = 'manual', lookbackDays?: number): Promise<{
+  async syncAllConnections(
+    trigger: 'manual' | 'schedule' = 'manual',
+    lookbackDays?: number,
+    workspaceId?: string
+  ): Promise<{
     synced: number;
     failed: number;
     totalRows: number;
   }> {
-    const connections = await this.repo.listConnections();
+    const connections = workspaceId
+      ? await this.repo.listConnections(workspaceId)
+      : await this.repo.listAllConnections();
     return this.runConnectionBatch(
       connections.map((c) => c.id),
       { trigger, lookbackDays, concurrency: 4 }
     );
   }
 
-  async testDestination(destinationId: string): Promise<{ ok: boolean; message: string }> {
-    const dest = await this.repo.getDestinationWithSecrets(destinationId);
+  async testDestination(destinationId: string, workspaceId?: string): Promise<{ ok: boolean; message: string }> {
+    const dest = await this.repo.getDestinationWithSecrets(destinationId, workspaceId);
     if (!dest) throw new Error(`Destination not found: ${destinationId}`);
 
     switch (dest.type) {
@@ -445,12 +452,14 @@ export class SyncEngine {
 
   async syncDestination(
     destinationId: string,
-    trigger: 'manual' | 'schedule' = 'manual'
+    trigger: 'manual' | 'schedule' = 'manual',
+    workspaceId?: string
   ): Promise<{ runId: string; rowsProcessed: number }> {
-    const dest = await this.repo.getDestinationWithSecrets(destinationId);
+    const dest = await this.repo.getDestinationWithSecrets(destinationId, workspaceId);
     if (!dest) throw new Error(`Destination not found: ${destinationId}`);
 
     const queried = await this.queryService.queryMetrics({
+      workspaceId: dest.workspaceId,
       sources: dest.sourceFilter,
       datePreset: dest.datePreset,
       fields: WAREHOUSE_EXPORT_FIELDS,
@@ -458,6 +467,7 @@ export class SyncEngine {
     });
 
     const runId = await this.repo.startSyncRun({
+      workspaceId: dest.workspaceId,
       runType: 'destination',
       targetId: dest.id,
       targetName: dest.name,

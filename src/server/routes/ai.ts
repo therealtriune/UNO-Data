@@ -197,7 +197,10 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid ChatGPT OAuth start request.' });
       }
-      const session = await startChatGptOAuthSession(repo, parsed.data);
+      const session = await startChatGptOAuthSession(repo, {
+        ...parsed.data,
+        workspaceId: req.auth?.workspaceId,
+      });
       return res.json(session);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -217,7 +220,10 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Paste the full callback URL returned by OpenAI.' });
       }
-      const result = await completeChatGptOAuthSession(repo, parsed.data);
+      const result = await completeChatGptOAuthSession(repo, {
+        ...parsed.data,
+        workspaceId: req.auth?.workspaceId,
+      });
       return res.status(201).json(result);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -236,7 +242,10 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid OpenRouter OAuth start request.' });
       }
-      const session = await startOpenRouterOAuthSession(repo, config.appUrl, parsed.data);
+      const session = await startOpenRouterOAuthSession(repo, config.appUrl, {
+        ...parsed.data,
+        workspaceId: req.auth?.workspaceId,
+      });
       return res.json(session);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -292,9 +301,9 @@ try {
   });
 
   // GET /api/ai/providers — list sanitized LLM provider configs + presets (keys & OAuth tokens are NEVER returned)
-  router.get('/providers', async (_req, res) => {
+  router.get('/providers', async (req, res) => {
     try {
-      const providers = await repo.listLlmProviders();
+      const providers = await repo.listLlmProviders(req.auth?.workspaceId);
       return res.json({
         providers,
         presets: LLM_PROVIDER_PRESETS,
@@ -308,6 +317,9 @@ try {
   // POST /api/ai/providers — create encrypted server-side LLM provider configuration
   router.post('/providers', async (req, res) => {
     try {
+      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
+        return res.status(403).json({ error: 'Read-only access.' });
+      }
       const parsed = createProviderSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid provider configuration', details: parsed.error.flatten() });
@@ -321,6 +333,7 @@ try {
       }
 
       const created = await repo.createLlmProvider({
+        workspaceId: req.auth?.workspaceId,
         provider: d.provider as LlmProviderId,
         authMode: 'api_key',
         label: d.label,
@@ -338,6 +351,9 @@ try {
   // PATCH /api/ai/providers/:id — update provider config (optionally rotates encrypted key)
   router.patch('/providers/:id', async (req, res) => {
     try {
+      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
+        return res.status(403).json({ error: 'Read-only access.' });
+      }
       const parsed = updateProviderSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid provider update', details: parsed.error.flatten() });
@@ -348,14 +364,18 @@ try {
         cleanBaseUrl = d.baseUrl && d.baseUrl.trim() ? validateLlmBaseUrl(d.baseUrl) : null;
       }
 
-      const updated = await repo.updateLlmProvider(req.params.id, {
-        provider: d.provider as LlmProviderId | undefined,
-        label: d.label,
-        model: d.model,
-        baseUrl: cleanBaseUrl,
-        apiKey: d.apiKey,
-        isDefault: d.isDefault,
-      });
+      const updated = await repo.updateLlmProvider(
+        req.params.id,
+        {
+          provider: d.provider as LlmProviderId | undefined,
+          label: d.label,
+          model: d.model,
+          baseUrl: cleanBaseUrl,
+          apiKey: d.apiKey,
+          isDefault: d.isDefault,
+        },
+        req.auth?.workspaceId
+      );
       if (!updated) return res.status(404).json({ error: 'LLM provider not found' });
       return res.json({ provider: updated });
     } catch (err) {
@@ -366,12 +386,15 @@ try {
   // DELETE /api/ai/providers/:id — revokes ChatGPT OAuth session (best-effort) and deletes encrypted credentials
   router.delete('/providers/:id', async (req, res) => {
     try {
-      const existing = await repo.getLlmProviderWithSecret(req.params.id);
+      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
+        return res.status(403).json({ error: 'Read-only access.' });
+      }
+      const existing = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!existing) return res.status(404).json({ error: 'LLM provider not found' });
       if (existing.authMode === 'oauth_chatgpt') {
         await revokeChatGptSession(existing);
       }
-      const ok = await repo.deleteLlmProvider(req.params.id);
+      const ok = await repo.deleteLlmProvider(req.params.id, req.auth?.workspaceId);
       if (!ok) return res.status(404).json({ error: 'LLM provider not found' });
       return res.json({ ok: true });
     } catch (err) {
@@ -406,7 +429,7 @@ try {
   // GET /api/ai/providers/:id/models — fetches live models using the server-encrypted stored key or OAuth session
   router.get('/providers/:id/models', async (req, res) => {
     try {
-      let provider = await repo.getLlmProviderWithSecret(req.params.id);
+      let provider = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
       if (provider.authMode === 'oauth_chatgpt') {
         provider = await ensureFreshChatGptProvider(repo, provider);
@@ -427,7 +450,7 @@ try {
   // POST /api/ai/providers/:id/test — verifies stored API key or OAuth session server-side
   router.post('/providers/:id/test', async (req, res) => {
     try {
-      let provider = await repo.getLlmProviderWithSecret(req.params.id);
+      let provider = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
 
       try {
@@ -436,12 +459,12 @@ try {
         }
         const result = await testLlmProviderConnection(provider, config.appUrl);
         await repo.recordLlmProviderTest(provider.id, 'ok', null);
-        const updated = await repo.getLlmProviderSummary(provider.id);
+        const updated = await repo.getLlmProviderSummary(provider.id, req.auth?.workspaceId);
         return res.json({ ok: true, model: result.model, reply: result.reply, provider: updated });
       } catch (testErr) {
         const msg = testErr instanceof Error ? testErr.message : String(testErr);
         await repo.recordLlmProviderTest(provider.id, 'error', msg.slice(0, 400));
-        const updated = await repo.getLlmProviderSummary(provider.id);
+        const updated = await repo.getLlmProviderSummary(provider.id, req.auth?.workspaceId);
         return res.status(400).json({ ok: false, error: msg, provider: updated });
       }
     } catch (err) {
@@ -452,15 +475,16 @@ try {
   // POST /api/ai/prompt-pack — generates a copy-paste prompt for ChatGPT / Claude / Gemini / Perplexity web chat
   router.post('/prompt-pack', async (req, res) => {
     try {
+      const workspaceId = req.auth?.workspaceId;
       const parsed = promptPackSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid prompt pack request' });
       }
       const d = parsed.data;
-      const dashboard = await repo.getDashboardById(d.dashboardId);
+      const dashboard = await repo.getDashboardById(d.dashboardId, workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
-      const availableAccounts = await repo.listSyncedAccounts();
+      const availableAccounts = await repo.listSyncedAccounts(workspaceId);
       const promptText = buildCopyableExternalPrompt(
         {
           dashboardTitle: dashboard.title,
@@ -520,18 +544,22 @@ try {
   // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider (API key or OAuth) to generate/edit HTML dashboard
   router.post('/dashboards/:id/generate', async (req, res) => {
     try {
+      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
+        return res.status(403).json({ error: 'Read-only access.' });
+      }
+      const workspaceId = req.auth?.workspaceId;
       const parsed = generateSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid generate request', details: parsed.error.flatten() });
       }
       const d = parsed.data;
 
-      const dashboard = await repo.getDashboardById(req.params.id);
+      const dashboard = await repo.getDashboardById(req.params.id, workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
       const initialProvider = d.providerId
-        ? await repo.getLlmProviderWithSecret(d.providerId)
-        : await repo.getDefaultLlmProviderWithSecret();
+        ? await repo.getLlmProviderWithSecret(d.providerId, workspaceId)
+        : await repo.getDefaultLlmProviderWithSecret(workspaceId);
 
       if (!initialProvider) {
         return res.status(400).json({
@@ -551,7 +579,7 @@ try {
           provider = await ensureFreshChatGptProvider(repo, provider);
         }
 
-        const availableAccounts = await repo.listSyncedAccounts();
+        const availableAccounts = await repo.listSyncedAccounts(workspaceId);
 
         // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
         let resolvedBrandTheme = d.brandTheme as BrandThemePromptInput | undefined;
@@ -964,7 +992,7 @@ try {
           chatHistory: nextChat,
           versions: nextVersions,
           ...(nextTheme ? { theme: nextTheme } : {}),
-        });
+        }, req.auth?.workspaceId);
 
         return {
           dashboard: updated,

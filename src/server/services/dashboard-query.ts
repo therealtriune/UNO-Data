@@ -4,6 +4,7 @@ import type { Repository } from '../db/repository.js';
 import { attachDerivedMetrics, QueryService } from './query-service.js';
 
 export interface DashboardQueryContext {
+  workspaceId?: string;
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -112,6 +113,7 @@ async function runSingleWidgetQuery(
 
       if (widget.type === 'kpi') {
         const current = await qs.queryBreakdowns({
+          workspaceId: ctx.workspaceId,
           breakdownTypes,
           sources,
           accounts,
@@ -126,6 +128,7 @@ async function runSingleWidgetQuery(
         if (cfg.showDelta) {
           const { previousFrom, previousTo } = computePreviousRange(dateFrom, dateTo);
           const prev = await qs.queryBreakdowns({
+            workspaceId: ctx.workspaceId,
             breakdownTypes,
             sources,
             accounts,
@@ -142,6 +145,7 @@ async function runSingleWidgetQuery(
 
       const groupCols = widget.type === 'line' ? ['date'] : [dim];
       const res = await qs.queryBreakdowns({
+        workspaceId: ctx.workspaceId,
         breakdownTypes,
         sources,
         accounts,
@@ -228,6 +232,7 @@ async function runSingleWidgetQuery(
       };
 
       const dailyRes = await qs.queryMetrics({
+        workspaceId: ctx.workspaceId,
         sources,
         accounts,
         clients,
@@ -253,6 +258,7 @@ async function runSingleWidgetQuery(
       if (cfg.showDelta) {
         const { previousFrom, previousTo } = computePreviousRange(dateFrom, dateTo);
         const prevRes = await qs.queryMetrics({
+          workspaceId: ctx.workspaceId,
           sources,
           accounts,
           clients,
@@ -278,6 +284,7 @@ async function runSingleWidgetQuery(
     const dim = widget.type === 'line' ? 'date' : cfg.dimension || 'source';
     const fields = Array.from(new Set([dim, ...metrics]));
     const res = await qs.queryMetrics({
+      workspaceId: ctx.workspaceId,
       sources,
       accounts,
       clients,

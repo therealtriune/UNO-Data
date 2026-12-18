@@ -10,6 +10,7 @@ import { QueryService } from './query-service.js';
 
 export interface DashboardScopeInfo {
   id: string;
+  workspaceId?: string;
   slug: string;
   title: string;
   description: string;
@@ -20,6 +21,7 @@ export interface DashboardScopeInfo {
 }
 
 export interface AiSdkQueryContext {
+  workspaceId?: string;
   dashboard: DashboardScopeInfo;
   datePreset?: string;
   dateFrom?: string;
@@ -192,10 +194,11 @@ function sortRows(
 function buildWhereClause(
   from: string,
   to: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string }
+  filters: { workspaceId?: string; sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string }
 ) {
-  const where: string[] = ['m.date >= $1', 'm.date <= $2'];
-  const params: unknown[] = [from, to];
+  const workspaceId = filters.workspaceId || 'ws_default';
+  const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
+  const params: unknown[] = [from, to, workspaceId];
 
   const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
   const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
@@ -222,7 +225,7 @@ function buildWhereClause(
   return {
     whereSql: where.join(' AND '),
     params,
-    joinSql: validClients.length > 0 ? 'LEFT JOIN connections c ON c.id = m.connection_id' : '',
+    joinSql: 'INNER JOIN connections c ON c.id = m.connection_id',
   };
 }
 
@@ -269,7 +272,7 @@ async function executeFastSummary(
   repo: Repository,
   dateFrom: string,
   dateTo: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
+  filters: { workspaceId?: string; sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
   compareMode: 'previous_period' | 'weekdays_matched' | 'none' = 'previous_period',
   precomputedFx?: FxResolution
 ) {
@@ -317,6 +320,7 @@ async function executeFastSummary(
     ),
     canUseRollups
       ? repo.queryPeriodRollups({
+          workspaceId: filters.workspaceId,
           dateFrom,
           dateTo,
           sources: validSources.length > 0 ? validSources : undefined,
@@ -381,7 +385,7 @@ async function executeReportData(
   datePreset: string,
   dateFrom: string,
   dateTo: string,
-  filters: { sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
+  filters: { workspaceId?: string; sources?: string[]; accounts?: string[]; clients?: string[]; campaign?: string; reportingCurrency?: string },
   compareMode: 'previous_period' | 'weekdays_matched' | 'none',
   ctx: AiSdkQueryContext
 ) {
@@ -405,11 +409,13 @@ async function executeReportData(
 
   // Unfiltered-by-campaign clause so campaign dropdown & table stay populated when a campaign is selected
   const allCampaignsClause = buildWhereClause(dateFrom, dateTo, {
+    workspaceId: filters.workspaceId,
     sources: filters.sources,
     accounts: filters.accounts,
     clients: filters.clients,
   });
   const allCampaignsPrevClause = buildWhereClause(previousFrom, previousTo, {
+    workspaceId: filters.workspaceId,
     sources: filters.sources,
     accounts: filters.accounts,
     clients: filters.clients,
@@ -625,6 +631,7 @@ async function executeReportData(
   let contentRows: Array<Record<string, unknown>> = [];
   try {
     const contentBdRes = await qs.queryBreakdowns({
+      workspaceId: filters.workspaceId,
       breakdownTypes: ['content'],
       sources: filters.sources,
       accounts: filters.accounts,
@@ -753,6 +760,7 @@ export async function executeAiSdkQuery(
   ctx: AiSdkQueryContext
 ): Promise<Record<string, unknown>> {
   const qs = new QueryService(repo);
+  const workspaceId = ctx.workspaceId || ctx.dashboard.workspaceId || 'ws_default';
   const datePreset = req.datePreset || ctx.datePreset || ctx.dashboard.defaultDatePreset || 'last_30d';
   const dateFromInput = req.dateFrom || ctx.dateFrom;
   const dateToInput = req.dateTo || ctx.dateTo;
@@ -778,7 +786,7 @@ export async function executeAiSdkQuery(
       datePreset,
       dateFrom,
       dateTo,
-      { sources, accounts, clients, campaign, reportingCurrency },
+      { workspaceId, sources, accounts, clients, campaign, reportingCurrency },
       compareMode,
       ctx
     );
@@ -786,7 +794,7 @@ export async function executeAiSdkQuery(
 
   if (req.action === 'meta') {
     const { previousFrom, previousTo, days } = computeComparisonRange(dateFrom, dateTo, compareMode);
-    const allAccounts = await repo.listSyncedAccounts();
+    const allAccounts = await repo.listSyncedAccounts(workspaceId);
     const scopedAccounts = allAccounts.filter((a) => {
       if (clients && clients.length > 0) {
         if (!clients.some((c) => c.toLowerCase() === (a.clientName || '').toLowerCase())) return false;
@@ -817,6 +825,7 @@ export async function executeAiSdkQuery(
   if (req.action === 'attribution') {
     const attributionService = new AttributionService(repo);
     return (await attributionService.getAttributionSummary({
+      workspaceId,
       datePreset,
       dateFrom: dateFromInput,
       dateTo: dateToInput,
@@ -830,6 +839,7 @@ export async function executeAiSdkQuery(
   if (req.action === 'creativeFatigue') {
     const attributionService = new AttributionService(repo);
     return (await attributionService.getCreativeFatigue({
+      workspaceId,
       datePreset,
       dateFrom: dateFromInput,
       dateTo: dateToInput,
@@ -847,7 +857,7 @@ export async function executeAiSdkQuery(
       repo,
       dateFrom,
       dateTo,
-      { sources, accounts, clients, campaign, reportingCurrency },
+      { workspaceId, sources, accounts, clients, campaign, reportingCurrency },
       compareMode
     );
   }
@@ -859,6 +869,7 @@ export async function executeAiSdkQuery(
       Array.isArray(req.groupBy) && req.groupBy.length > 0 ? req.groupBy.map((g) => String(g).trim()) : ['dimension_1'];
 
     const res = await qs.queryBreakdowns({
+      workspaceId,
       breakdownTypes,
       sources,
       accounts,
@@ -889,6 +900,7 @@ export async function executeAiSdkQuery(
     : undefined;
 
   const res = await qs.queryMetrics({
+    workspaceId,
     sources,
     accounts,
     clients,

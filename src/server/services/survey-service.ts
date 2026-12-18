@@ -146,7 +146,10 @@ export function extractSurveyPayloads(
 export class SurveyService {
   constructor(private readonly repo: Repository) {}
 
-  async ingestResponses(inputs: SurveyResponseInput[]): Promise<{
+  async ingestResponses(
+    inputs: SurveyResponseInput[],
+    workspaceId = 'ws_default'
+  ): Promise<{
     ingested: number;
     enrichedFromOrders: number;
     channels: string[];
@@ -177,11 +180,11 @@ export class SurveyService {
         }>(
           `SELECT o.net_revenue, o.currency, o.is_new_customer, c.client_name
            FROM commerce_orders o
-           LEFT JOIN connections c ON c.id = o.connection_id
-           WHERE o.order_id = $1
+           INNER JOIN connections c ON c.id = o.connection_id
+           WHERE o.order_id = $1 AND c.workspace_id = $2
            ORDER BY o.synced_at DESC
            LIMIT 1`,
-          [orderId]
+          [orderId, workspaceId]
         );
         const matched = orderRes.rows[0];
         if (matched) {
@@ -211,11 +214,12 @@ export class SurveyService {
 
       await this.repo.db.query(
         `INSERT INTO survey_responses (
-           client_name, source_platform, order_id, response_id, response_date,
+           workspace_id, client_name, source_platform, order_id, response_id, response_date,
            raw_answer, normalized_channel, order_revenue, currency, is_new_customer, metadata_json
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
          ON CONFLICT (client_name, source_platform, response_id)
          DO UPDATE SET
+           workspace_id = EXCLUDED.workspace_id,
            order_id = COALESCE(NULLIF(EXCLUDED.order_id, ''), survey_responses.order_id),
            response_date = EXCLUDED.response_date,
            raw_answer = EXCLUDED.raw_answer,
@@ -225,6 +229,7 @@ export class SurveyService {
            is_new_customer = EXCLUDED.is_new_customer,
            metadata_json = EXCLUDED.metadata_json`,
         [
+          workspaceId,
           clientName,
           sourcePlatform,
           orderId,
@@ -245,13 +250,15 @@ export class SurveyService {
   }
 
   async getSurveyAttribution(options: {
+    workspaceId?: string;
     dateFrom: string;
     dateTo: string;
     clients?: string[];
     reportingCurrency?: string;
   }): Promise<SurveyAttributionSummary> {
-    const where: string[] = ['response_date >= $1', 'response_date <= $2'];
-    const params: unknown[] = [options.dateFrom, options.dateTo];
+    const workspaceId = options.workspaceId || 'ws_default';
+    const where: string[] = ['response_date >= $1', 'response_date <= $2', 'workspace_id = $3'];
+    const params: unknown[] = [options.dateFrom, options.dateTo, workspaceId];
 
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
     if (validClients.length > 0) {

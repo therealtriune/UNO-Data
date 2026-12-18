@@ -1,10 +1,36 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { z } from 'zod';
+import type { AuthStatusResponse, WorkspaceRole, WorkspaceSummary } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import { signSessionToken, timingSafeStringEqual, verifySessionToken } from '../crypto.js';
+import { DEFAULT_WORKSPACE_ID } from '../db/auth-repository.js';
+import type { Repository } from '../db/repository.js';
+import { sendPasswordResetEmail, sendVerificationEmail } from '../services/email-service.js';
 
-const COOKIE_NAME = 'uno_data_session';
+const LEGACY_COOKIE_NAME = 'uno_data_session';
+const USER_COOKIE_NAME = 'uno_user_session';
 
-function parseCookies(header?: string): Record<string, string> {
+export interface RequestAuthContext {
+  mode: 'user_session' | 'legacy_admin' | 'dev_open';
+  userId: string | null;
+  email: string | null;
+  name: string | null;
+  workspaceId: string;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  isSuperAdmin: boolean;
+  sessionId?: string | null;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: RequestAuthContext;
+    }
+  }
+}
+
+export function parseCookies(header?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
   for (const part of header.split(';')) {
@@ -17,58 +43,850 @@ function parseCookies(header?: string): Record<string, string> {
   return out;
 }
 
-export function isAdminAuthenticated(req: Request, config: AppConfig): boolean {
-  if (!config.adminPassword) return true;
+function setUserSessionCookie(res: Response, rawToken: string, maxAgeSeconds = 14 * 86400) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${isProd ? '; Secure' : ''}`
+  );
+}
+
+function clearAuthCookies(res: Response) {
+  res.setHeader('Set-Cookie', [
+    `${USER_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    `${LEGACY_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+  ]);
+}
+
+function isLegacyAdminRequest(req: Request, config: AppConfig): boolean {
+  if (!config.adminPassword) return false;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
     if (token && timingSafeStringEqual(token, config.adminPassword)) return true;
   }
   const cookies = parseCookies(req.headers.cookie);
-  return verifySessionToken(cookies[COOKIE_NAME], config.adminPassword);
+  return verifySessionToken(cookies[LEGACY_COOKIE_NAME], config.adminPassword);
 }
 
-export function requireAdmin(config: AppConfig) {
+/**
+ * Legacy synchronous check retained for backwards-compatible helper signatures.
+ * Prefer `resolveRequestAuth` or `isRequestAuthenticated` for full multi-tenant user sessions.
+ */
+export function isAdminAuthenticated(req: Request, config: AppConfig): boolean {
+  if (!config.adminPassword) return true;
+  return isLegacyAdminRequest(req, config);
+}
+
+export async function resolveRequestAuth(
+  req: Request,
+  repo: Repository,
+  config: AppConfig
+): Promise<RequestAuthContext | null> {
+  // 1. Real multi-tenant user session cookie
+  const cookies = parseCookies(req.headers.cookie);
+  const userSessionToken = cookies[USER_COOKIE_NAME];
+  if (userSessionToken) {
+    const session = await repo.auth.getSessionByRawToken(userSessionToken);
+    if (session) {
+      const user = await repo.auth.findUserById(session.userId);
+      if (user) {
+        const workspaces = await repo.auth.listUserWorkspaces(user.id);
+        let workspaceId = session.activeWorkspaceId || workspaces[0]?.id || DEFAULT_WORKSPACE_ID;
+        let role: WorkspaceRole = 'member';
+        let clientScope: string | null = null;
+
+        const membership = await repo.auth.getMembership(workspaceId, user.id);
+        if (membership) {
+          role = membership.role;
+          clientScope = membership.clientScope;
+        } else if (user.isSuperAdmin) {
+          const targetWs = await repo.auth.getWorkspaceById(workspaceId, 'owner');
+          if (targetWs) {
+            role = 'owner';
+            clientScope = null;
+          } else if (workspaces[0]) {
+            workspaceId = workspaces[0].id;
+            role = workspaces[0].role;
+            clientScope = workspaces[0].clientScope;
+          }
+        } else if (workspaces[0]) {
+          workspaceId = workspaces[0].id;
+          role = workspaces[0].role;
+          clientScope = workspaces[0].clientScope;
+        } else {
+          // User has no workspace membership left; provision a clean personal workspace
+          const ws = await repo.auth.createWorkspace({
+            name: `${user.name || user.email.split('@')[0]}'s Workspace`,
+            ownerUserId: user.id,
+          });
+          workspaceId = ws.id;
+          role = 'owner';
+          clientScope = null;
+        }
+
+        return {
+          mode: 'user_session',
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          workspaceId,
+          role,
+          clientScope,
+          isSuperAdmin: user.isSuperAdmin,
+          sessionId: session.id,
+        };
+      }
+    }
+  }
+
+  // 2. Legacy ADMIN_PASSWORD bearer/cookie
+  if (isLegacyAdminRequest(req, config)) {
+    return {
+      mode: 'legacy_admin',
+      userId: null,
+      email: config.superAdminEmail || null,
+      name: 'Workspace Admin',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'owner',
+      clientScope: null,
+      isSuperAdmin: true,
+      sessionId: null,
+    };
+  }
+
+  // 3. Open local dev / existing integration tests (ONLY when no ADMIN_PASSWORD and zero user accounts exist)
+  if (!config.adminPassword) {
+    const userCount = await repo.auth.countUsers();
+    if (userCount === 0) {
+      return {
+        mode: 'dev_open',
+        userId: null,
+        email: null,
+        name: 'Local Dev',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        role: 'owner',
+        clientScope: null,
+        isSuperAdmin: true,
+        sessionId: null,
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function isRequestAuthenticated(
+  req: Request,
+  repo: Repository,
+  config: AppConfig
+): Promise<RequestAuthContext | null> {
+  if (req.auth) return req.auth;
+  const resolved = await resolveRequestAuth(req, repo, config);
+  if (resolved) req.auth = resolved;
+  return resolved;
+}
+
+export function requireAuth(repo: Repository, config: AppConfig) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth = await resolveRequestAuth(req, repo, config);
+      if (!auth) {
+        return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      }
+      req.auth = auth;
+      return next();
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Authentication check failed' });
+    }
+  };
+}
+
+/** Backwards-compatible alias for requireAuth */
+export function requireAdmin(config: AppConfig, repo?: Repository) {
+  if (repo) {
+    return requireAuth(repo, config);
+  }
   return (req: Request, res: Response, next: NextFunction) => {
     if (isAdminAuthenticated(req, config)) {
+      req.auth = {
+        mode: config.adminPassword ? 'legacy_admin' : 'dev_open',
+        userId: null,
+        email: null,
+        name: 'Admin',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        role: 'owner',
+        clientScope: null,
+        isSuperAdmin: true,
+      };
       return next();
     }
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
   };
 }
 
-export function createAuthRouter(config: AppConfig): Router {
+export function requireNonClient() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) return res.status(401).json({ error: 'Authentication required.' });
+    if (req.auth.role === 'client' && !req.auth.isSuperAdmin) {
+      return res.status(403).json({ error: 'This area is restricted to workspace team members.' });
+    }
+    return next();
+  };
+}
+
+export function requireWriteAccess() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) return res.status(401).json({ error: 'Authentication required.' });
+    if (req.auth.isSuperAdmin) return next();
+    if (req.auth.role === 'viewer' || req.auth.role === 'client') {
+      return res.status(403).json({ error: 'Read-only access. Ask a workspace admin for write permissions.' });
+    }
+    return next();
+  };
+}
+
+export function requireAdminOrOwner() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) return res.status(401).json({ error: 'Authentication required.' });
+    if (req.auth.isSuperAdmin || req.auth.role === 'owner' || req.auth.role === 'admin') {
+      return next();
+    }
+    return res.status(403).json({ error: 'Workspace Owner or Admin permissions are required.' });
+  };
+}
+
+export function requireSuperAdmin() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) return res.status(401).json({ error: 'Authentication required.' });
+    if (!req.auth.isSuperAdmin) {
+      return res.status(403).json({ error: 'Super Admin access required.' });
+    }
+    return next();
+  };
+}
+
+export async function buildAuthStatus(
+  req: Request,
+  repo: Repository,
+  config: AppConfig
+): Promise<AuthStatusResponse> {
+  const googleAuthEnabled = Boolean(
+    (config.oauth.googleAuth?.clientId || config.oauth.google.clientId) &&
+      (config.oauth.googleAuth?.clientSecret || config.oauth.google.clientSecret)
+  );
+  const legacyAdminEnabled = Boolean(config.adminPassword);
+  const emailDeliveryConfigured = Boolean(config.email.resendApiKey);
+
+  const auth = await resolveRequestAuth(req, repo, config);
+  const userCount = await repo.auth.countUsers();
+
+  if (!auth) {
+    return {
+      passwordProtected: Boolean(config.adminPassword) || userCount > 0,
+      authenticated: false,
+      authMode: 'unauthenticated',
+      user: null,
+      activeWorkspace: null,
+      workspaces: [],
+      role: null,
+      clientScope: null,
+      isSuperAdmin: false,
+      googleAuthEnabled,
+      legacyAdminEnabled,
+      needsOwnerClaim: false,
+      emailDeliveryConfigured,
+    };
+  }
+
+  if (auth.mode === 'user_session' && auth.userId) {
+    const user = await repo.auth.findUserById(auth.userId);
+    const workspaces = await repo.auth.listUserWorkspaces(auth.userId);
+    let activeWorkspace: WorkspaceSummary | null =
+      workspaces.find((w) => w.id === auth.workspaceId) || null;
+    if (!activeWorkspace) {
+      activeWorkspace = await repo.auth.getWorkspaceById(auth.workspaceId, auth.role, auth.clientScope);
+    }
+    return {
+      passwordProtected: true,
+      authenticated: true,
+      authMode: 'user_session',
+      user: user ? repo.auth.toPublicUser(user) : null,
+      activeWorkspace,
+      workspaces,
+      role: auth.role,
+      clientScope: auth.clientScope,
+      isSuperAdmin: auth.isSuperAdmin,
+      googleAuthEnabled,
+      legacyAdminEnabled,
+      needsOwnerClaim: false,
+      emailDeliveryConfigured,
+    };
+  }
+
+  const defaultWs = await repo.auth.getWorkspaceById(DEFAULT_WORKSPACE_ID, 'owner');
+  const hasOwner = await repo.auth.defaultWorkspaceHasOwner();
+
+  return {
+    passwordProtected: Boolean(config.adminPassword) || userCount > 0,
+    authenticated: true,
+    authMode: auth.mode,
+    user: null,
+    activeWorkspace: defaultWs,
+    workspaces: defaultWs ? [defaultWs] : [],
+    role: 'owner',
+    clientScope: null,
+    isSuperAdmin: true,
+    googleAuthEnabled,
+    legacyAdminEnabled,
+    needsOwnerClaim: auth.mode === 'legacy_admin' && !hasOwner,
+    emailDeliveryConfigured,
+  };
+}
+
+const signupSchema = z.object({
+  name: z.string().trim().min(1, 'Please enter your name').max(120),
+  email: z.string().trim().email('Please enter a valid email address').max(200),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(200),
+  workspaceName: z.string().trim().max(120).optional(),
+  inviteToken: z.string().trim().max(200).optional(),
+});
+
+const claimOwnerSchema = z.object({
+  name: z.string().trim().min(1, 'Please enter your name').max(120),
+  email: z.string().trim().email('Please enter a valid email address').max(200),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(200),
+  workspaceName: z.string().trim().max(120).optional(),
+  adminPassword: z.string().optional(),
+});
+
+const profileUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().optional(),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(200),
+});
+
+export function createAuthRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
 
-  router.get('/status', (req, res) => {
-    res.json({
-      passwordProtected: Boolean(config.adminPassword),
-      authenticated: isAdminAuthenticated(req, config),
+  router.get('/status', async (req, res) => {
+    try {
+      const status = await buildAuthStatus(req, repo, config);
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load auth status' });
+    }
+  });
+
+  router.post('/signup', async (req, res) => {
+    try {
+      const parsed = signupSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid sign-up details' });
+      }
+
+      const email = parsed.data.email.toLowerCase();
+      const existing = await repo.auth.findUserByEmail(email);
+      if (existing) {
+        return res.status(409).json({ error: 'An account with this email already exists. Please sign in instead.' });
+      }
+
+      const existingUserCount = await repo.auth.countUsers();
+      const isConfiguredSuperAdmin = Boolean(config.superAdminEmail && email === config.superAdminEmail.toLowerCase());
+      const isFreshBootstrapOwner = existingUserCount === 0 && !config.adminPassword && !parsed.data.inviteToken;
+      const shouldBeSuperAdmin = isConfiguredSuperAdmin || isFreshBootstrapOwner;
+
+      const user = await repo.auth.createUser({
+        email,
+        name: parsed.data.name,
+        password: parsed.data.password,
+        emailVerified: false,
+        isSuperAdmin: shouldBeSuperAdmin,
+      });
+
+      let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+
+      if (parsed.data.inviteToken) {
+        const accepted = await repo.auth.acceptInvitation(parsed.data.inviteToken, user.id);
+        if (accepted) {
+          activeWorkspaceId = accepted.workspaceId;
+        } else {
+          const ws = await repo.auth.createWorkspace({
+            name: parsed.data.workspaceName || `${parsed.data.name}'s Workspace`,
+            ownerUserId: user.id,
+          });
+          activeWorkspaceId = ws.id;
+        }
+      } else if (shouldBeSuperAdmin && !(await repo.auth.defaultWorkspaceHasOwner())) {
+        const claimed = await repo.auth.claimDefaultWorkspaceForUser(user.id, parsed.data.workspaceName);
+        activeWorkspaceId = claimed.id;
+      } else {
+        const ws = await repo.auth.createWorkspace({
+          name: parsed.data.workspaceName || `${parsed.data.name}'s Workspace`,
+          ownerUserId: user.id,
+        });
+        activeWorkspaceId = ws.id;
+      }
+
+      const { rawToken } = await repo.auth.createSession({
+        userId: user.id,
+        activeWorkspaceId,
+        userAgent: req.headers['user-agent'],
+        ipAddress: req.ip,
+      });
+      setUserSessionCookie(res, rawToken);
+
+      // Send email verification link
+      const verifyToken = await repo.auth.createAuthToken(user.id, 'email_verify', 24 * 60);
+      const verifyUrl = `${config.appUrl}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+      let verificationEmailSent = false;
+      try {
+        const mail = await sendVerificationEmail(config, { to: user.email, name: user.name, verifyUrl });
+        verificationEmailSent = mail.sent;
+      } catch (err) {
+        console.warn('[auth] Verification email failed:', err instanceof Error ? err.message : String(err));
+      }
+
+      // Attach cookie context so buildAuthStatus reflects the brand-new session
+      req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+      const status = await buildAuthStatus(req, repo, config);
+
+      return res.status(201).json({
+        ok: true,
+        ...status,
+        verificationEmailSent,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Sign-up failed' });
+    }
+  });
+
+  router.post('/login', async (req, res) => {
+    try {
+      const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const password = String(req.body?.password || '');
+      const inviteToken = typeof req.body?.inviteToken === 'string' ? req.body.inviteToken.trim() : '';
+
+      // Email + Password sign-in
+      if (emailRaw) {
+        const user = await repo.auth.findUserByEmail(emailRaw);
+        if (!user || !user.passwordHash || !repo.auth.verifyUserPassword(user, password)) {
+          return res.status(401).json({ error: 'Invalid email or password.' });
+        }
+
+        await repo.auth.recordUserLogin(user.id);
+        let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+
+        if (inviteToken) {
+          const accepted = await repo.auth.acceptInvitation(inviteToken, user.id);
+          if (accepted) {
+            activeWorkspaceId = accepted.workspaceId;
+          }
+        }
+
+        if (activeWorkspaceId === DEFAULT_WORKSPACE_ID) {
+          const workspaces = await repo.auth.listUserWorkspaces(user.id);
+          if (workspaces.length > 0) {
+            activeWorkspaceId = workspaces[0].id;
+          } else if (user.isSuperAdmin) {
+            activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+          } else {
+            const ws = await repo.auth.createWorkspace({
+              name: `${user.name || user.email.split('@')[0]}'s Workspace`,
+              ownerUserId: user.id,
+            });
+            activeWorkspaceId = ws.id;
+          }
+        }
+
+        const { rawToken } = await repo.auth.createSession({
+          userId: user.id,
+          activeWorkspaceId,
+          userAgent: req.headers['user-agent'],
+          ipAddress: req.ip,
+        });
+        setUserSessionCookie(res, rawToken);
+        req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+        const status = await buildAuthStatus(req, repo, config);
+        return res.json({ ok: true, ...status });
+      }
+
+      // Legacy ADMIN_PASSWORD fallback (preserves 100% backwards compatibility with existing scripts/tests/owner)
+      if (!config.adminPassword) {
+        const userCount = await repo.auth.countUsers();
+        if (userCount === 0) {
+          return res.json({ ok: true, authenticated: true });
+        }
+        return res.status(400).json({ error: 'Please enter your email address and password.' });
+      }
+
+      if (!password || !timingSafeStringEqual(password, config.adminPassword)) {
+        return res.status(401).json({ error: 'Invalid admin password.' });
+      }
+
+      const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const token = signSessionToken(config.adminPassword, expiresAt);
+      const isProd = process.env.NODE_ENV === 'production';
+      res.setHeader(
+        'Set-Cookie',
+        `${LEGACY_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${isProd ? '; Secure' : ''}`
+      );
+      req.headers.cookie = `${LEGACY_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const status = await buildAuthStatus(req, repo, config);
+      return res.json({ ok: true, ...status });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Sign-in failed' });
+    }
+  });
+
+  // Converts the legacy ADMIN_PASSWORD founder session into a permanent Super Admin Owner account for ws_default (zero data loss)
+  router.post('/claim-owner', async (req, res) => {
+    try {
+      const parsed = claimOwnerSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid account details' });
+      }
+
+      const currentAuth = await resolveRequestAuth(req, repo, config);
+      const suppliedLegacyMatch =
+        config.adminPassword &&
+        parsed.data.adminPassword &&
+        timingSafeStringEqual(parsed.data.adminPassword, config.adminPassword);
+
+      if (
+        !suppliedLegacyMatch &&
+        (!currentAuth || (currentAuth.mode !== 'legacy_admin' && currentAuth.mode !== 'dev_open'))
+      ) {
+        return res.status(403).json({ error: 'Admin authorization is required to claim the primary workspace.' });
+      }
+
+      const hasOwner = await repo.auth.defaultWorkspaceHasOwner();
+      if (hasOwner) {
+        return res.status(409).json({ error: 'The primary workspace has already been claimed by an owner.' });
+      }
+
+      const email = parsed.data.email.toLowerCase();
+      let user = await repo.auth.findUserByEmail(email);
+      if (!user) {
+        user = await repo.auth.createUser({
+          email,
+          name: parsed.data.name,
+          password: parsed.data.password,
+          emailVerified: true,
+          isSuperAdmin: true,
+        });
+      } else {
+        await repo.auth.setUserSuperAdmin(user.id, true);
+        await repo.auth.markEmailVerified(user.id);
+      }
+
+      await repo.auth.claimDefaultWorkspaceForUser(user.id, parsed.data.workspaceName);
+
+      const { rawToken } = await repo.auth.createSession({
+        userId: user.id,
+        activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+        userAgent: req.headers['user-agent'],
+        ipAddress: req.ip,
+      });
+
+      const isProd = process.env.NODE_ENV === 'production';
+      res.setHeader('Set-Cookie', [
+        `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${isProd ? '; Secure' : ''}`,
+        `${LEGACY_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      ]);
+      req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+      const status = await buildAuthStatus(req, repo, config);
+      return res.status(201).json({ ok: true, ...status });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to claim workspace' });
+    }
+  });
+
+  router.post('/logout', async (req, res) => {
+    try {
+      const cookies = parseCookies(req.headers.cookie);
+      await repo.auth.deleteSessionByRawToken(cookies[USER_COOKIE_NAME]);
+    } catch {
+      // ignore cleanup error
+    }
+    clearAuthCookies(res);
+    res.json({ ok: true });
+  });
+
+  router.patch('/profile', requireAuth(repo, config), async (req, res) => {
+    if (!req.auth?.userId) {
+      return res.status(400).json({ error: 'Profile editing requires a user account.' });
+    }
+    const parsed = profileUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile name' });
+    }
+    const updated = await repo.auth.updateUserProfile(req.auth.userId, { name: parsed.data.name });
+    if (!updated) return res.status(404).json({ error: 'User not found' });
+    return res.json({ ok: true, user: repo.auth.toPublicUser(updated) });
+  });
+
+  router.post('/change-password', requireAuth(repo, config), async (req, res) => {
+    if (!req.auth?.userId) {
+      return res.status(400).json({ error: 'Password changes require a user account.' });
+    }
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password' });
+    }
+    const user = await repo.auth.findUserById(req.auth.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (user.passwordHash) {
+      if (!parsed.data.currentPassword || !repo.auth.verifyUserPassword(user, parsed.data.currentPassword)) {
+        return res.status(400).json({ error: 'Current password is incorrect.' });
+      }
+    }
+    await repo.auth.updateUserPassword(user.id, parsed.data.newPassword);
+    return res.json({ ok: true });
+  });
+
+  router.post('/verify-email', async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!token) return res.status(400).json({ error: 'Verification token is required.' });
+    const userId = await repo.auth.consumeAuthToken(token, 'email_verify');
+    if (!userId) {
+      return res.status(400).json({ error: 'This verification link is invalid or has expired.' });
+    }
+    await repo.auth.markEmailVerified(userId);
+    return res.json({ ok: true, verified: true });
+  });
+
+  router.post('/resend-verification', requireAuth(repo, config), async (req, res) => {
+    if (!req.auth?.userId) {
+      return res.status(400).json({ error: 'No user account associated with this session.' });
+    }
+    const user = await repo.auth.findUserById(req.auth.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (user.emailVerified) {
+      return res.json({ ok: true, alreadyVerified: true, sent: false });
+    }
+    const verifyToken = await repo.auth.createAuthToken(user.id, 'email_verify', 24 * 60);
+    const verifyUrl = `${config.appUrl}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+    try {
+      const result = await sendVerificationEmail(config, { to: user.email, name: user.name, verifyUrl });
+      return res.json({ ok: true, sent: result.sent, warning: result.warning });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to send email' });
+    }
+  });
+
+  router.post('/forgot-password', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const user = await repo.auth.findUserByEmail(email);
+    let emailSent = false;
+    if (user) {
+      const resetToken = await repo.auth.createAuthToken(user.id, 'password_reset', 60);
+      const resetUrl = `${config.appUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
+      try {
+        const result = await sendPasswordResetEmail(config, { to: user.email, name: user.name, resetUrl });
+        emailSent = result.sent;
+      } catch (err) {
+        console.warn('[auth] Password reset email failed:', err instanceof Error ? err.message : String(err));
+      }
+    }
+    // Always respond 200 to prevent account enumeration
+    return res.json({
+      ok: true,
+      emailSent,
+      message: 'If an account exists for that email, a password reset link has been sent.',
     });
   });
 
-  router.post('/login', (req, res) => {
-    if (!config.adminPassword) {
-      return res.json({ ok: true, authenticated: true });
+  router.post('/reset-password', async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!token) return res.status(400).json({ error: 'Reset token is required.' });
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
     }
-    const password = String(req.body?.password || '');
-    if (!password || !timingSafeStringEqual(password, config.adminPassword)) {
-      return res.status(401).json({ error: 'Invalid admin password.' });
+    const userId = await repo.auth.consumeAuthToken(token, 'password_reset');
+    if (!userId) {
+      return res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
     }
+    await repo.auth.updateUserPassword(userId, password);
+    await repo.auth.markEmailVerified(userId);
+    await repo.auth.deleteUserSessions(userId);
 
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    const token = signSessionToken(config.adminPassword, expiresAt);
-    const isProd = process.env.NODE_ENV === 'production';
-    res.setHeader(
-      'Set-Cookie',
-      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${isProd ? '; Secure' : ''}`
-    );
-    return res.json({ ok: true, authenticated: true });
+    const workspaces = await repo.auth.listUserWorkspaces(userId);
+    const activeWorkspaceId = workspaces[0]?.id || DEFAULT_WORKSPACE_ID;
+    const { rawToken } = await repo.auth.createSession({
+      userId,
+      activeWorkspaceId,
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
+    setUserSessionCookie(res, rawToken);
+    req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+    const status = await buildAuthStatus(req, repo, config);
+    return res.json({ ok: true, ...status });
   });
 
-  router.post('/logout', (_req, res) => {
-    res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
-    res.json({ ok: true });
+  // ---------------------------------------------------------------------------
+  // Google Sign-In (OpenID Connect)
+  // ---------------------------------------------------------------------------
+
+  router.get('/google/start', async (req, res) => {
+    const clientId = config.oauth.googleAuth?.clientId || config.oauth.google.clientId;
+    const clientSecret = config.oauth.googleAuth?.clientSecret || config.oauth.google.clientSecret;
+    if (!clientId || !clientSecret) {
+      return res.redirect('/login?auth_error=Google+Sign-In+is+not+configured+on+this+server');
+    }
+
+    const inviteToken = typeof req.query.invite === 'string' ? req.query.invite.trim() : '';
+    const workspaceName = typeof req.query.workspace === 'string' ? req.query.workspace.trim() : '';
+    const state = await repo.createAuthOAuthState({ inviteToken, workspaceName });
+    const redirectUri = `${config.appUrl}/api/auth/google/callback`;
+
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.searchParams.set('client_id', clientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid email profile');
+    url.searchParams.set('prompt', 'select_account');
+    url.searchParams.set('state', state);
+
+    if (req.query.mode === 'json') {
+      return res.json({ url: url.toString(), redirectUri });
+    }
+    return res.redirect(url.toString());
+  });
+
+  router.get('/google/callback', async (req, res) => {
+    try {
+      const clientId = config.oauth.googleAuth?.clientId || config.oauth.google.clientId;
+      const clientSecret = config.oauth.googleAuth?.clientSecret || config.oauth.google.clientSecret;
+      if (!clientId || !clientSecret) {
+        return res.redirect('/login?auth_error=Google+Sign-In+is+not+configured');
+      }
+
+      if (req.query.error) {
+        return res.redirect(`/login?auth_error=${encodeURIComponent(String(req.query.error))}`);
+      }
+
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      if (!code || !state) {
+        return res.redirect('/login?auth_error=Missing+Google+sign-in+code');
+      }
+
+      const meta = await repo.consumeAuthOAuthState(state);
+      if (!meta) {
+        return res.redirect('/login?auth_error=Google+sign-in+session+expired.+Please+try+again.');
+      }
+
+      const redirectUri = `${config.appUrl}/api/auth/google/callback`;
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string; error?: string; error_description?: string };
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        const msg = tokenJson.error_description || tokenJson.error || 'Google token exchange failed';
+        return res.redirect(`/login?auth_error=${encodeURIComponent(msg)}`);
+      }
+
+      const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+      });
+      const profile = (await profileRes.json()) as {
+        sub?: string;
+        email?: string;
+        email_verified?: boolean;
+        name?: string;
+        picture?: string;
+      };
+      if (!profileRes.ok || !profile.sub || !profile.email) {
+        return res.redirect('/login?auth_error=Unable+to+read+Google+profile');
+      }
+
+      const email = profile.email.trim().toLowerCase();
+      const inviteToken = typeof meta.inviteToken === 'string' ? meta.inviteToken.trim() : '';
+      const requestedWorkspaceName = typeof meta.workspaceName === 'string' ? meta.workspaceName.trim() : '';
+
+      let user = await repo.auth.findUserByGoogleSub(profile.sub);
+      if (!user) {
+        const byEmail = await repo.auth.findUserByEmail(email);
+        if (byEmail) {
+          user = await repo.auth.linkGoogleAccount(byEmail.id, profile.sub, {
+            avatarUrl: profile.picture || null,
+            verifyEmail: Boolean(profile.email_verified),
+          });
+        } else {
+          const existingCount = await repo.auth.countUsers();
+          const isConfiguredSuperAdmin = Boolean(config.superAdminEmail && email === config.superAdminEmail.toLowerCase());
+          const isFreshBootstrapOwner = existingCount === 0 && !config.adminPassword && !inviteToken;
+          user = await repo.auth.createUser({
+            email,
+            name: profile.name || email.split('@')[0],
+            googleSub: profile.sub,
+            avatarUrl: profile.picture || null,
+            emailVerified: Boolean(profile.email_verified),
+            isSuperAdmin: isConfiguredSuperAdmin || isFreshBootstrapOwner,
+          });
+        }
+      } else {
+        await repo.auth.recordUserLogin(user.id);
+      }
+
+      if (!user) {
+        return res.redirect('/login?auth_error=Account+creation+failed');
+      }
+
+      let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+
+      if (inviteToken) {
+        const accepted = await repo.auth.acceptInvitation(inviteToken, user.id);
+        if (accepted) {
+          activeWorkspaceId = accepted.workspaceId;
+        }
+      }
+
+      if (activeWorkspaceId === DEFAULT_WORKSPACE_ID) {
+        const workspaces = await repo.auth.listUserWorkspaces(user.id);
+        if (workspaces.length > 0) {
+          activeWorkspaceId = workspaces[0].id;
+        } else if (user.isSuperAdmin && !(await repo.auth.defaultWorkspaceHasOwner())) {
+          const claimed = await repo.auth.claimDefaultWorkspaceForUser(user.id, requestedWorkspaceName);
+          activeWorkspaceId = claimed.id;
+        } else {
+          const ws = await repo.auth.createWorkspace({
+            name: requestedWorkspaceName || `${user.name || email.split('@')[0]}'s Workspace`,
+            ownerUserId: user.id,
+          });
+          activeWorkspaceId = ws.id;
+        }
+      }
+
+      const { rawToken } = await repo.auth.createSession({
+        userId: user.id,
+        activeWorkspaceId,
+        userAgent: req.headers['user-agent'],
+        ipAddress: req.ip,
+      });
+      setUserSessionCookie(res, rawToken);
+      return res.redirect('/');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed';
+      return res.redirect(`/login?auth_error=${encodeURIComponent(msg)}`);
+    }
   });
 
   return router;

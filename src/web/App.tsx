@@ -1,26 +1,38 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
+  Building2,
+  Check,
+  ChevronDown,
   Clock,
   Code2,
+  Crown,
   Database,
   Layers,
   LayoutDashboard,
   LogOut,
+  Mail,
+  Plus,
   Send,
   Settings,
+  Shield,
   Sparkles,
   Target,
+  UserCheck,
+  Users,
+  X,
 } from 'lucide-react';
 import type {
   ApiKeySummary,
+  AuthStatusResponse,
   ConnectionSummary,
   DestinationSummary,
   OverviewData,
   ScheduleRecord,
   SyncRunRecord,
 } from '../shared/types';
-import { api, type SystemStatus } from './api';
+import { api, type InvitationPreview, type SystemStatus } from './api';
 import { OverviewPage } from './pages/OverviewPage';
 import { AttributionPage } from './pages/AttributionPage';
 import { DashboardsPage } from './pages/DashboardsPage';
@@ -32,14 +44,44 @@ import { ApiExplorerPage } from './pages/ApiExplorerPage';
 import { DestinationsPage } from './pages/DestinationsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TeamPage } from './pages/TeamPage';
+import { SuperAdminPage } from './pages/SuperAdminPage';
 
-type TabId = 'overview' | 'attribution' | 'ai_dashboards' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
+type TabId =
+  | 'overview'
+  | 'attribution'
+  | 'ai_dashboards'
+  | 'dashboards'
+  | 'sources'
+  | 'api'
+  | 'destinations'
+  | 'schedules'
+  | 'team'
+  | 'settings'
+  | 'super_admin';
 
 interface ToastItem {
   id: number;
   message: string;
   kind: 'success' | 'error';
 }
+
+const DEFAULT_AUTH_STATE: AuthStatusResponse & { checked: boolean } = {
+  checked: false,
+  passwordProtected: false,
+  authenticated: false,
+  authMode: 'unauthenticated',
+  user: null,
+  activeWorkspace: null,
+  workspaces: [],
+  role: null,
+  clientScope: null,
+  isSuperAdmin: false,
+  googleAuthEnabled: false,
+  legacyAdminEnabled: false,
+  needsOwnerClaim: false,
+  emailDeliveryConfigured: false,
+};
 
 const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   overview: {
@@ -74,9 +116,17 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
     title: 'Schedules & Sync Runs',
     subtitle: 'Automated UNO Data cron jobs and execution audit logs',
   },
+  team: {
+    title: 'Team & Access',
+    subtitle: 'Manage workspace members, Client Portal invitations, roles, and your account security',
+  },
   settings: {
     title: 'API Keys & Settings',
     subtitle: 'Manage UNO Data API keys, MCP access, OAuth callbacks, and workspace health',
+  },
+  super_admin: {
+    title: 'Super Admin',
+    subtitle: 'Platform-wide telemetry, customer workspace inspection, and user governance',
   },
 };
 
@@ -89,11 +139,44 @@ const TAB_PATHS: Record<TabId, string> = {
   api: '/apiandexplore',
   destinations: '/destinations',
   schedules: '/schedules',
+  team: '/team',
   settings: '/settings',
+  super_admin: '/super-admin',
 };
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+  viewer: 'Viewer',
+  client: 'Client Portal',
+};
+
+const PUBLIC_ONLY_PATHS = new Set([
+  '/login',
+  '/signin',
+  '/signup',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+  '/platform',
+  '/connectors',
+  '/reporting',
+  '/reports',
+  '/attribution-overview',
+  '/security',
+  '/privacy',
+  '/terms',
+]);
 
 function resolveSharedSlug(): string | null {
   const m = window.location.pathname.match(/^\/d\/([^/]+)\/?$/i);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function resolveInviteTokenFromLocation(): string | null {
+  const m = window.location.pathname.match(/^\/invite\/([^/]+)\/?$/i);
   return m ? decodeURIComponent(m[1]) : null;
 }
 
@@ -108,7 +191,9 @@ function resolveTabFromLocation(): TabId {
   if (path === '/apiandexplore' || path === '/api-explorer' || path === '/api') return 'api';
   if (path === '/destinations') return 'destinations';
   if (path === '/schedules') return 'schedules';
+  if (path === '/team' || path === '/account') return 'team';
   if (path === '/settings') return 'settings';
+  if (path === '/super-admin') return 'super_admin';
   const q = new URLSearchParams(window.location.search).get('tab');
   if (q && q in PAGE_META) return q as TabId;
   return 'overview';
@@ -120,19 +205,62 @@ export const App: React.FC = () => {
     return <SharedDashboardPage slug={sharedSlug} />;
   }
 
-  return <AdminApp />;
+  return <WorkspaceApp />;
 };
 
-const AdminApp: React.FC = () => {
-  const [authState, setAuthState] = useState<{ checked: boolean; passwordProtected: boolean; authenticated: boolean }>({
-    checked: false,
-    passwordProtected: false,
-    authenticated: true,
-  });
-  const [passwordInput, setPasswordInput] = useState('');
-  const [loginError, setLoginError] = useState<string | null>(null);
-
+const WorkspaceApp: React.FC = () => {
+  const [authState, setAuthState] = useState<AuthStatusResponse & { checked: boolean }>(DEFAULT_AUTH_STATE);
+  const [initialAuthError, setInitialAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveTabFromLocation());
+
+  // Workspace switcher & modals
+  const [wsMenuOpen, setWsMenuOpen] = useState(false);
+  const wsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [newWsModalOpen, setNewWsModalOpen] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [creatingWs, setCreatingWs] = useState(false);
+
+  // Legacy Owner Claim modal
+  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const [claimName, setClaimName] = useState('');
+  const [claimEmail, setClaimEmail] = useState('');
+  const [claimPassword, setClaimPassword] = useState('');
+  const [claimWorkspaceName, setClaimWorkspaceName] = useState('UNO Workspace');
+  const [claimingOwner, setClaimingOwner] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+
+  // Pending invitation acceptance for already-signed-in user
+  const [pendingInvite, setPendingInvite] = useState<{ token: string; preview: InvitationPreview } | null>(null);
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
+
+  // Workspace data
+  const [datePreset, setDatePreset] = useState('last_30d');
+  const [customDateFrom, setCustomDateFrom] = useState('');
+  const [customDateTo, setCustomDateTo] = useState('');
+  const [overviewClient, setOverviewClient] = useState('all');
+  const [overviewSource, setOverviewSource] = useState('all');
+  const [overviewAccount, setOverviewAccount] = useState('all');
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [connections, setConnections] = useState<ConnectionSummary[]>([]);
+  const [destinations, setDestinations] = useState<DestinationSummary[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
+  const [runs, setRuns] = useState<SyncRunRecord[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeySummary[]>([]);
+  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [latestRawKey, setLatestRawKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const isClientPortal = authState.role === 'client' && !authState.isSuperAdmin;
+  const isAdminOrOwner = authState.role === 'owner' || authState.role === 'admin' || authState.isSuperAdmin;
+
+  const pushToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, message, kind }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
 
   const navigateToTab = useCallback((tab: TabId) => {
     setActiveTab(tab);
@@ -151,33 +279,21 @@ const AdminApp: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const [datePreset, setDatePreset] = useState('last_30d');
-  const [customDateFrom, setCustomDateFrom] = useState('');
-  const [customDateTo, setCustomDateTo] = useState('');
-  const [overviewClient, setOverviewClient] = useState('all');
-  const [overviewSource, setOverviewSource] = useState('all');
-  const [overviewAccount, setOverviewAccount] = useState('all');
-  const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [connections, setConnections] = useState<ConnectionSummary[]>([]);
-  const [destinations, setDestinations] = useState<DestinationSummary[]>([]);
-  const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
-  const [runs, setRuns] = useState<SyncRunRecord[]>([]);
-  const [apiKeys, setApiKeys] = useState<ApiKeySummary[]>([]);
-  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
-  const [latestRawKey, setLatestRawKey] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-
-  const pushToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, message, kind }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
-  }, []);
+  // Close workspace dropdown on outside click
+  useEffect(() => {
+    if (!wsMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wsMenuRef.current && !wsMenuRef.current.contains(e.target as Node)) {
+        setWsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [wsMenuOpen]);
 
   const loadAll = useCallback(
     async (
+      statusOverride?: AuthStatusResponse,
       preset = datePreset,
       source = overviewSource,
       account = overviewAccount,
@@ -185,21 +301,42 @@ const AdminApp: React.FC = () => {
       from = customDateFrom,
       to = customDateTo
     ) => {
+      const effectiveAuth = statusOverride || authState;
+      const clientPortalMode = effectiveAuth.role === 'client' && !effectiveAuth.isSuperAdmin;
+      const canReadApiKeys =
+        effectiveAuth.role === 'owner' || effectiveAuth.role === 'admin' || effectiveAuth.isSuperAdmin;
+
       try {
+        const overviewPromise = api.getOverview(preset === 'custom' ? 'last_30d' : preset, {
+          source,
+          account,
+          client: clientPortalMode && effectiveAuth.clientScope ? effectiveAuth.clientScope : client,
+          dateFrom: preset === 'custom' && from && to ? from : undefined,
+          dateTo: preset === 'custom' && from && to ? to : undefined,
+        });
+
+        if (clientPortalMode) {
+          const ov = await overviewPromise;
+          setOverview(ov);
+          setConnections([]);
+          setDestinations([]);
+          setSchedules([]);
+          setRuns([]);
+          setApiKeys([]);
+          setSystemStatus(null);
+          return;
+        }
+
         const [ov, conns, dests, scheds, runRes, keyRes, sys] = await Promise.all([
-          api.getOverview(preset === 'custom' ? 'last_30d' : preset, {
-            source,
-            account,
-            client,
-            dateFrom: preset === 'custom' && from && to ? from : undefined,
-            dateTo: preset === 'custom' && from && to ? to : undefined,
-          }),
-          api.listConnections(),
-          api.listDestinations(),
-          api.listSchedules(),
-          api.listSyncRuns(50),
-          api.listApiKeys(),
-          api.getSystemStatus(),
+          overviewPromise,
+          api.listConnections().catch(() => ({ connections: [] as ConnectionSummary[] })),
+          api.listDestinations().catch(() => ({ destinations: [] as DestinationSummary[] })),
+          api.listSchedules().catch(() => ({ schedules: [] as ScheduleRecord[], activeCronCount: 0 })),
+          api.listSyncRuns(50).catch(() => ({ runs: [] as SyncRunRecord[] })),
+          canReadApiKeys
+            ? api.listApiKeys().catch(() => ({ keys: [] as ApiKeySummary[] }))
+            : Promise.resolve({ keys: [] as ApiKeySummary[] }),
+          api.getSystemStatus().catch(() => null),
         ]);
         setOverview(ov);
         setConnections(conns.connections);
@@ -210,17 +347,37 @@ const AdminApp: React.FC = () => {
         setSystemStatus(sys);
       } catch (err) {
         if (err instanceof Error && err.message.toLowerCase().includes('authentication')) {
-          setAuthState({ checked: true, passwordProtected: true, authenticated: false });
+          setAuthState((prev) => ({ ...prev, checked: true, authenticated: false, authMode: 'unauthenticated' }));
         }
       }
     },
-    [datePreset, overviewSource, overviewAccount, overviewClient, customDateFrom, customDateTo]
+    [authState, datePreset, overviewSource, overviewAccount, overviewClient, customDateFrom, customDateTo]
   );
 
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const res = await api.authStatus();
+      setAuthState({ checked: true, ...res });
+      if (res.authenticated) {
+        await loadAll(res);
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, [loadAll]);
+
+  // Initial auth bootstrap + URL query handling
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const oauthErr = params.get('oauth_error');
     const oauthOk = params.get('oauth_connected');
+    const authErr = params.get('auth_error');
+    const pathLower = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+
+    if (authErr) {
+      setInitialAuthError(authErr);
+    }
+
     if (oauthErr) {
       pushToast(`OAuth error: ${oauthErr}`, 'error');
       setActiveTab('sources');
@@ -233,18 +390,69 @@ const AdminApp: React.FC = () => {
 
     void api
       .authStatus()
-      .then((res) => {
+      .then(async (res) => {
         setAuthState({ checked: true, ...res });
         if (res.authenticated) {
-          void loadAll();
+          // Handle email verification while already logged in
+          if (pathLower === '/verify-email') {
+            const token = params.get('token');
+            if (token) {
+              try {
+                await api.verifyEmail(token);
+                pushToast('Your email address has been verified.', 'success');
+                const refreshed = await api.authStatus();
+                setAuthState({ checked: true, ...refreshed });
+              } catch (err) {
+                pushToast(err instanceof Error ? err.message : 'Verification link is invalid or expired.', 'error');
+              }
+            }
+            window.history.replaceState({}, '', '/');
+            setActiveTab('overview');
+          }
+
+          // Handle workspace invitation link while already logged in
+          const inviteToken = resolveInviteTokenFromLocation();
+          if (inviteToken) {
+            try {
+              const previewRes = await api.getInvitationPreview(inviteToken);
+              setPendingInvite({ token: inviteToken, preview: previewRes.invitation });
+            } catch (err) {
+              pushToast(err instanceof Error ? err.message : 'Invitation link is invalid or expired.', 'error');
+              window.history.replaceState({}, '', '/');
+            }
+          }
+
+          // Redirect off public auth paths after Google OAuth / existing session
+          if (PUBLIC_ONLY_PATHS.has(pathLower)) {
+            window.history.replaceState({}, '', '/');
+            setActiveTab('overview');
+          }
+
+          if (res.activeWorkspace?.name) {
+            setClaimWorkspaceName(res.activeWorkspace.name);
+          }
+
+          void loadAll(res);
         }
       })
       .catch(() => {
-        setAuthState({ checked: true, passwordProtected: false, authenticated: true });
+        setAuthState({ ...DEFAULT_AUTH_STATE, checked: true, authenticated: true, authMode: 'dev_open', role: 'owner', isSuperAdmin: true });
         void loadAll();
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Ensure Client Portal / non-super-admin users never land on restricted tabs
+  useEffect(() => {
+    if (!authState.authenticated) return;
+    if (isClientPortal && !['overview', 'ai_dashboards', 'dashboards', 'team'].includes(activeTab)) {
+      navigateToTab('overview');
+    } else if (activeTab === 'super_admin' && !authState.isSuperAdmin) {
+      navigateToTab('overview');
+    } else if (activeTab === 'settings' && !isAdminOrOwner) {
+      navigateToTab('overview');
+    }
+  }, [authState.authenticated, authState.isSuperAdmin, isClientPortal, isAdminOrOwner, activeTab, navigateToTab]);
 
   // Auto-refresh every 3 seconds while any connection is actively syncing in the background
   useEffect(() => {
@@ -256,41 +464,146 @@ const AdminApp: React.FC = () => {
     return () => clearInterval(timer);
   }, [connections, loadAll]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError(null);
-    try {
-      await api.login(passwordInput);
+  const handleAuthenticated = useCallback(
+    async (status: AuthStatusResponse) => {
+      setAuthState({ checked: true, ...status });
+      setInitialAuthError(null);
+      setOverviewClient('all');
+      setOverviewSource('all');
+      setOverviewAccount('all');
+      if (status.activeWorkspace?.name) {
+        setClaimWorkspaceName(status.activeWorkspace.name);
+      }
       const currentPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-      if (
-        [
-          '/login',
-          '/signin',
-          '/platform',
-          '/connectors',
-          '/reporting',
-          '/reports',
-          '/attribution-overview',
-          '/security',
-          '/privacy',
-          '/terms',
-        ].includes(currentPath)
-      ) {
+      if (PUBLIC_ONLY_PATHS.has(currentPath) || currentPath.startsWith('/invite/')) {
         window.history.replaceState({}, '', '/');
         setActiveTab('overview');
       }
-      setAuthState({ checked: true, passwordProtected: true, authenticated: true });
-      setPasswordInput('');
-      await loadAll();
-    } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Login failed');
-    }
-  };
+      await loadAll(status);
+    },
+    [loadAll]
+  );
 
   const handleLogout = async () => {
     await api.logout();
     window.history.replaceState({}, '', '/');
-    setAuthState((prev) => ({ ...prev, authenticated: false }));
+    const nextStatus = await api.authStatus().catch(() => ({ ...DEFAULT_AUTH_STATE, authenticated: false }));
+    setAuthState({ checked: true, ...nextStatus, authenticated: false });
+    setOverview(null);
+    setConnections([]);
+    setDestinations([]);
+    setSchedules([]);
+    setRuns([]);
+    setApiKeys([]);
+  };
+
+  const handleSwitchWorkspace = async (workspaceId: string) => {
+    setWsMenuOpen(false);
+    try {
+      const res = await api.switchWorkspace(workspaceId);
+      setAuthState({ checked: true, ...res.auth });
+      setOverviewClient('all');
+      setOverviewSource('all');
+      setOverviewAccount('all');
+      setLatestRawKey(null);
+      await loadAll(res.auth);
+      pushToast(`Switched to ${res.auth.activeWorkspace?.name || 'workspace'}.`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to switch workspace', 'error');
+    }
+  };
+
+  const handleSuperAdminWorkspaceSwitch = async (nextAuth: AuthStatusResponse) => {
+    setAuthState({ checked: true, ...nextAuth });
+    setOverviewClient('all');
+    setOverviewSource('all');
+    setOverviewAccount('all');
+    setLatestRawKey(null);
+    navigateToTab('overview');
+    await loadAll(nextAuth);
+  };
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    setCreatingWs(true);
+    try {
+      const res = await api.createWorkspace(newWsName.trim());
+      setAuthState({ checked: true, ...res.auth });
+      setNewWsName('');
+      setNewWsModalOpen(false);
+      setOverviewClient('all');
+      setOverviewSource('all');
+      setOverviewAccount('all');
+      navigateToTab('overview');
+      await loadAll(res.auth);
+      pushToast(`Created workspace "${res.workspace.name}".`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to create workspace', 'error');
+    } finally {
+      setCreatingWs(false);
+    }
+  };
+
+  const handleClaimOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setClaimError(null);
+    if (claimPassword.length < 8) {
+      setClaimError('Password must be at least 8 characters.');
+      return;
+    }
+    setClaimingOwner(true);
+    try {
+      const res = await api.claimOwner({
+        name: claimName.trim(),
+        email: claimEmail.trim(),
+        password: claimPassword,
+        workspaceName: claimWorkspaceName.trim() || undefined,
+      });
+      setAuthState({ checked: true, ...res });
+      setClaimModalOpen(false);
+      setClaimPassword('');
+      pushToast('Workspace claimed! Your Super Admin Owner account is now active with all live data intact.', 'success');
+      await loadAll(res);
+    } catch (err) {
+      setClaimError(err instanceof Error ? err.message : 'Unable to claim workspace');
+    } finally {
+      setClaimingOwner(false);
+    }
+  };
+
+  const handleAcceptPendingInvite = async () => {
+    if (!pendingInvite) return;
+    setAcceptingInvite(true);
+    try {
+      const res = await api.acceptInvitation(pendingInvite.token);
+      setAuthState({ checked: true, ...res.auth });
+      setPendingInvite(null);
+      window.history.replaceState({}, '', '/');
+      navigateToTab('overview');
+      await loadAll(res.auth);
+      pushToast(`Joined ${res.auth.activeWorkspace?.name || 'workspace'}!`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to accept invitation', 'error');
+    } finally {
+      setAcceptingInvite(false);
+    }
+  };
+
+  const handleResendVerificationStrip = async () => {
+    try {
+      const res = await api.resendVerification();
+      if (res.alreadyVerified) {
+        pushToast('Your email is already verified.', 'success');
+        await refreshAuthStatus();
+      } else if (res.sent) {
+        pushToast('Verification email sent. Check your inbox.', 'success');
+      } else {
+        pushToast(res.warning || 'Email delivery is not configured on this server.', 'error');
+      }
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to send verification email', 'error');
+    }
   };
 
   const fetchOverviewWith = (next: {
@@ -304,7 +617,7 @@ const AdminApp: React.FC = () => {
     const p = next.preset ?? datePreset;
     const s = next.source ?? overviewSource;
     const a = next.account ?? overviewAccount;
-    const c = next.client ?? overviewClient;
+    const c = isClientPortal && authState.clientScope ? authState.clientScope : next.client ?? overviewClient;
     const f = next.from ?? customDateFrom;
     const t = next.to ?? customDateTo;
     if (p === 'custom' && (!f || !t || f > t)) return;
@@ -322,7 +635,8 @@ const AdminApp: React.FC = () => {
   const handleDatePresetChange = (nextPreset: string) => {
     setDatePreset(nextPreset);
     if (nextPreset === 'custom') {
-      const defaultFrom = customDateFrom || overview?.dateRange?.from || new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+      const defaultFrom =
+        customDateFrom || overview?.dateRange?.from || new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
       const defaultTo = customDateTo || overview?.dateRange?.to || new Date().toISOString().slice(0, 10);
       setCustomDateFrom(defaultFrom);
       setCustomDateTo(defaultTo);
@@ -341,6 +655,7 @@ const AdminApp: React.FC = () => {
   };
 
   const handleOverviewClientChange = (nextClient: string) => {
+    if (isClientPortal) return;
     setOverviewClient(nextClient);
     let nextAccount = overviewAccount;
     if (nextClient !== 'all' && nextAccount !== 'all') {
@@ -425,18 +740,26 @@ const AdminApp: React.FC = () => {
     return null;
   }
 
-  if (authState.passwordProtected && !authState.authenticated) {
+  if (!authState.authenticated) {
     return (
       <PublicSite
-        passwordInput={passwordInput}
-        onPasswordChange={setPasswordInput}
-        loginError={loginError}
-        onLogin={handleLogin}
+        googleAuthEnabled={authState.googleAuthEnabled}
+        legacyAdminEnabled={authState.legacyAdminEnabled}
+        initialAuthError={initialAuthError}
+        onAuthenticated={(status) => void handleAuthenticated(status)}
       />
     );
   }
 
-  const meta = PAGE_META[activeTab];
+  const meta =
+    activeTab === 'team' && isClientPortal
+      ? { title: 'My Account', subtitle: 'Manage your profile, password, and Client Portal access details' }
+      : PAGE_META[activeTab];
+
+  const isInspectingOtherWorkspace =
+    authState.isSuperAdmin &&
+    Boolean(authState.activeWorkspace) &&
+    !authState.workspaces.some((w) => w.id === authState.activeWorkspace?.id);
 
   return (
     <div className="app-shell">
@@ -455,12 +778,77 @@ const AdminApp: React.FC = () => {
         >
           <img
             src="/uno-data-logo-dark.png"
-            alt="UNO Data — All Your Data In One Place"
+            alt="UNO Data | All Your Data In One Place"
             className="sidebar-brand-lockup"
           />
         </a>
 
-        <div className="nav-section-label">Workspace</div>
+        {/* WORKSPACE SWITCHER */}
+        {authState.activeWorkspace && (
+          <div className="ws-switcher-wrap" ref={wsMenuRef}>
+            <button
+              type="button"
+              className="ws-switcher-btn"
+              onClick={() => setWsMenuOpen((v) => !v)}
+              aria-expanded={wsMenuOpen}
+            >
+              <span
+                className="ws-dot"
+                style={{ background: authState.activeWorkspace.brandColor || '#1F6B5C' }}
+              />
+              <span className="ws-switcher-text">
+                <span className="ws-switcher-name">{authState.activeWorkspace.name}</span>
+                <span className="ws-switcher-role">
+                  {ROLE_LABELS[authState.role || 'member'] || authState.role}
+                  {authState.clientScope ? ` · ${authState.clientScope}` : ''}
+                </span>
+              </span>
+              <ChevronDown size={14} className="ws-switcher-caret" />
+            </button>
+
+            {wsMenuOpen && (
+              <div className="ws-dropdown">
+                <div className="ws-dropdown-label">Workspaces</div>
+                {authState.workspaces.map((ws) => {
+                  const isCurrent = ws.id === authState.activeWorkspace?.id;
+                  return (
+                    <button
+                      key={ws.id}
+                      type="button"
+                      className={`ws-dropdown-item ${isCurrent ? 'active' : ''}`}
+                      onClick={() => (isCurrent ? setWsMenuOpen(false) : void handleSwitchWorkspace(ws.id))}
+                    >
+                      <span className="ws-dot" style={{ background: ws.brandColor || '#1F6B5C' }} />
+                      <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                        <span className="ws-dropdown-name">{ws.name}</span>
+                        <span className="ws-dropdown-sub">
+                          {ROLE_LABELS[ws.role] || ws.role}
+                          {ws.clientScope ? ` · ${ws.clientScope}` : ''}
+                        </span>
+                      </span>
+                      {isCurrent && <Check size={14} />}
+                    </button>
+                  );
+                })}
+                {!isClientPortal && authState.user && (
+                  <button
+                    type="button"
+                    className="ws-dropdown-item ws-dropdown-create"
+                    onClick={() => {
+                      setWsMenuOpen(false);
+                      setNewWsModalOpen(true);
+                    }}
+                  >
+                    <Plus size={14} />
+                    <span>New Workspace</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="nav-section-label">{isClientPortal ? 'Client Portal' : 'Workspace'}</div>
         <nav className="nav-list">
           <button
             type="button"
@@ -471,15 +859,19 @@ const AdminApp: React.FC = () => {
             <Activity size={16} />
             Overview
           </button>
-          <button
-            type="button"
-            id="nav-attribution"
-            className={`nav-item ${activeTab === 'attribution' ? 'active' : ''}`}
-            onClick={() => navigateToTab('attribution')}
-          >
-            <Target size={16} />
-            Attribution &amp; Radar
-          </button>
+
+          {!isClientPortal && (
+            <button
+              type="button"
+              id="nav-attribution"
+              className={`nav-item ${activeTab === 'attribution' ? 'active' : ''}`}
+              onClick={() => navigateToTab('attribution')}
+            >
+              <Target size={16} />
+              Attribution &amp; Radar
+            </button>
+          )}
+
           <button
             type="button"
             id="nav-ai-dashboards"
@@ -488,10 +880,13 @@ const AdminApp: React.FC = () => {
           >
             <Sparkles size={16} />
             AI Dashboards
-            <span className="nav-count" style={{ background: 'rgba(250, 111, 97, 0.24)', color: '#FFB8AF' }}>
-              NEW
-            </span>
+            {!isClientPortal && (
+              <span className="nav-count" style={{ background: 'rgba(250, 111, 97, 0.24)', color: '#FFB8AF' }}>
+                NEW
+              </span>
+            )}
           </button>
+
           <button
             type="button"
             id="nav-dashboards"
@@ -501,65 +896,106 @@ const AdminApp: React.FC = () => {
             <LayoutDashboard size={16} />
             Dashboards
           </button>
+
+          {!isClientPortal && (
+            <>
+              <button
+                type="button"
+                id="nav-sources"
+                className={`nav-item ${activeTab === 'sources' ? 'active' : ''}`}
+                onClick={() => navigateToTab('sources')}
+              >
+                <Layers size={16} />
+                Sources
+                <span className="nav-count">{connections.length}</span>
+              </button>
+              <button
+                type="button"
+                id="nav-api"
+                className={`nav-item ${activeTab === 'api' ? 'active' : ''}`}
+                onClick={() => navigateToTab('api')}
+              >
+                <Code2 size={16} />
+                API &amp; Explorer
+              </button>
+              <button
+                type="button"
+                id="nav-destinations"
+                className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
+                onClick={() => navigateToTab('destinations')}
+              >
+                <Send size={16} />
+                Destinations
+                <span className="nav-count">{destinations.length}</span>
+              </button>
+              <button
+                type="button"
+                id="nav-schedules"
+                className={`nav-item ${activeTab === 'schedules' ? 'active' : ''}`}
+                onClick={() => navigateToTab('schedules')}
+              >
+                <Clock size={16} />
+                Schedules
+                <span className="nav-count">{schedules.filter((s) => s.enabled).length}</span>
+              </button>
+            </>
+          )}
+
           <button
             type="button"
-            id="nav-sources"
-            className={`nav-item ${activeTab === 'sources' ? 'active' : ''}`}
-            onClick={() => navigateToTab('sources')}
+            id="nav-team"
+            className={`nav-item ${activeTab === 'team' ? 'active' : ''}`}
+            onClick={() => navigateToTab('team')}
           >
-            <Layers size={16} />
-            Sources
-            <span className="nav-count">{connections.length}</span>
+            {isClientPortal ? <UserCheck size={16} /> : <Users size={16} />}
+            {isClientPortal ? 'My Account' : 'Team & Access'}
           </button>
-          <button
-            type="button"
-            id="nav-api"
-            className={`nav-item ${activeTab === 'api' ? 'active' : ''}`}
-            onClick={() => navigateToTab('api')}
-          >
-            <Code2 size={16} />
-            API &amp; Explorer
-          </button>
-          <button
-            type="button"
-            id="nav-destinations"
-            className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
-            onClick={() => navigateToTab('destinations')}
-          >
-            <Send size={16} />
-            Destinations
-            <span className="nav-count">{destinations.length}</span>
-          </button>
-          <button
-            type="button"
-            id="nav-schedules"
-            className={`nav-item ${activeTab === 'schedules' ? 'active' : ''}`}
-            onClick={() => navigateToTab('schedules')}
-          >
-            <Clock size={16} />
-            Schedules
-            <span className="nav-count">{schedules.filter((s) => s.enabled).length}</span>
-          </button>
-          <button
-            type="button"
-            id="nav-settings"
-            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => navigateToTab('settings')}
-          >
-            <Settings size={16} />
-            API Keys &amp; Settings
-          </button>
+
+          {!isClientPortal && isAdminOrOwner && (
+            <button
+              type="button"
+              id="nav-settings"
+              className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => navigateToTab('settings')}
+            >
+              <Settings size={16} />
+              API Keys &amp; Settings
+            </button>
+          )}
+
+          {authState.isSuperAdmin && (
+            <button
+              type="button"
+              id="nav-super-admin"
+              className={`nav-item ${activeTab === 'super_admin' ? 'active' : ''}`}
+              onClick={() => navigateToTab('super_admin')}
+            >
+              <Crown size={16} />
+              Super Admin
+            </button>
+          )}
         </nav>
 
         <div className="sidebar-footer">
+          {authState.user && (
+            <div className="sidebar-user-chip">
+              <div className="sidebar-user-avatar">
+                {(authState.user.name || authState.user.email).slice(0, 1).toUpperCase()}
+              </div>
+              <div className="sidebar-user-meta">
+                <div className="sidebar-user-name">{authState.user.name}</div>
+                <div className="sidebar-user-email">{authState.user.email}</div>
+              </div>
+            </div>
+          )}
           <div className="driver-pill">
             <span>
               <span className="status-dot" />
-              {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Local'}
+              {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Workspace'}
             </span>
             <Database size={13} />
           </div>
-          {authState.passwordProtected && (
+          {(authState.passwordProtected || authState.user) && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleLogout}>
               <LogOut size={13} /> Sign Out
             </button>
@@ -568,13 +1004,64 @@ const AdminApp: React.FC = () => {
       </aside>
 
       <div className="main-area">
+        {/* TOP CONTEXTUAL BANNERS */}
+        {authState.needsOwnerClaim && (
+          <div className="app-banner app-banner-claim">
+            <div className="app-banner-text">
+              <Crown size={15} />
+              <span>
+                <strong>Claim your primary UNO Workspace:</strong> Set up your permanent Super Admin email &amp; password so you can invite teammates, create client portals, and manage all workspaces. 100% of your existing data stays intact.
+              </span>
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setClaimModalOpen(true)}>
+              Claim Super Admin Account <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
+
+        {isInspectingOtherWorkspace && (
+          <div className="app-banner app-banner-inspect">
+            <div className="app-banner-text">
+              <Shield size={15} />
+              <span>
+                Super Admin Inspection Mode: viewing <strong>{authState.activeWorkspace?.name}</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleSwitchWorkspace('ws_default')}
+            >
+              Return to UNO Workspace
+            </button>
+          </div>
+        )}
+
+        {authState.user && !authState.user.emailVerified && !authState.needsOwnerClaim && (
+          <div className="app-banner app-banner-verify">
+            <div className="app-banner-text">
+              <Mail size={14} />
+              <span>
+                Please verify your email address (<strong>{authState.user.email}</strong>) to secure your account.
+              </span>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleResendVerificationStrip()}>
+              Resend Verification Email
+            </button>
+          </div>
+        )}
+
         <header className="topbar">
           <div className="topbar-title-wrap">
             <h1>{meta.title}</h1>
             <p className="topbar-subtitle">{meta.subtitle}</p>
           </div>
           <div className="topbar-actions">
-            <span className="eyebrow">All Your Data In One Place</span>
+            {isClientPortal && authState.clientScope ? (
+              <span className="badge badge-warn">Client Portal · {authState.clientScope}</span>
+            ) : (
+              <span className="eyebrow">All Your Data In One Place</span>
+            )}
           </div>
         </header>
 
@@ -583,13 +1070,45 @@ const AdminApp: React.FC = () => {
             activeTab === 'ai_dashboards' || activeTab === 'dashboards' ? ' page-content-wide' : ''
           }`}
         >
+          {/* ONBOARDING QUICKSTART FOR EMPTY WORKSPACES */}
+          {activeTab === 'overview' && !isClientPortal && connections.length === 0 && !busy && (
+            <section className="onboarding-card">
+              <div className="onboarding-head">
+                <div>
+                  <span className="badge badge-ok" style={{ marginBottom: 8 }}>Quickstart</span>
+                  <h2>Welcome to {authState.activeWorkspace?.name || 'UNO Data'}</h2>
+                  <p className="muted" style={{ fontSize: 14, marginTop: 4 }}>
+                    Follow three quick steps to connect your channels, launch live dashboards, and invite teammates or clients.
+                  </p>
+                </div>
+              </div>
+              <div className="onboarding-steps">
+                <button type="button" className="onboarding-step" onClick={() => navigateToTab('sources')}>
+                  <span className="onboarding-num">01</span>
+                  <strong>Connect your first data source</strong>
+                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 27 platforms via read-only OAuth.</span>
+                </button>
+                <button type="button" className="onboarding-step" onClick={() => navigateToTab('ai_dashboards')}>
+                  <span className="onboarding-num">02</span>
+                  <strong>Generate an AI Dashboard</strong>
+                  <span>Build a brand-matched, live-data executive report in seconds.</span>
+                </button>
+                <button type="button" className="onboarding-step" onClick={() => navigateToTab('team')}>
+                  <span className="onboarding-num">03</span>
+                  <strong>Invite teammates or clients</strong>
+                  <span>Grant team roles or spin up a scoped Client Portal for external stakeholders.</span>
+                </button>
+              </div>
+            </section>
+          )}
+
           {activeTab === 'overview' && (
             <OverviewPage
               overview={overview}
               datePreset={datePreset}
               customDateFrom={customDateFrom}
               customDateTo={customDateTo}
-              selectedClient={overviewClient}
+              selectedClient={isClientPortal && authState.clientScope ? authState.clientScope : overviewClient}
               selectedSource={overviewSource}
               selectedAccount={overviewAccount}
               onDatePresetChange={handleDatePresetChange}
@@ -605,7 +1124,7 @@ const AdminApp: React.FC = () => {
             />
           )}
 
-          {activeTab === 'attribution' && (
+          {activeTab === 'attribution' && !isClientPortal && (
             <AttributionPage onToast={pushToast} onNavigate={(tab) => navigateToTab(tab as TabId)} />
           )}
 
@@ -613,7 +1132,7 @@ const AdminApp: React.FC = () => {
 
           {activeTab === 'dashboards' && <DashboardsPage connections={connections} onToast={pushToast} />}
 
-          {activeTab === 'sources' && (
+          {activeTab === 'sources' && !isClientPortal && (
             <SourcesPage
               connections={connections}
               systemStatus={systemStatus}
@@ -622,7 +1141,7 @@ const AdminApp: React.FC = () => {
             />
           )}
 
-          {activeTab === 'api' && (
+          {activeTab === 'api' && !isClientPortal && (
             <ApiExplorerPage
               apiKeys={apiKeys}
               connections={connections}
@@ -632,11 +1151,11 @@ const AdminApp: React.FC = () => {
             />
           )}
 
-          {activeTab === 'destinations' && (
+          {activeTab === 'destinations' && !isClientPortal && (
             <DestinationsPage destinations={destinations} onRefresh={() => loadAll()} onToast={pushToast} />
           )}
 
-          {activeTab === 'schedules' && (
+          {activeTab === 'schedules' && !isClientPortal && (
             <SchedulesPage
               schedules={schedules}
               runs={runs}
@@ -647,7 +1166,11 @@ const AdminApp: React.FC = () => {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'team' && (
+            <TeamPage auth={authState} onAuthRefresh={refreshAuthStatus} onToast={pushToast} />
+          )}
+
+          {activeTab === 'settings' && !isClientPortal && isAdminOrOwner && (
             <SettingsPage
               apiKeys={apiKeys}
               systemStatus={systemStatus}
@@ -657,8 +1180,190 @@ const AdminApp: React.FC = () => {
               onToast={pushToast}
             />
           )}
+
+          {activeTab === 'super_admin' && authState.isSuperAdmin && (
+            <SuperAdminPage
+              auth={authState}
+              onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
+              onToast={pushToast}
+            />
+          )}
         </main>
       </div>
+
+      {/* CREATE NEW WORKSPACE MODAL */}
+      {newWsModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Create Workspace">
+          <div className="modal-card" style={{ maxWidth: 440 }}>
+            <div className="modal-head">
+              <h3><Building2 size={16} /> Create New Workspace</h3>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewWsModalOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateWorkspace} style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                Each workspace keeps its own isolated data sources, API keys, dashboards, and team permissions.
+              </p>
+              <div className="field-group">
+                <label className="field-label" htmlFor="new-ws-name">Workspace Name</label>
+                <input
+                  id="new-ws-name"
+                  type="text"
+                  className="input"
+                  value={newWsName}
+                  onChange={(e) => setNewWsName(e.target.value)}
+                  placeholder="e.g. Horizon Media Group"
+                  autoFocus
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={creatingWs}>
+                  {creatingWs ? 'Creating...' : 'Create Workspace'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CLAIM SUPER ADMIN OWNER ACCOUNT MODAL */}
+      {claimModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Claim Primary Workspace">
+          <div className="modal-card" style={{ maxWidth: 480 }}>
+            <div className="modal-head">
+              <h3><Crown size={16} /> Claim Primary UNO Workspace</h3>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setClaimModalOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <form onSubmit={handleClaimOwner} style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                Upgrade your admin session to a permanent Super Admin Owner account. Every existing connection, synced metric, dashboard, and API key stays right here in your primary workspace.
+              </p>
+              {claimError && <div className="badge badge-err">{claimError}</div>}
+              <div className="field-group">
+                <label className="field-label" htmlFor="claim-name">Your Full Name</label>
+                <input
+                  id="claim-name"
+                  type="text"
+                  className="input"
+                  value={claimName}
+                  onChange={(e) => setClaimName(e.target.value)}
+                  placeholder="Orlando"
+                  autoFocus
+                  required
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="claim-email">Super Admin Email</label>
+                <input
+                  id="claim-email"
+                  type="email"
+                  className="input"
+                  value={claimEmail}
+                  onChange={(e) => setClaimEmail(e.target.value)}
+                  placeholder="orlando@unomarketing.net"
+                  required
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="claim-password">New Account Password</label>
+                <input
+                  id="claim-password"
+                  type="password"
+                  className="input"
+                  value={claimPassword}
+                  onChange={(e) => setClaimPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  minLength={8}
+                  required
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="claim-ws-name">Primary Workspace Name</label>
+                <input
+                  id="claim-ws-name"
+                  type="text"
+                  className="input"
+                  value={claimWorkspaceName}
+                  onChange={(e) => setClaimWorkspaceName(e.target.value)}
+                  placeholder="UNO Workspace"
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setClaimModalOpen(false)}>
+                  Later
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={claimingOwner}>
+                  {claimingOwner ? 'Claiming...' : 'Claim Super Admin Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PENDING INVITATION ACCEPTANCE MODAL FOR ALREADY-LOGGED-IN USER */}
+      {pendingInvite && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Workspace Invitation">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3><Mail size={16} /> Workspace Invitation</h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setPendingInvite(null);
+                  window.history.replaceState({}, '', '/');
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+                <strong>{pendingInvite.preview.invitedByName || 'A workspace admin'}</strong> invited you to join{' '}
+                <strong>{pendingInvite.preview.workspaceName}</strong> as{' '}
+                <strong>{ROLE_LABELS[pendingInvite.preview.role] || pendingInvite.preview.role}</strong>
+                {pendingInvite.preview.clientScope ? ` (Client Scope: ${pendingInvite.preview.clientScope})` : ''}.
+              </p>
+              {pendingInvite.preview.expired || pendingInvite.preview.acceptedAt ? (
+                <div className="badge badge-err">
+                  {pendingInvite.preview.acceptedAt
+                    ? 'This invitation has already been accepted.'
+                    : 'This invitation has expired.'}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setPendingInvite(null);
+                      window.history.replaceState({}, '', '/');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={acceptingInvite}
+                    onClick={() => void handleAcceptPendingInvite()}
+                  >
+                    {acceptingInvite ? 'Joining...' : 'Accept & Open Workspace'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => (

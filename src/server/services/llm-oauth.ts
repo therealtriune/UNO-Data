@@ -236,6 +236,7 @@ export async function startChatGptOAuthSession(
     reconnectProviderId?: string;
     label?: string;
     isDefault?: boolean;
+    workspaceId?: string;
   }
 ): Promise<{ authorizeUrl: string; state: string; redirectUri: string }> {
   const extAgentHostId = await repo.getOrCreateAppSetting(
@@ -250,7 +251,7 @@ export async function startChatGptOAuthSession(
   let reconnectProviderId: string | null = null;
 
   if (options?.reconnectProviderId) {
-    const existing = await repo.getLlmProviderWithSecret(options.reconnectProviderId);
+    const existing = await repo.getLlmProviderWithSecret(options.reconnectProviderId, options.workspaceId);
     if (!existing || existing.authMode !== 'oauth_chatgpt') {
       throw new Error('ChatGPT OAuth connection not found.');
     }
@@ -277,7 +278,7 @@ export async function startChatGptOAuthSession(
     existingSubject,
     label: options?.label?.trim() || '',
     isDefault: options?.isDefault ?? true,
-  });
+  }, options?.workspaceId);
 
   const params = new URLSearchParams({
     client_id: existingClientId || OPENAI_DYNAMIC_CLIENT_ID,
@@ -374,6 +375,7 @@ export async function completeChatGptOAuthSession(
     label?: string;
     model?: string;
     isDefault?: boolean;
+    workspaceId?: string;
   }
 ): Promise<{ provider: LlmProviderConfigSummary; models: DiscoveredLlmModel[] }> {
   const parsed = parseChatGptCallbackUrl(input.callbackUrl);
@@ -406,7 +408,9 @@ export async function completeChatGptOAuthSession(
     existingSubject?: string | null;
     label?: string;
     isDefault?: boolean;
+    workspaceId?: string;
   };
+  const resolvedWorkspaceId = input.workspaceId || meta.workspaceId;
 
   let issuedClientId = '';
   if (meta.existingClientId) {
@@ -542,6 +546,7 @@ export async function completeChatGptOAuthSession(
     keyHint: email || 'ChatGPT Plan',
     isDefault: input.isDefault ?? meta.isDefault ?? true,
     markVerified: true,
+    workspaceId: resolvedWorkspaceId,
   });
 
   return { provider: created, models };
@@ -683,7 +688,7 @@ export async function revokeChatGptSession(provider: StoredLlmProvider): Promise
 export async function startOpenRouterOAuthSession(
   repo: Repository,
   callbackBaseUrl: string,
-  options?: { label?: string; model?: string; isDefault?: boolean }
+  options?: { label?: string; model?: string; isDefault?: boolean; workspaceId?: string }
 ): Promise<{ authorizeUrl: string; state: string }> {
   const { codeVerifier, codeChallenge } = generatePkcePair();
 
@@ -692,7 +697,7 @@ export async function startOpenRouterOAuthSession(
     label: options?.label?.trim() || 'OpenRouter (OAuth)',
     model: options?.model?.trim() || 'anthropic/claude-sonnet-5-5',
     isDefault: options?.isDefault ?? true,
-  });
+  }, options?.workspaceId);
 
   const callbackUrl = `${callbackBaseUrl.replace(/\/+$/, '')}/api/ai/oauth/openrouter/callback?state=${encodeURIComponent(state)}`;
   const params = new URLSearchParams({
@@ -722,6 +727,7 @@ export async function completeOpenRouterOAuthSession(
     label?: string;
     model?: string;
     isDefault?: boolean;
+    workspaceId?: string;
   };
 
   const res = await fetch(OPENROUTER_KEY_EXCHANGE_URL, {
@@ -752,5 +758,6 @@ export async function completeOpenRouterOAuthSession(
     apiKey: data.key.trim(),
     isDefault: meta.isDefault ?? true,
     markVerified: true,
+    workspaceId: meta.workspaceId,
   });
 }

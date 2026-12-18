@@ -72,13 +72,13 @@ export class SyncScheduler {
     }
   }
 
-  async executeSchedule(schedule: ScheduleRecord): Promise<{ skipped: boolean }> {
+  async executeSchedule(schedule: ScheduleRecord & { workspaceId?: string }): Promise<{ skipped: boolean }> {
     const lockKey = `uno_schedule:${schedule.id}`;
     const lockRes = await this.repo.db.withAdvisoryLock(lockKey, async () => {
       await this.repo.markScheduleRun(schedule.id, 'running');
       try {
         if (schedule.targetType === 'all_sources') {
-          await this.syncEngine.syncAllConnections('schedule', schedule.lookbackDays);
+          await this.syncEngine.syncAllConnections('schedule', schedule.lookbackDays, schedule.workspaceId);
         } else if (schedule.targetType === 'connection' && schedule.targetId) {
           await this.syncEngine.syncConnection(schedule.targetId, {
             trigger: 'schedule',

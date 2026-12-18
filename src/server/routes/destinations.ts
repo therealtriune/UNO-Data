@@ -19,11 +19,14 @@ const createDestSchema = z.object({
   syncMode: z.enum(['replace', 'upsert', 'append']).default('replace'),
 });
 
+import { requireNonClient, requireWriteAccess } from './auth.js';
+
 export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngine): Router {
   const router = Router();
+  router.use(requireNonClient());
 
-  router.get('/', async (_req, res) => {
-    const destinations = await repo.listDestinations();
+  router.get('/', async (req, res) => {
+    const destinations = await repo.listDestinations(req.auth?.workspaceId);
     res.json({ destinations });
   });
 
@@ -38,7 +41,7 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
     }
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', requireWriteAccess(), async (req, res) => {
     try {
       const parsed = createDestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -47,6 +50,7 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
       const d = parsed.data;
       const sourceFilter = d.sourceFilter.filter(isConnectorId) as ConnectorId[];
       const destination = await repo.createDestination({
+        workspaceId: req.auth?.workspaceId,
         type: d.type as DestinationType,
         name: d.name.trim(),
         publicConfig: d.publicConfig,
@@ -61,26 +65,26 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
     }
   });
 
-  router.post('/:id/test', async (req, res) => {
+  router.post('/:id/test', requireWriteAccess(), async (req, res) => {
     try {
-      const result = await syncEngine.testDestination(req.params.id);
+      const result = await syncEngine.testDestination(req.params.id, req.auth?.workspaceId);
       res.json(result);
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post('/:id/sync', async (req, res) => {
+  router.post('/:id/sync', requireWriteAccess(), async (req, res) => {
     try {
-      const result = await syncEngine.syncDestination(req.params.id, 'manual');
+      const result = await syncEngine.syncDestination(req.params.id, 'manual', req.auth?.workspaceId);
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.delete('/:id', async (req, res) => {
-    const deleted = await repo.deleteDestination(req.params.id);
+  router.delete('/:id', requireWriteAccess(), async (req, res) => {
+    const deleted = await repo.deleteDestination(req.params.id, req.auth?.workspaceId);
     if (!deleted) return res.status(404).json({ error: 'Destination not found' });
     return res.json({ ok: true });
   });

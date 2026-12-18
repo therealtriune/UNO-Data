@@ -11,7 +11,7 @@ import { AnomalyAndMmmService } from '../services/anomaly-service.js';
 import { AttributionService } from '../services/attribution-service.js';
 import { QueryService, serializeToCsv, serializeToNdjson } from '../services/query-service.js';
 import { extractSurveyPayloads, SurveyService } from '../services/survey-service.js';
-import { isAdminAuthenticated } from './auth.js';
+import { isRequestAuthenticated } from './auth.js';
 
 function extractApiKey(req: Request): string | null {
   if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
@@ -43,7 +43,11 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
   async function resolveCaller(
     req: Request,
     res: Response
-  ): Promise<{ mode: 'admin' } | { mode: 'api_key'; key: VerifiedApiKey } | null> {
+  ): Promise<
+    | { mode: 'admin'; workspaceId: string; clientScope: string | null }
+    | { mode: 'api_key'; workspaceId: string; key: VerifiedApiKey }
+    | null
+  > {
     const rawKey = extractApiKey(req);
     if (rawKey) {
       const verified = await repo.verifyApiKey(rawKey);
@@ -59,11 +63,18 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         });
         return null;
       }
-      return { mode: 'api_key', key: verified };
+      return { mode: 'api_key', workspaceId: verified.workspaceId, key: verified };
     }
 
-    if (req.query.preview === '1' && isAdminAuthenticated(req, config)) {
-      return { mode: 'admin' };
+    if (req.query.preview === '1') {
+      const sessionAuth = await isRequestAuthenticated(req, repo, config);
+      if (sessionAuth) {
+        return {
+          mode: 'admin',
+          workspaceId: sessionAuth.workspaceId,
+          clientScope: sessionAuth.role === 'client' && !sessionAuth.isSuperAdmin ? sessionAuth.clientScope : null,
+        };
+      }
     }
 
     res.status(401).json({
@@ -97,6 +108,8 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         }
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const reportingCurrency =
@@ -107,6 +120,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
           : undefined;
 
       const result = await queryService.queryMetrics({
+        workspaceId: caller.workspaceId,
         sources,
         accounts,
         clients,
@@ -171,9 +185,12 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         }
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const result = await queryService.queryBreakdowns({
+        workspaceId: caller.workspaceId,
         breakdownTypes: splitCsvParam(req.query.breakdown_type) || splitCsvParam(req.query.type),
         sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.connector),
         accounts,
@@ -232,9 +249,12 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         if (!scoped.ok) return res.status(403).json({ error: scoped.error });
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const data = await attributionService.getAttributionSummary({
+        workspaceId: caller.workspaceId,
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d',
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
@@ -266,9 +286,12 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         if (!scoped.ok) return res.status(403).json({ error: scoped.error });
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const data = await attributionService.getCreativeFatigue({
+        workspaceId: caller.workspaceId,
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d',
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
@@ -305,9 +328,12 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         if (!scoped.ok) return res.status(403).json({ error: scoped.error });
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const data = await anomalyService.getAnomaliesAndPacing({
+        workspaceId: caller.workspaceId,
         asOfDate: typeof req.query.as_of_date === 'string' ? req.query.as_of_date : undefined,
         sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.sources),
         accounts,
@@ -337,10 +363,13 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         if (!scoped.ok) return res.status(403).json({ error: scoped.error });
         clients = scoped.clients;
         accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
       }
 
       const granularity = req.query.granularity === 'daily' ? 'daily' : 'weekly';
       const result = await anomalyService.exportMmmDataset({
+        workspaceId: caller.workspaceId,
         datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_90d',
         dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
         dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
@@ -375,6 +404,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
     try {
       const rawKey = extractApiKey(req);
       let allowedClients: string[] = [];
+      let workspaceId = 'ws_default';
       if (rawKey) {
         const verified = await repo.verifyApiKey(rawKey);
         if (!verified) {
@@ -386,8 +416,13 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
           });
         }
         allowedClients = verified.allowedClients;
-      } else if (!isAdminAuthenticated(req, config)) {
-        return res.status(401).json({ error: 'Missing API key. Send Authorization: Bearer YOUR_WRITE_KEY.' });
+        workspaceId = verified.workspaceId;
+      } else {
+        const sessionAuth = await isRequestAuthenticated(req, repo, config);
+        if (!sessionAuth || sessionAuth.role === 'client' || sessionAuth.role === 'viewer') {
+          return res.status(401).json({ error: 'Missing API key. Send Authorization: Bearer YOUR_WRITE_KEY.' });
+        }
+        workspaceId = sessionAuth.workspaceId;
       }
 
       const defaultClient =
@@ -418,7 +453,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         }
       }
 
-      const result = await surveyService.ingestResponses(payloads);
+      const result = await surveyService.ingestResponses(payloads, workspaceId);
       return res.status(201).json(result);
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

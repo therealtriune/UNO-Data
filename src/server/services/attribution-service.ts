@@ -143,6 +143,7 @@ function buildAttributionKpis(input: {
 }
 
 export interface AttributionFilterOptions {
+  workspaceId?: string;
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -248,6 +249,7 @@ export class AttributionService {
   constructor(private readonly repo: Repository) {}
 
   async getAttributionSummary(options: AttributionFilterOptions = {}): Promise<AttributionSummaryData> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset || 'last_30d', options.dateFrom, options.dateTo);
     const { previousFrom, previousTo, days } = computePreviousRange(dateFrom, dateTo);
 
@@ -267,8 +269,8 @@ export class AttributionService {
         : [...COMMERCE_SOURCES];
 
     const buildMetricsFilter = (from: string, to: string, sourceList: readonly string[]) => {
-      const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])'];
-      const params: unknown[] = [from, to, [...sourceList]];
+      const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])', 'c.workspace_id = $4'];
+      const params: unknown[] = [from, to, [...sourceList], workspaceId];
       if (validAccounts.length > 0) {
         params.push(validAccounts);
         where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
@@ -281,8 +283,8 @@ export class AttributionService {
     };
 
     const buildOrdersFilter = (from: string, to: string) => {
-      const where: string[] = ['o.order_date >= $1', 'o.order_date <= $2'];
-      const params: unknown[] = [from, to];
+      const where: string[] = ['o.order_date >= $1', 'o.order_date <= $2', 'c.workspace_id = $3'];
+      const params: unknown[] = [from, to, workspaceId];
       if (activeCommerceSources.length > 0 && requestedSources.length > 0) {
         params.push([...activeCommerceSources]);
         where.push(`o.source = ANY($${params.length}::text[])`);
@@ -470,10 +472,12 @@ export class AttributionService {
         curFallbackComm.params
       ),
       this.repo.db.query<{ client_name: string }>(
-        `SELECT DISTINCT client_name FROM connections WHERE client_name IS NOT NULL AND TRIM(client_name) <> '' ORDER BY client_name ASC`
+        `SELECT DISTINCT client_name FROM connections WHERE workspace_id = $1 AND client_name IS NOT NULL AND TRIM(client_name) <> '' ORDER BY client_name ASC`,
+        [workspaceId]
       ),
       this.repo.db.query<{ source: string }>(
-        `SELECT DISTINCT connector_id AS source FROM connections ORDER BY source ASC`
+        `SELECT DISTINCT connector_id AS source FROM connections WHERE workspace_id = $1 ORDER BY source ASC`,
+        [workspaceId]
       ),
     ]);
 
@@ -701,6 +705,7 @@ export class AttributionService {
 
     const surveyService = new SurveyService(this.repo);
     const surveyAttribution = await surveyService.getSurveyAttribution({
+      workspaceId,
       dateFrom,
       dateTo,
       clients: validClients.length > 0 ? validClients : undefined,
@@ -737,6 +742,7 @@ export class AttributionService {
   }
 
   async getCreativeFatigue(options: CreativeFatigueOptions = {}): Promise<CreativeFatigueData> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset || 'last_30d', options.dateFrom, options.dateTo);
     const startDt = new Date(`${dateFrom}T00:00:00Z`);
     const endDt = new Date(`${dateTo}T00:00:00Z`);
@@ -764,8 +770,13 @@ export class AttributionService {
     const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
 
-    const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])'];
-    const params: unknown[] = [priorFrom, recentTo, activePaidSources.length > 0 ? [...activePaidSources] : [...PAID_MEDIA_SOURCES]];
+    const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])', 'c.workspace_id = $4'];
+    const params: unknown[] = [
+      priorFrom,
+      recentTo,
+      activePaidSources.length > 0 ? [...activePaidSources] : [...PAID_MEDIA_SOURCES],
+      workspaceId,
+    ];
     if (validAccounts.length > 0) {
       params.push(validAccounts);
       where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);

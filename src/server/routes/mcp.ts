@@ -487,14 +487,15 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
   async function callTool(name: string, args: Record<string, unknown>, key: VerifiedApiKey): Promise<unknown> {
     assertToolPermission(key, name);
+    const workspaceId = key.workspaceId;
 
     switch (name) {
       case 'list_accounts': {
         const sourceFilter = typeof args.source === 'string' ? args.source.trim().toLowerCase() : '';
         const clientFilter = typeof args.client === 'string' ? args.client.trim().toLowerCase() : '';
         const [connections, syncedAccounts] = await Promise.all([
-          repo.listConnections(),
-          repo.listSyncedAccounts(),
+          repo.listConnections(workspaceId),
+          repo.listSyncedAccounts(workspaceId),
         ]);
 
         const filteredConns = connections.filter((c) => {
@@ -539,6 +540,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
         const datePreset = typeof args.date_preset === 'string' ? args.date_preset : 'last_30d';
         const ov = await queryService.getOverview(datePreset, {
+          workspaceId,
           sources: asStringArray(args.sources),
           accounts: scoped.accounts,
           clients: scoped.clients,
@@ -563,6 +565,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         if (!scoped.ok) throw new McpPermissionError(scoped.error);
 
         return attributionService.getAttributionSummary({
+          workspaceId,
           datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_30d',
           dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
           dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
@@ -582,6 +585,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         if (!scoped.ok) throw new McpPermissionError(scoped.error);
 
         return attributionService.getCreativeFatigue({
+          workspaceId,
           datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_30d',
           dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
           dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
@@ -601,6 +605,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         if (!scoped.ok) throw new McpPermissionError(scoped.error);
 
         return anomalyService.getAnomaliesAndPacing({
+          workspaceId,
           asOfDate: typeof args.as_of_date === 'string' ? args.as_of_date : undefined,
           sources: asStringArray(args.sources),
           accounts: scoped.accounts,
@@ -618,6 +623,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         if (!scoped.ok) throw new McpPermissionError(scoped.error);
 
         return anomalyService.exportMmmDataset({
+          workspaceId,
           datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_90d',
           dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
           dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
@@ -644,6 +650,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const sortDir = args.sort_dir === 'asc' ? 'asc' : 'desc';
 
         const res = await queryService.queryMetrics({
+          workspaceId,
           sources: asStringArray(args.sources),
           accounts: scoped.accounts,
           clients: scoped.clients,
@@ -685,6 +692,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         const sortDir = args.sort_dir === 'asc' ? 'asc' : 'desc';
 
         const res = await queryService.queryBreakdowns({
+          workspaceId,
           breakdownTypes,
           sources: asStringArray(args.sources),
           accounts: scoped.accounts,
@@ -708,7 +716,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           args.render_mode === 'ai_html' || args.render_mode === 'studio_widgets'
             ? args.render_mode
             : undefined;
-        const dashboards = (await repo.listDashboards(mode)).filter((d) => isDashboardAllowedByKey(key, d));
+        const dashboards = (await repo.listDashboards(mode, workspaceId)).filter((d) => isDashboardAllowedByKey(key, d));
         return {
           count: dashboards.length,
           dashboards: dashboards.map((d) => ({
@@ -731,9 +739,9 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       case 'get_dashboard_summary': {
         const idOrSlug = typeof args.dashboard_id === 'string' ? args.dashboard_id.trim() : '';
         if (!idOrSlug) throw new Error('dashboard_id is required.');
-        const byId = await repo.getDashboardById(idOrSlug);
+        const byId = await repo.getDashboardById(idOrSlug, workspaceId);
         const bySlug = byId ? null : await repo.getDashboardBySlug(idOrSlug);
-        const dash = byId || bySlug?.dashboard || null;
+        const dash = byId || (bySlug && bySlug.workspaceId === workspaceId ? bySlug.dashboard : null);
         if (!dash) throw new Error(`Dashboard not found: ${idOrSlug}`);
         if (!isDashboardAllowedByKey(key, dash)) {
           throw new McpPermissionError(`API key does not have access to dashboard "${dash.title}".`);
@@ -749,6 +757,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
           },
           {
+            workspaceId,
             dashboard: dash,
             datePreset,
             dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
@@ -786,7 +795,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           typeof args.client_scope === 'string' ? args.client_scope.trim() || null : undefined;
 
         if (existingId) {
-          const existingDash = await repo.getDashboardById(existingId);
+          const existingDash = await repo.getDashboardById(existingId, workspaceId);
           if (!existingDash) throw new Error(`Dashboard not found: ${existingId}`);
           if (!isDashboardAllowedByKey(key, existingDash)) {
             throw new McpPermissionError(`API key cannot modify dashboard "${existingDash.title}" outside its allowed scope.`);
@@ -797,19 +806,23 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             throw new McpPermissionError('Cannot set dashboard client_scope or account_scope outside this API key’s restrictions.');
           }
 
-          const updated = await repo.updateDashboard(existingId, {
-            title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined,
-            description: typeof args.description === 'string' ? args.description : undefined,
-            renderMode: 'ai_html',
-            htmlCode,
-            layoutMode: args.layout_mode ? layoutMode : undefined,
-            clientScope,
-            accountScope,
-            defaultDatePreset:
-              typeof args.default_date_preset === 'string'
-                ? (args.default_date_preset as DatePreset)
-                : undefined,
-          });
+          const updated = await repo.updateDashboard(
+            existingId,
+            {
+              title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined,
+              description: typeof args.description === 'string' ? args.description : undefined,
+              renderMode: 'ai_html',
+              htmlCode,
+              layoutMode: args.layout_mode ? layoutMode : undefined,
+              clientScope,
+              accountScope,
+              defaultDatePreset:
+                typeof args.default_date_preset === 'string'
+                  ? (args.default_date_preset as DatePreset)
+                  : undefined,
+            },
+            workspaceId
+          );
           if (!updated) throw new Error(`Dashboard not found: ${existingId}`);
           return {
             action: 'updated',
@@ -838,6 +851,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
         const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'MCP AI Dashboard';
         const created = await repo.createDashboard({
+          workspaceId,
           title,
           description:
             typeof args.description === 'string' && args.description.trim()
@@ -873,7 +887,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             : undefined;
 
         if (connectionId) {
-          const allConns = await repo.listConnections();
+          const allConns = await repo.listConnections(workspaceId);
           const target = allConns.find((c) => c.id === connectionId);
           if (!target) throw new Error(`Connection not found: ${connectionId}`);
           if (!isRecordAllowedByKey(key, target)) {
@@ -888,7 +902,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
         const sourceFilter = typeof args.source === 'string' ? args.source.trim().toLowerCase() : '';
         const clientFilter = typeof args.client === 'string' ? args.client.trim().toLowerCase() : '';
-        const allConns = await repo.listConnections();
+        const allConns = await repo.listConnections(workspaceId);
         const targets = allConns.filter((c) => {
           if (!isRecordAllowedByKey(key, c)) return false;
           if (sourceFilter && c.connectorId.toLowerCase() !== sourceFilter) return false;

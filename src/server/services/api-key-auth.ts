@@ -2,6 +2,7 @@ import type { ApiKeyScope } from '../../shared/types.js';
 
 export interface VerifiedApiKey {
   id: string;
+  workspaceId: string;
   scopes: string[];
   allowedClients: string[];
   allowedAccounts: string[];

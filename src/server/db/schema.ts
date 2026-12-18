@@ -24,9 +24,11 @@ CREATE TABLE IF NOT EXISTS connections (
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS client_name TEXT;
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS include_breakdowns BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
 
 CREATE INDEX IF NOT EXISTS idx_connections_connector ON connections (connector_id);
 CREATE INDEX IF NOT EXISTS idx_connections_client ON connections (client_name);
+CREATE INDEX IF NOT EXISTS idx_connections_workspace ON connections (workspace_id);
 
 CREATE TABLE IF NOT EXISTS metrics_daily (
   id BIGSERIAL PRIMARY KEY,
@@ -526,6 +528,111 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Multi-tenant Users, Workspaces, RBAC Memberships, Invitations, Sessions & Auth Tokens
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT,
+  password_hash TEXT,
+  google_sub TEXT UNIQUE,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_login_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  brand_color TEXT,
+  logo_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO workspaces (id, name, slug)
+VALUES ('ws_default', 'UNO Workspace', 'uno-workspace')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',
+  client_scope TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (workspace_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members (user_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_members_ws ON workspace_members (workspace_id);
+
+CREATE TABLE IF NOT EXISTS workspace_invitations (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  client_scope TEXT,
+  token_hash TEXT NOT NULL UNIQUE,
+  invited_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_invitations_ws ON workspace_invitations (workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_invitations_email ON workspace_invitations (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  active_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_agent TEXT,
+  ip_address TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user_purpose ON auth_tokens (user_id, purpose);
+
+-- Zero-loss tenant scoping for all existing workspace resources
+ALTER TABLE destinations ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE llm_providers ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default';
+
+CREATE INDEX IF NOT EXISTS idx_destinations_workspace ON destinations (workspace_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_workspace ON schedules (workspace_id);
+CREATE INDEX IF NOT EXISTS idx_sync_runs_workspace ON sync_runs (workspace_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys (workspace_id);
+CREATE INDEX IF NOT EXISTS idx_dashboards_workspace ON dashboards (workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_llm_providers_workspace ON llm_providers (workspace_id, is_default DESC);
+CREATE INDEX IF NOT EXISTS idx_survey_responses_workspace ON survey_responses (workspace_id, response_date);
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [

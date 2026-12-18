@@ -5,6 +5,7 @@ import type { Repository } from '../db/repository.js';
 import { resolveQueryFx } from './fx-service.js';
 
 export interface MetricsQueryOptions {
+  workspaceId?: string;
   sources?: string[];
   accounts?: string[];
   clients?: string[];
@@ -263,8 +264,9 @@ export class QueryService {
     const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
 
-    const where: string[] = ['m.date >= $1', 'm.date <= $2'];
-    const params: unknown[] = [dateFrom, dateTo];
+    const workspaceId = options.workspaceId || 'ws_default';
+    const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
+    const params: unknown[] = [dateFrom, dateTo, workspaceId];
 
     if (validSources.length > 0) {
       params.push(validSources);
@@ -421,6 +423,7 @@ export class QueryService {
   async getOverview(
     datePreset = 'last_30d',
     filters?: {
+      workspaceId?: string;
       sources?: string[];
       accounts?: string[];
       clients?: string[];
@@ -429,6 +432,7 @@ export class QueryService {
       reportingCurrency?: string;
     }
   ): Promise<OverviewData> {
+    const workspaceId = filters?.workspaceId || 'ws_default';
     const { dateFrom, dateTo } = resolveDateRange(datePreset, filters?.dateFrom, filters?.dateTo);
     const { previousFrom, previousTo, days } = computePreviousPeriod(dateFrom, dateTo);
 
@@ -443,8 +447,8 @@ export class QueryService {
       .filter((c) => c && c !== 'all');
 
     const buildFilterClause = (from: string, to: string) => {
-      const where: string[] = ['m.date >= $1', 'm.date <= $2'];
-      const params: unknown[] = [from, to];
+      const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
+      const params: unknown[] = [from, to, workspaceId];
 
       if (validSources.length > 0) {
         params.push(validSources);
@@ -469,7 +473,7 @@ export class QueryService {
     const curCheckRes = await this.repo.db.query<{ currency: string }>(
       `SELECT DISTINCT UPPER(COALESCE(NULLIF(m.currency, ''), 'USD')) AS currency
        FROM metrics_daily m
-       LEFT JOIN connections c ON c.id = m.connection_id
+       INNER JOIN connections c ON c.id = m.connection_id
        WHERE (${current.whereSql})`,
       current.params
     );
@@ -499,7 +503,7 @@ export class QueryService {
         COALESCE(SUM(m.shares), 0) AS shares,
         COALESCE(SUM(m.follows), 0) AS follows
       FROM metrics_daily m
-      LEFT JOIN connections c ON c.id = m.connection_id
+      INNER JOIN connections c ON c.id = m.connection_id
     `;
 
     const [
@@ -535,7 +539,7 @@ export class QueryService {
           COALESCE(SUM(m.conversions), 0) AS conversions,
           COALESCE(SUM(m.sessions), 0) AS sessions
         FROM metrics_daily m
-        LEFT JOIN connections c ON c.id = m.connection_id
+        INNER JOIN connections c ON c.id = m.connection_id
         WHERE ${current.whereSql}
         GROUP BY m.date
         ORDER BY m.date ASC`,
@@ -556,7 +560,7 @@ export class QueryService {
           COALESCE(SUM(m.sessions), 0) AS sessions,
           COALESCE(SUM(m.leads), 0) AS leads
         FROM metrics_daily m
-        LEFT JOIN connections c ON c.id = m.connection_id
+        INNER JOIN connections c ON c.id = m.connection_id
         WHERE ${current.whereSql}
         GROUP BY m.source
         ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC, SUM(m.impressions) DESC`,
@@ -580,44 +584,64 @@ export class QueryService {
           COALESCE(SUM(m.sessions), 0) AS sessions,
           COALESCE(SUM(m.leads), 0) AS leads
         FROM metrics_daily m
-        LEFT JOIN connections c ON c.id = m.connection_id
+        INNER JOIN connections c ON c.id = m.connection_id
         WHERE ${current.whereSql}
         GROUP BY m.source, m.account_id, m.account_name
         ORDER BY SUM(${spendSql}) DESC, SUM(${revenueSql}) DESC, SUM(m.impressions) DESC, m.account_name ASC`,
         current.params
       ),
       this.repo.db.query<{ source: string }>(
-        `SELECT DISTINCT source FROM metrics_daily
+        `SELECT DISTINCT m.source
+         FROM metrics_daily m
+         INNER JOIN connections c ON c.id = m.connection_id
+         WHERE c.workspace_id = $1
          UNION
-         SELECT DISTINCT connector_id AS source FROM connections
-         ORDER BY source ASC`
+         SELECT DISTINCT connector_id AS source FROM connections WHERE workspace_id = $1
+         ORDER BY source ASC`,
+        [workspaceId]
       ),
       this.repo.db.query<{ client_name: string }>(
         `SELECT DISTINCT client_name
          FROM connections
-         WHERE client_name IS NOT NULL AND TRIM(client_name) <> ''
-         ORDER BY client_name ASC`
+         WHERE workspace_id = $1 AND client_name IS NOT NULL AND TRIM(client_name) <> ''
+         ORDER BY client_name ASC`,
+        [workspaceId]
       ),
       this.repo.db.query<{ source: string; account_id: string; account_name: string; client_name: string }>(
         `SELECT DISTINCT m.source, m.account_id, m.account_name, COALESCE(c.client_name, '') AS client_name
          FROM metrics_daily m
-         LEFT JOIN connections c ON c.id = m.connection_id
-         WHERE m.account_name <> '' OR m.account_id <> ''
-         ORDER BY m.account_name ASC, m.source ASC`
+         INNER JOIN connections c ON c.id = m.connection_id
+         WHERE c.workspace_id = $1 AND (m.account_name <> '' OR m.account_id <> '')
+         ORDER BY m.account_name ASC, m.source ASC`,
+        [workspaceId]
       ),
-      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM connections'),
-      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM destinations'),
-      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM schedules WHERE enabled = TRUE'),
-      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM metrics_daily'),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM connections WHERE workspace_id = $1', [
+        workspaceId,
+      ]),
+      this.repo.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM destinations WHERE workspace_id = $1', [
+        workspaceId,
+      ]),
+      this.repo.db.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM schedules WHERE workspace_id = $1 AND enabled = TRUE',
+        [workspaceId]
+      ),
       this.repo.db.query<{ count: string }>(
         `SELECT COUNT(*)::text AS count
          FROM metrics_daily m
-         LEFT JOIN connections c ON c.id = m.connection_id
+         INNER JOIN connections c ON c.id = m.connection_id
+         WHERE c.workspace_id = $1`,
+        [workspaceId]
+      ),
+      this.repo.db.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM metrics_daily m
+         INNER JOIN connections c ON c.id = m.connection_id
          WHERE ${current.whereSql}`,
         current.params
       ),
-      this.repo.listSyncRuns(10),
+      this.repo.listSyncRuns(10, workspaceId),
       this.repo.queryPeriodRollups({
+        workspaceId,
         dateFrom,
         dateTo,
         sources: validSources.length > 0 ? validSources : undefined,
@@ -756,6 +780,7 @@ export class QueryService {
   }
 
   async queryBreakdowns(options: {
+    workspaceId?: string;
     breakdownTypes?: string[];
     sources?: string[];
     accounts?: string[];
@@ -773,6 +798,7 @@ export class QueryService {
     dateTo: string;
     total: number;
   }> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset, options.dateFrom, options.dateTo);
     const allowedTypes = new Set(['geo', 'device', 'placement', 'age_gender', 'search_term', 'content']);
     const validTypes = (options.breakdownTypes || []).map((t) => t.trim()).filter((t) => allowedTypes.has(t));
@@ -782,8 +808,8 @@ export class QueryService {
     const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
 
-    const where: string[] = ['b.date >= $1', 'b.date <= $2'];
-    const params: unknown[] = [dateFrom, dateTo];
+    const where: string[] = ['b.date >= $1', 'b.date <= $2', 'c.workspace_id = $3'];
+    const params: unknown[] = [dateFrom, dateTo, workspaceId];
 
     if (validTypes.length > 0) {
       params.push(validTypes);

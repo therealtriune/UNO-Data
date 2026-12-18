@@ -6,6 +6,7 @@ import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
 import { getConnectorAdapter } from '../connectors/registry.js';
 import type { SyncEngine } from '../services/sync-engine.js';
+import { requireNonClient, requireWriteAccess } from './auth.js';
 
 const createManualSchema = z.object({
   connectorId: z.string(),
@@ -30,31 +31,38 @@ export function createConnectionsRouter(
   const router = Router();
   let lastStaleSweepAt = 0;
 
-  router.get('/', async (_req, res) => {
+  router.use((req, res, next) => {
+    if (req.path.startsWith('/oauth/') && req.path.endsWith('/callback')) {
+      return next();
+    }
+    return requireNonClient()(req, res, next);
+  });
+
+  router.get('/', async (req, res) => {
     const now = Date.now();
     if (now - lastStaleSweepAt > 20_000) {
       lastStaleSweepAt = now;
       await syncEngine.recoverStaleSyncs(5).catch(() => {});
     }
-    const connections = await repo.listConnections();
+    const connections = await repo.listConnections(req.auth?.workspaceId);
     res.json({ connections });
   });
 
-  router.put('/reorder', async (req, res) => {
+  router.put('/reorder', requireWriteAccess(), async (req, res) => {
     try {
       const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]).filter(Boolean) : [];
       if (ids.length === 0) {
         return res.status(400).json({ error: 'ids array is required' });
       }
-      await repo.reorderConnections(ids);
-      const connections = await repo.listConnections();
+      await repo.reorderConnections(ids, req.auth?.workspaceId);
+      const connections = await repo.listConnections(req.auth?.workspaceId);
       return res.json({ ok: true, connections });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', requireWriteAccess(), async (req, res) => {
     try {
       const parsed = createManualSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -65,6 +73,7 @@ export function createConnectionsRouter(
         return res.status(400).json({ error: `Unsupported connector: ${data.connectorId}` });
       }
 
+      const workspaceId = req.auth?.workspaceId;
       const def = CONNECTOR_DEFINITIONS[data.connectorId];
       const creds = data.credentials || {};
       const rawStoreHost = creds.storeUrl
@@ -88,6 +97,7 @@ export function createConnectionsRouter(
         null;
 
       let conn = await repo.createConnection({
+        workspaceId,
         connectorId: data.connectorId,
         name:
           data.name?.trim() ||
@@ -121,13 +131,17 @@ export function createConnectionsRouter(
                   : data.connectorId === 'google_ads'
                   ? { customerId: first.id }
                   : { accountId: first.id };
-              await repo.updateConnectionSettings(conn.id, {
-                name: data.name?.trim() ? undefined : `${def.shortName} — ${first.name}`,
-                accountId: first.id,
-                accountName: first.name,
-                credentials: credPatch,
-              });
-              const refreshed = await repo.getConnectionWithSecrets(conn.id);
+              await repo.updateConnectionSettings(
+                conn.id,
+                {
+                  name: data.name?.trim() ? undefined : `${def.shortName} — ${first.name}`,
+                  accountId: first.id,
+                  accountName: first.name,
+                  credentials: credPatch,
+                },
+                workspaceId
+              );
+              const refreshed = await repo.getConnectionWithSecrets(conn.id, workspaceId);
               if (refreshed) conn = refreshed;
             }
           } catch {
@@ -148,7 +162,7 @@ export function createConnectionsRouter(
               lookbackDays: data.authMode === 'demo' ? 90 : conn.lookbackDays,
             })
             .catch(() => {});
-          const { credentials: _hidden, ...summary } = conn;
+          const { credentials: _hidden, workspaceId: _ws, ...summary } = conn;
           return res.status(201).json({ connection: summary, queued: true });
         }
         try {
@@ -161,7 +175,7 @@ export function createConnectionsRouter(
         }
       }
 
-      const { credentials: _hidden, ...summary } = conn;
+      const { credentials: _hidden, workspaceId: _ws, ...summary } = conn;
       return res.status(201).json({
         connection: summary,
         syncResult,
@@ -173,9 +187,10 @@ export function createConnectionsRouter(
   });
 
   // One-click sandbox stack (Meta Ads, Google Ads, GA4, TikTok Ads, Shopify, HubSpot)
-  router.post('/demo-suite', async (_req, res) => {
+  router.post('/demo-suite', requireWriteAccess(), async (req, res) => {
     try {
-      const existing = await repo.listConnections();
+      const workspaceId = req.auth?.workspaceId;
+      const existing = await repo.listConnections(workspaceId);
       const existingByConnector = new Set(existing.map((c) => c.connectorId));
       const targets: ConnectorId[] = ['meta_ads', 'google_ads', 'ga4', 'tiktok_ads', 'shopify', 'hubspot'];
       let createdCount = 0;
@@ -185,6 +200,7 @@ export function createConnectionsRouter(
         if (existingByConnector.has(connectorId)) continue;
         const def = CONNECTOR_DEFINITIONS[connectorId];
         const conn = await repo.createConnection({
+          workspaceId,
           connectorId,
           name: `${def.name} (Sandbox Demo)`,
           includeBreakdowns: Boolean(def.supportsBreakdowns),
@@ -197,41 +213,43 @@ export function createConnectionsRouter(
         totalRows += sync.rowsProcessed;
       }
 
-      const connections = await repo.listConnections();
+      const connections = await repo.listConnections(workspaceId);
       res.json({ createdCount, totalRows, connections });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post('/sync-all', async (req, res) => {
+  router.post('/sync-all', requireWriteAccess(), async (req, res) => {
     try {
+      const workspaceId = req.auth?.workspaceId;
       const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
       if (req.body?.background === true) {
-        const connections = await repo.listConnections();
+        const connections = await repo.listConnections(workspaceId);
         const count = await syncEngine.enqueueConnectionsSync(
           connections.map((c) => c.id),
           { trigger: 'manual', lookbackDays, concurrency: 4 }
         );
         return res.status(202).json({ queued: true, count });
       }
-      const result = await syncEngine.syncAllConnections('manual', lookbackDays);
+      const result = await syncEngine.syncAllConnections('manual', lookbackDays, workspaceId);
       return res.json(result);
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post('/:id/sync', async (req, res) => {
+  router.post('/:id/sync', requireWriteAccess(), async (req, res) => {
     try {
+      const workspaceId = req.auth?.workspaceId;
+      const existing = await repo.getConnectionWithSecrets(req.params.id, workspaceId);
+      if (!existing) {
+        return res.status(404).json({ error: 'Connection not found' });
+      }
       const lookbackDays = req.body?.lookbackDays ? Number(req.body.lookbackDays) : undefined;
       const dateFrom = typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined;
       const dateTo = typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined;
       if (req.body?.background) {
-        const existing = await repo.getConnectionWithSecrets(req.params.id);
-        if (!existing) {
-          return res.status(404).json({ error: 'Connection not found' });
-        }
         await repo.updateConnectionStatus(req.params.id, 'syncing', { lastError: null });
         void syncEngine
           .syncConnection(req.params.id, { trigger: 'manual', lookbackDays, dateFrom, dateTo })
@@ -252,7 +270,7 @@ export function createConnectionsRouter(
 
   router.get('/:id/accounts', async (req, res) => {
     try {
-      const conn = await repo.getConnectionWithSecrets(req.params.id);
+      const conn = await repo.getConnectionWithSecrets(req.params.id, req.auth?.workspaceId);
       if (!conn) return res.status(404).json({ error: 'Connection not found' });
       const adapter = getConnectorAdapter(conn.connectorId);
       if (!adapter.discoverAccounts) {
@@ -269,9 +287,10 @@ export function createConnectionsRouter(
     }
   });
 
-  router.patch('/:id', async (req, res) => {
+  router.patch('/:id', requireWriteAccess(), async (req, res) => {
     try {
-      const conn = await repo.getConnectionWithSecrets(req.params.id);
+      const workspaceId = req.auth?.workspaceId;
+      const conn = await repo.getConnectionWithSecrets(req.params.id, workspaceId);
       if (!conn) return res.status(404).json({ error: 'Connection not found' });
 
       const body = (req.body || {}) as Record<string, unknown>;
@@ -312,15 +331,19 @@ export function createConnectionsRouter(
         credPatch.loginCustomerId = loginCustomerId;
       }
 
-      const updated = await repo.updateConnectionSettings(conn.id, {
-        name,
-        accountId: accountId !== undefined ? accountId.replace(/^properties\//, '') : undefined,
-        accountName,
-        clientName,
-        includeBreakdowns,
-        lookbackDays,
-        credentials: Object.keys(credPatch).length > 0 ? credPatch : undefined,
-      });
+      const updated = await repo.updateConnectionSettings(
+        conn.id,
+        {
+          name,
+          accountId: accountId !== undefined ? accountId.replace(/^properties\//, '') : undefined,
+          accountName,
+          clientName,
+          includeBreakdowns,
+          lookbackDays,
+          credentials: Object.keys(credPatch).length > 0 ? credPatch : undefined,
+        },
+        workspaceId
+      );
 
       let syncResult: { runId: string; rowsProcessed: number } | null = null;
       let syncWarning: string | null = null;
@@ -344,9 +367,10 @@ export function createConnectionsRouter(
     }
   });
 
-  router.post('/:id/clone-account', async (req, res) => {
+  router.post('/:id/clone-account', requireWriteAccess(), async (req, res) => {
     try {
-      const sourceConn = await repo.getConnectionWithSecrets(req.params.id);
+      const workspaceId = req.auth?.workspaceId;
+      const sourceConn = await repo.getConnectionWithSecrets(req.params.id, workspaceId);
       if (!sourceConn) return res.status(404).json({ error: 'Connection not found' });
 
       const body = (req.body || {}) as Record<string, unknown>;
@@ -358,8 +382,8 @@ export function createConnectionsRouter(
       const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
       const name = String(body.name || `${def.shortName}: ${accountName}`).trim();
 
-      // Prevent accidental duplicates for the same connector + accountId
-      const existing = await repo.listConnections();
+      // Prevent accidental duplicates for the same connector + accountId within this workspace
+      const existing = await repo.listConnections(workspaceId);
       const duplicate = existing.find(
         (c) => c.connectorId === sourceConn.connectorId && c.accountId === rawAccountId
       );
@@ -384,6 +408,7 @@ export function createConnectionsRouter(
       else nextCreds.accountId = rawAccountId;
 
       const created = await repo.createConnection({
+        workspaceId,
         connectorId: sourceConn.connectorId,
         name,
         authMode: sourceConn.authMode,
@@ -396,7 +421,7 @@ export function createConnectionsRouter(
         credentials: nextCreds,
       });
 
-      const { credentials: _hidden, ...summary } = created;
+      const { credentials: _hidden, workspaceId: _ws, ...summary } = created;
       if (body.background !== false) {
         await repo.updateConnectionStatus(created.id, 'syncing', { lastError: null });
         void syncEngine.syncConnection(created.id, { trigger: 'manual' }).catch(() => {});
@@ -417,9 +442,10 @@ export function createConnectionsRouter(
     }
   });
 
-  router.post('/:id/clone-bulk', async (req, res) => {
+  router.post('/:id/clone-bulk', requireWriteAccess(), async (req, res) => {
     try {
-      const sourceConn = await repo.getConnectionWithSecrets(req.params.id);
+      const workspaceId = req.auth?.workspaceId;
+      const sourceConn = await repo.getConnectionWithSecrets(req.params.id, workspaceId);
       if (!sourceConn) return res.status(404).json({ error: 'Connection not found' });
 
       const items = Array.isArray(req.body?.accounts)
@@ -429,7 +455,7 @@ export function createConnectionsRouter(
         return res.status(400).json({ error: 'No accounts provided.' });
       }
 
-      const existing = await repo.listConnections();
+      const existing = await repo.listConnections(workspaceId);
       const existingAccountIds = new Set(
         existing.filter((c) => c.connectorId === sourceConn.connectorId && c.accountId).map((c) => c.accountId)
       );
@@ -461,6 +487,7 @@ export function createConnectionsRouter(
         else nextCreds.accountId = rawAccountId;
 
         const created = await repo.createConnection({
+          workspaceId,
           connectorId: sourceConn.connectorId,
           name,
           authMode: sourceConn.authMode,
@@ -484,14 +511,14 @@ export function createConnectionsRouter(
     }
   });
 
-  router.delete('/:id', async (req, res) => {
-    const deleted = await repo.deleteConnection(req.params.id);
+  router.delete('/:id', requireWriteAccess(), async (req, res) => {
+    const deleted = await repo.deleteConnection(req.params.id, req.auth?.workspaceId);
     if (!deleted) return res.status(404).json({ error: 'Connection not found' });
     return res.json({ ok: true });
   });
 
   // OAuth Start
-  router.get('/oauth/:connector/start', async (req, res) => {
+  router.get('/oauth/:connector/start', requireWriteAccess(), async (req, res) => {
     try {
       const connectorId = req.params.connector;
       if (!isConnectorId(connectorId)) {
@@ -507,7 +534,7 @@ export function createConnectionsRouter(
         metadata.shopDomain = req.query.shopDomain;
       }
 
-      const state = await repo.createOAuthState(connectorId, metadata);
+      const state = await repo.createOAuthState(connectorId, metadata, req.auth?.workspaceId);
       const redirectUri = `${config.appUrl}/api/connections/oauth/${connectorId}/callback`;
       const url = adapter.getOAuthUrl({ config, state, redirectUri, metadata });
 
@@ -550,6 +577,7 @@ export function createConnectionsRouter(
 
       const def = CONNECTOR_DEFINITIONS[stateRecord.connectorId];
       const conn = await repo.createConnection({
+        workspaceId: stateRecord.workspaceId,
         connectorId: stateRecord.connectorId,
         name: exchanged.name,
         authMode: 'oauth',

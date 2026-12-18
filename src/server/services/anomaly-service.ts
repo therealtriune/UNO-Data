@@ -40,12 +40,14 @@ export class AnomalyAndMmmService {
   constructor(private readonly repo: Repository) {}
 
   async getAnomaliesAndPacing(options: {
+    workspaceId?: string;
     asOfDate?: string;
     clients?: string[];
     accounts?: string[];
     sources?: string[];
     reportingCurrency?: string;
   } = {}): Promise<AnomalyAndPacingData> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
     const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
     const requestedSources = (options.sources || [])
@@ -82,8 +84,13 @@ export class AnomalyAndMmmService {
 
     const earliestDate = priorMonthFrom < baselineFrom ? priorMonthFrom : baselineFrom;
 
-    const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])'];
-    const params: unknown[] = [earliestDate, evaluatedDate, activePaid.length > 0 ? [...activePaid] : [...PAID_MEDIA_SOURCES]];
+    const where: string[] = ['m.date >= $1', 'm.date <= $2', 'm.source = ANY($3::text[])', 'c.workspace_id = $4'];
+    const params: unknown[] = [
+      earliestDate,
+      evaluatedDate,
+      activePaid.length > 0 ? [...activePaid] : [...PAID_MEDIA_SOURCES],
+      workspaceId,
+    ];
     if (validAccounts.length > 0) {
       params.push(validAccounts);
       where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
@@ -123,8 +130,8 @@ export class AnomalyAndMmmService {
     const pmFromIdx = pacingParams.length - 1;
     const pmToIdx = pacingParams.length;
 
-    const ordWhere: string[] = ['o.order_date >= $1', 'o.order_date <= $2'];
-    const ordParams: unknown[] = [mtdFrom, evaluatedDate];
+    const ordWhere: string[] = ['o.order_date >= $1', 'o.order_date <= $2', 'c.workspace_id = $3'];
+    const ordParams: unknown[] = [mtdFrom, evaluatedDate, workspaceId];
     if (validClients.length > 0) {
       ordParams.push(validClients);
       ordWhere.push(`COALESCE(c.client_name, '') = ANY($${ordParams.length}::text[])`);
@@ -173,6 +180,7 @@ export class AnomalyAndMmmService {
         ordParams
       ),
       new AttributionService(this.repo).getCreativeFatigue({
+        workspaceId,
         datePreset: 'custom',
         dateFrom: baselineFrom,
         dateTo: evaluatedDate,
@@ -366,9 +374,10 @@ export class AnomalyAndMmmService {
    */
   async sendAnomalyDigest(
     config: AppConfig,
-    options: { force?: boolean; asOfDate?: string; clients?: string[] } = {}
+    options: { workspaceId?: string; force?: boolean; asOfDate?: string; clients?: string[] } = {}
   ): Promise<{ sent: boolean; reason?: string; anomalyCount: number; message: string }> {
     const data = await this.getAnomaliesAndPacing({
+      workspaceId: options.workspaceId,
       asOfDate: options.asOfDate,
       clients: options.clients,
     });
@@ -434,6 +443,7 @@ export class AnomalyAndMmmService {
    *           <paid_source>_spend, <paid_source>_impressions, ga4_sessions, organic_clicks, email_sends.
    */
   async exportMmmDataset(options: {
+    workspaceId?: string;
     datePreset?: string;
     dateFrom?: string;
     dateTo?: string;
@@ -442,15 +452,16 @@ export class AnomalyAndMmmService {
     accounts?: string[];
     reportingCurrency?: string;
   } = {}): Promise<MmmExportResult> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const granularity = options.granularity === 'daily' ? 'daily' : 'weekly';
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset || 'last_90d', options.dateFrom, options.dateTo);
     const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
     const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
 
-    const mWhere: string[] = ['m.date >= $1', 'm.date <= $2'];
-    const mParams: unknown[] = [dateFrom, dateTo];
-    const oWhere: string[] = ['o.order_date >= $1', 'o.order_date <= $2'];
-    const oParams: unknown[] = [dateFrom, dateTo];
+    const mWhere: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
+    const mParams: unknown[] = [dateFrom, dateTo, workspaceId];
+    const oWhere: string[] = ['o.order_date >= $1', 'o.order_date <= $2', 'c.workspace_id = $3'];
+    const oParams: unknown[] = [dateFrom, dateTo, workspaceId];
 
     if (validAccounts.length > 0) {
       mParams.push(validAccounts);

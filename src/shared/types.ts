@@ -635,3 +635,125 @@ export interface MmmExportResult {
   rows: Array<Record<string, string | number>>;
   rowCount: number;
 }
+
+// ---------------------------------------------------------------------------
+// Multi-Tenant Users, Workspaces, Roles, Invitations & Super Admin
+// ---------------------------------------------------------------------------
+
+export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'viewer' | 'client';
+
+export const WORKSPACE_ROLES: readonly WorkspaceRole[] = [
+  'owner',
+  'admin',
+  'member',
+  'viewer',
+  'client',
+] as const;
+
+export interface UserSummary {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  emailVerified: boolean;
+  isSuperAdmin: boolean;
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  ownerUserId: string | null;
+  brandColor: string | null;
+  logoUrl: string | null;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  memberCount?: number;
+  connectionCount?: number;
+  dashboardCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceMemberSummary {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  emailVerified: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface WorkspaceInvitationSummary {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  invitedByName: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface AuthStatusResponse {
+  passwordProtected: boolean;
+  authenticated: boolean;
+  authMode: 'user_session' | 'legacy_admin' | 'dev_open' | 'unauthenticated';
+  user: UserSummary | null;
+  activeWorkspace: WorkspaceSummary | null;
+  workspaces: WorkspaceSummary[];
+  role: WorkspaceRole | null;
+  clientScope: string | null;
+  isSuperAdmin: boolean;
+  googleAuthEnabled: boolean;
+  legacyAdminEnabled: boolean;
+  needsOwnerClaim: boolean;
+  emailDeliveryConfigured: boolean;
+}
+
+export interface SuperAdminWorkspaceRow {
+  id: string;
+  name: string;
+  slug: string;
+  ownerEmail: string | null;
+  ownerName: string | null;
+  memberCount: number;
+  connectionCount: number;
+  dashboardCount: number;
+  createdAt: string;
+}
+
+export interface SuperAdminUserRow {
+  id: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+  isSuperAdmin: boolean;
+  hasGoogle: boolean;
+  hasPassword: boolean;
+  workspaceCount: number;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface SuperAdminOverviewData {
+  totals: {
+    users: number;
+    workspaces: number;
+    connections: number;
+    dashboards: number;
+    activeSessions: number;
+  };
+  workspaces: SuperAdminWorkspaceRow[];
+  users: SuperAdminUserRow[];
+}
+

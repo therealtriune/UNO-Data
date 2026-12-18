@@ -24,7 +24,7 @@ import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
 import { extractThemeFromImageDataUri, extractThemeFromWebsite } from '../services/theme-scraper.js';
-import { isAdminAuthenticated } from './auth.js';
+import { isRequestAuthenticated, requireNonClient, requireWriteAccess } from './auth.js';
 
 const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
 const EPHEMERAL_DEV_VIEWER_SECRET = crypto.randomBytes(32).toString('hex');
@@ -236,15 +236,28 @@ const shareSchema = z.object({
 export function createDashboardsAdminRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
 
+  const isClientPortal = (req: Request) => req.auth?.role === 'client' && !req.auth?.isSuperAdmin;
+  const matchesClientScope = (req: Request, dashboardClientScope: string | null) => {
+    if (!isClientPortal(req)) return true;
+    const assigned = (req.auth?.clientScope || '').trim().toLowerCase();
+    const target = (dashboardClientScope || '').trim().toLowerCase();
+    return Boolean(assigned && target && assigned === target);
+  };
+
   router.get('/', async (req, res) => {
     try {
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
       const rawMode = typeof req.query.renderMode === 'string' ? req.query.renderMode : undefined;
       const renderMode: DashboardRenderMode | undefined =
         rawMode === 'ai_html' || rawMode === 'studio_widgets' ? rawMode : undefined;
-      const [dashboards, availableAccounts] = await Promise.all([
-        repo.listDashboards(renderMode),
-        repo.listSyncedAccounts(),
+      const clientFilter = isClientPortal(req) ? (req.auth?.clientScope?.trim() || '__no_client_assigned__') : null;
+      const [dashboards, rawAccounts] = await Promise.all([
+        repo.listDashboards(renderMode, workspaceId, clientFilter),
+        repo.listSyncedAccounts(workspaceId),
       ]);
+      const availableAccounts = isClientPortal(req)
+        ? rawAccounts.filter((a) => (a.clientName || '').toLowerCase() === (req.auth?.clientScope || '').trim().toLowerCase())
+        : rawAccounts;
       return res.json({
         dashboards,
         availableAccounts,
@@ -257,7 +270,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   });
 
   // POST /api/dashboards/extract-theme — scrapes colors, typography, and logo from any public website or social channel URL
-  router.post('/extract-theme', async (req, res) => {
+  router.post('/extract-theme', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
       const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
       if (!url) {
@@ -271,7 +284,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   });
 
   // POST /api/dashboards/extract-theme-from-image — extracts brand colors directly from an uploaded logo or profile pic
-  router.post('/extract-theme-from-image', async (req, res) => {
+  router.post('/extract-theme-from-image', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
       const imageDataUri = typeof req.body?.imageDataUri === 'string' ? req.body.imageDataUri.trim() : '';
       const brandName = typeof req.body?.brandName === 'string' ? req.body.brandName.trim() : undefined;
@@ -288,7 +301,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
       const parsed = createDashboardSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -313,6 +326,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
         : { ...themePreset };
 
       const created = await repo.createDashboard({
+        workspaceId: req.auth?.workspaceId,
         title: d.title.trim(),
         description:
           d.description?.trim() || (isAi ? 'Custom AI-designed live analytics dashboard' : template.description),
@@ -334,11 +348,15 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
 
   router.get('/:id', async (req, res) => {
     try {
-      const dashboard = await repo.getDashboardById(req.params.id);
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
+      const dashboard = await repo.getDashboardById(req.params.id, workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
-      const shares = await repo.listDashboardShares(dashboard.id);
+      if (!matchesClientScope(req, dashboard.clientScope)) {
+        return res.status(403).json({ error: 'You do not have access to this dashboard.' });
+      }
+      const shares = isClientPortal(req) ? [] : await repo.listDashboardShares(dashboard.id);
       return res.json({
-        dashboard,
+        dashboard: isClientPortal(req) ? sanitizePublicDashboard(dashboard) : dashboard,
         shares,
         emailConfigured: Boolean(config.email.resendApiKey),
         fromEmail: config.email.fromEmail,
@@ -348,35 +366,39 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.patch('/:id', async (req, res) => {
+  router.patch('/:id', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
       const parsed = updateDashboardSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid dashboard update', details: parsed.error.flatten() });
       }
       const d = parsed.data;
-      const updated = await repo.updateDashboard(req.params.id, {
-        title: d.title?.trim(),
-        description: d.description,
-        clientScope: d.clientScope !== undefined ? (d.clientScope?.trim() || null) : undefined,
-        accountScope:
-          d.accountScope !== undefined ? d.accountScope.map((a) => a.trim()).filter(Boolean) : undefined,
-        defaultDatePreset: d.defaultDatePreset as DatePreset | undefined,
-        layoutMode: d.layoutMode,
-        renderMode: d.renderMode,
-        htmlCode: d.htmlCode,
-        chatHistory: d.chatHistory as unknown as AiChatMessage[] | undefined,
-        versions: d.versions as unknown as AiDashboardVersion[] | undefined,
-        isPublicLink: d.isPublicLink,
-        passcodeHash:
-          d.passcode !== undefined
-            ? d.passcode && d.passcode.trim().length > 0
-              ? hashPasscode(d.passcode.trim())
-              : null
-            : undefined,
-        theme: d.theme as unknown as DashboardTheme | undefined,
-        pages: d.pages as unknown as DashboardPage[] | undefined,
-      });
+      const updated = await repo.updateDashboard(
+        req.params.id,
+        {
+          title: d.title?.trim(),
+          description: d.description,
+          clientScope: d.clientScope !== undefined ? (d.clientScope?.trim() || null) : undefined,
+          accountScope:
+            d.accountScope !== undefined ? d.accountScope.map((a) => a.trim()).filter(Boolean) : undefined,
+          defaultDatePreset: d.defaultDatePreset as DatePreset | undefined,
+          layoutMode: d.layoutMode,
+          renderMode: d.renderMode,
+          htmlCode: d.htmlCode,
+          chatHistory: d.chatHistory as unknown as AiChatMessage[] | undefined,
+          versions: d.versions as unknown as AiDashboardVersion[] | undefined,
+          isPublicLink: d.isPublicLink,
+          passcodeHash:
+            d.passcode !== undefined
+              ? d.passcode && d.passcode.trim().length > 0
+                ? hashPasscode(d.passcode.trim())
+                : null
+              : undefined,
+          theme: d.theme as unknown as DashboardTheme | undefined,
+          pages: d.pages as unknown as DashboardPage[] | undefined,
+        },
+        req.auth?.workspaceId
+      );
       if (!updated) return res.status(404).json({ error: 'Dashboard not found' });
       return res.json({ dashboard: updated });
     } catch (err) {
@@ -384,9 +406,10 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.post('/:id/clone', async (req, res) => {
+  router.post('/:id/clone', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
-      const source = await repo.getDashboardById(req.params.id);
+      const workspaceId = req.auth?.workspaceId;
+      const source = await repo.getDashboardById(req.params.id, workspaceId);
       if (!source) return res.status(404).json({ error: 'Dashboard not found' });
       const nextClient = typeof req.body?.clientScope === 'string' ? req.body.clientScope.trim() || null : source.clientScope;
       const nextAccounts = Array.isArray(req.body?.accountScope)
@@ -402,6 +425,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
           : `${source.title} (Copy)`;
 
       const cloned = await repo.createDashboard({
+        workspaceId,
         title: nextTitle,
         description: source.description,
         clientScope: nextClient,
@@ -419,8 +443,8 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.delete('/:id', async (req, res) => {
-    const ok = await repo.deleteDashboard(req.params.id);
+  router.delete('/:id', requireNonClient(), requireWriteAccess(), async (req, res) => {
+    const ok = await repo.deleteDashboard(req.params.id, req.auth?.workspaceId);
     if (!ok) return res.status(404).json({ error: 'Dashboard not found' });
     return res.json({ ok: true });
   });
@@ -428,19 +452,31 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   // POST /api/dashboards/:id/sdk-query — scoped live data endpoint for sandboxed AI HTML dashboards
   router.post('/:id/sdk-query', async (req, res) => {
     try {
-      const dashboard = await repo.getDashboardScopeById(req.params.id);
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
+      const dashboard = await repo.getDashboardScopeById(req.params.id, workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+      if (!matchesClientScope(req, dashboard.clientScope)) {
+        return res.status(403).json({ error: 'You do not have access to this dashboard.' });
+      }
 
       const parsed = sdkQuerySchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid SDK query', details: parsed.error.flatten() });
       }
       const d = parsed.data;
-      const effectiveAccounts = d.accountFilter !== undefined ? d.accountFilter : dashboard.accountScope;
-      const effectiveClient =
-        d.clientFilter !== undefined ? (d.clientFilter?.trim() || null) : dashboard.clientScope;
+      const effectiveAccounts = isClientPortal(req)
+        ? dashboard.accountScope
+        : d.accountFilter !== undefined
+        ? d.accountFilter
+        : dashboard.accountScope;
+      const effectiveClient = isClientPortal(req)
+        ? req.auth?.clientScope?.trim() || '__no_client_assigned__'
+        : d.clientFilter !== undefined
+        ? d.clientFilter?.trim() || null
+        : dashboard.clientScope;
 
       const data = await executeAiSdkQuery(repo, d as AiSdkQueryRequest, {
+        workspaceId,
         dashboard,
         datePreset: d.datePreset || dashboard.defaultDatePreset,
         dateFrom: d.dateFrom,
@@ -457,31 +493,40 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   // Query all widgets on a dashboard (or a specific page) for admin Studio preview
   router.post('/:id/query', async (req, res) => {
     try {
-      const dashboard = await repo.getDashboardById(req.params.id);
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
+      const dashboard = await repo.getDashboardById(req.params.id, workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
+      if (!matchesClientScope(req, dashboard.clientScope)) {
+        return res.status(403).json({ error: 'You do not have access to this dashboard.' });
+      }
 
       const pageId = typeof req.body?.pageId === 'string' ? req.body.pageId : null;
-      const customPages = Array.isArray(req.body?.pages) ? (req.body.pages as DashboardPage[]) : dashboard.pages;
+      const customPages = !isClientPortal(req) && Array.isArray(req.body?.pages)
+        ? (req.body.pages as DashboardPage[])
+        : dashboard.pages;
       const targetPages = pageId ? customPages.filter((p) => p.id === pageId) : customPages;
       const widgets = targetPages.flatMap((p) => p.widgets || []);
 
-      const hasAccountOverride = Array.isArray(req.body?.accountFilter);
+      const hasAccountOverride = !isClientPortal(req) && Array.isArray(req.body?.accountFilter);
       const effectiveAccounts = hasAccountOverride
         ? (req.body.accountFilter as unknown[]).map((a) => String(a).trim()).filter(Boolean)
         : dashboard.accountScope;
 
+      const effectiveClient = isClientPortal(req)
+        ? req.auth?.clientScope?.trim() || '__no_client_assigned__'
+        : req.body?.clientFilter !== undefined
+        ? typeof req.body.clientFilter === 'string' && req.body.clientFilter.trim()
+          ? req.body.clientFilter
+          : null
+        : dashboard.clientScope;
+
       const results = await executeDashboardWidgets(repo, widgets, {
+        workspaceId,
         datePreset: typeof req.body?.datePreset === 'string' ? req.body.datePreset : dashboard.defaultDatePreset,
         dateFrom: typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined,
         dateTo: typeof req.body?.dateTo === 'string' ? req.body.dateTo : undefined,
-        clientFilter:
-          req.body?.clientFilter !== undefined
-            ? (typeof req.body.clientFilter === 'string' ? req.body.clientFilter : null)
-            : dashboard.clientScope,
-        enforcedClientScope:
-          req.body?.clientFilter !== undefined
-            ? (typeof req.body.clientFilter === 'string' && req.body.clientFilter.trim() ? req.body.clientFilter : null)
-            : dashboard.clientScope,
+        clientFilter: effectiveClient,
+        enforcedClientScope: effectiveClient,
         accountFilter: effectiveAccounts,
         enforcedAccountScope: effectiveAccounts,
         sourceFilter: typeof req.body?.sourceFilter === 'string' ? req.body.sourceFilter : null,
@@ -494,8 +539,10 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
   });
 
   // Shares management
-  router.get('/:id/shares', async (req, res) => {
+  router.get('/:id/shares', requireNonClient(), async (req, res) => {
     try {
+      const dashboard = await repo.getDashboardById(req.params.id, req.auth?.workspaceId);
+      if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
       const shares = await repo.listDashboardShares(req.params.id);
       return res.json({
         shares,
@@ -507,9 +554,9 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.post('/:id/shares', async (req, res) => {
+  router.post('/:id/shares', requireNonClient(), requireWriteAccess(), async (req, res) => {
     try {
-      const dashboard = await repo.getDashboardById(req.params.id);
+      const dashboard = await repo.getDashboardById(req.params.id, req.auth?.workspaceId);
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
       const parsed = shareSchema.safeParse(req.body);
@@ -556,7 +603,9 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
     }
   });
 
-  router.delete('/:id/shares/:shareId', async (req, res) => {
+  router.delete('/:id/shares/:shareId', requireNonClient(), requireWriteAccess(), async (req, res) => {
+    const dashboard = await repo.getDashboardById(req.params.id, req.auth?.workspaceId);
+    if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
     const ok = await repo.deleteDashboardShare(req.params.id, req.params.shareId);
     if (!ok) return res.status(404).json({ error: 'Share entry not found' });
     return res.json({ ok: true });
@@ -584,16 +633,26 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
   async function resolvePublicAccess(req: Request, slug: string) {
     const found = await repo.getDashboardBySlug(slug);
     if (!found) return null;
-    const { dashboard, passcodeHash } = found;
+    const { dashboard, workspaceId, passcodeHash } = found;
 
-    const isAdmin = isAdminAuthenticated(req, config);
-    if (isAdmin) {
+    const sessionAuth = await isRequestAuthenticated(req, repo, config);
+    if (
+      sessionAuth &&
+      (sessionAuth.isSuperAdmin ||
+        (sessionAuth.workspaceId === workspaceId &&
+          (sessionAuth.role !== 'client' ||
+            (sessionAuth.clientScope || '').trim().toLowerCase() === (dashboard.clientScope || '').trim().toLowerCase())))
+    ) {
       return {
         authorized: true as const,
         accessMode: 'admin' as const,
-        viewerEmail: 'admin',
-        role: 'editor' as const,
-        enforcedClientScope: dashboard.clientScope,
+        viewerEmail: sessionAuth.email || 'admin',
+        role: sessionAuth.role === 'client' || sessionAuth.role === 'viewer' ? ('viewer' as const) : ('editor' as const),
+        enforcedClientScope:
+          sessionAuth.role === 'client' && !sessionAuth.isSuperAdmin
+            ? sessionAuth.clientScope
+            : dashboard.clientScope,
+        workspaceId,
         dashboard,
         passcodeHash,
       };
@@ -609,6 +668,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
             viewerEmail: null,
             role: 'viewer' as const,
             enforcedClientScope: dashboard.clientScope,
+            workspaceId,
             dashboard,
             passcodeHash,
           };
@@ -622,6 +682,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
             viewerEmail: share.email,
             role: share.role,
             enforcedClientScope: share.clientScopeOverride || dashboard.clientScope,
+            workspaceId,
             dashboard,
             passcodeHash,
           };
@@ -636,6 +697,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
         viewerEmail: null,
         role: 'viewer' as const,
         enforcedClientScope: dashboard.clientScope,
+        workspaceId,
         dashboard,
         passcodeHash,
       };
@@ -645,6 +707,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       authorized: false as const,
       requiresPasscode: Boolean(dashboard.isPublicLink && passcodeHash),
       requiresEmail: !dashboard.isPublicLink,
+      workspaceId,
       dashboard,
       passcodeHash,
     };
@@ -850,6 +913,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       const widgets = targetPages.flatMap((p) => p.widgets || []);
 
       const results = await executeDashboardWidgets(repo, widgets, {
+        workspaceId: access.workspaceId,
         datePreset:
           typeof req.body?.datePreset === 'string' ? req.body.datePreset : access.dashboard.defaultDatePreset,
         dateFrom: typeof req.body?.dateFrom === 'string' ? req.body.dateFrom : undefined,
@@ -882,6 +946,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       }
       const d = parsed.data;
       const data = await executeAiSdkQuery(repo, d as AiSdkQueryRequest, {
+        workspaceId: access.workspaceId,
         dashboard: access.dashboard,
         datePreset: d.datePreset || access.dashboard.defaultDatePreset,
         dateFrom: d.dateFrom,

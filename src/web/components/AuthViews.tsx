@@ -1,0 +1,716 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Building2,
+  Check,
+  CheckCircle2,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
+import type { AuthStatusResponse } from '../../shared/types';
+import { api, type InvitationPreview } from '../api';
+
+export type AuthViewMode = 'login' | 'signup' | 'forgot' | 'reset' | 'verify' | 'invite';
+
+interface AuthViewsProps {
+  mode: AuthViewMode;
+  googleAuthEnabled: boolean;
+  legacyAdminEnabled: boolean;
+  inviteToken?: string | null;
+  actionToken?: string | null;
+  initialError?: string | null;
+  onAuthenticated: (status: AuthStatusResponse) => void;
+  onSwitchMode: (nextMode: AuthViewMode, path: string) => void;
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Workspace Owner',
+  admin: 'Workspace Admin',
+  member: 'Team Member',
+  viewer: 'Read-Only Viewer',
+  client: 'Client Portal',
+};
+
+const GoogleIcon: React.FC = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.24 0 5.95-1.08 7.94-2.91l-3.88-3c-1.08.72-2.45 1.16-4.06 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09Z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"
+    />
+  </svg>
+);
+
+export const AuthViews: React.FC<AuthViewsProps> = ({
+  mode,
+  googleAuthEnabled,
+  legacyAdminEnabled,
+  inviteToken,
+  actionToken,
+  initialError,
+  onAuthenticated,
+  onSwitchMode,
+}) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [name, setName] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [useLegacyAdmin, setUseLegacyAdmin] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(initialError || null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Invite landing state
+  const [inviteInfo, setInviteInfo] = useState<InvitationPreview | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteSubMode, setInviteSubMode] = useState<'signup' | 'login'>('signup');
+
+  // Email verification state
+  const [verifyState, setVerifyState] = useState<'idle' | 'verifying' | 'ok' | 'error'>('idle');
+
+  useEffect(() => {
+    setError(initialError || null);
+    setSuccessMsg(null);
+  }, [mode, initialError]);
+
+  // Load invite metadata whenever inviteToken is present
+  useEffect(() => {
+    if (!inviteToken) {
+      setInviteInfo(null);
+      return;
+    }
+    let cancelled = false;
+    setInviteLoading(true);
+    setError(null);
+    api
+      .getInvitationPreview(inviteToken)
+      .then((res) => {
+        if (cancelled) return;
+        setInviteInfo(res.invitation);
+        if (res.invitation.email) {
+          setEmail(res.invitation.email);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Unable to load invitation details.');
+      })
+      .finally(() => {
+        if (!cancelled) setInviteLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteToken]);
+
+  // Auto-verify email when visiting /verify-email?token=...
+  useEffect(() => {
+    if (mode !== 'verify') return;
+    if (!actionToken) {
+      setVerifyState('error');
+      setError('Verification token is missing from the link.');
+      return;
+    }
+    let cancelled = false;
+    setVerifyState('verifying');
+    api
+      .verifyEmail(actionToken)
+      .then(() => {
+        if (cancelled) return;
+        setVerifyState('ok');
+        setSuccessMsg('Your email address has been verified. You can now sign in to UNO Data.');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setVerifyState('error');
+        setError(err instanceof Error ? err.message : 'Verification link is invalid or expired.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, actionToken]);
+
+  const startGoogleAuth = () => {
+    const params = new URLSearchParams();
+    if (inviteToken) params.set('invite', inviteToken);
+    if (workspaceName.trim()) params.set('workspace', workspaceName.trim());
+    const qs = params.toString();
+    window.location.href = `/api/auth/google/start${qs ? `?${qs}` : ''}`;
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const res = useLegacyAdmin
+        ? await api.login({ password })
+        : await api.login({
+            email: email.trim(),
+            password,
+            ...(inviteToken ? { inviteToken } : {}),
+          });
+      onAuthenticated(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.signup({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        ...(inviteToken ? { inviteToken } : workspaceName.trim() ? { workspaceName: workspaceName.trim() } : {}),
+      });
+      onAuthenticated(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    setBusy(true);
+    try {
+      const res = await api.forgotPassword(email.trim());
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send password reset email.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!actionToken) {
+      setError('Missing password reset token. Please request a new reset link.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.resetPassword(actionToken, password);
+      onAuthenticated(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const isInvitePage = mode === 'invite';
+  const effectiveFormMode: AuthViewMode = isInvitePage ? inviteSubMode : mode;
+
+  const leftHeading = isInvitePage && inviteInfo
+    ? `Join ${inviteInfo.workspaceName}.`
+    : mode === 'signup'
+      ? 'Launch your UNO Data workspace.'
+      : mode === 'forgot' || mode === 'reset'
+        ? 'Recover workspace access.'
+        : mode === 'verify'
+          ? 'Verify your email address.'
+          : 'Sign in to UNO Data.';
+
+  const leftCopy = isInvitePage && inviteInfo
+    ? `${inviteInfo.invitedByName || 'A workspace administrator'} invited you as ${ROLE_LABELS[inviteInfo.role] || inviteInfo.role}${inviteInfo.clientScope ? ` for ${inviteInfo.clientScope}` : ''}.`
+    : mode === 'signup'
+      ? 'Create an isolated multi-channel workspace, connect your marketing and commerce platforms, and share live brand-matched dashboards with clients.'
+      : 'Manage 27 connected marketing, commerce, and CRM sources, reconcile real revenue, and publish live brand-matched client dashboards.';
+
+  return (
+    <main className="ps-login-shell">
+      <div className="ps-login-left">
+        <div className="ps-login-left-inner">
+          <img
+            src="/uno-data-logo-dark.png"
+            alt="UNO Data | All Your Data In One Place"
+            className="ps-footer-logo"
+          />
+          <div>
+            <div className="ps-kicker light">
+              <i />
+              <span>{isInvitePage ? 'WORKSPACE INVITATION' : 'WORKSPACE PORTAL'}</span>
+            </div>
+            <h1>{leftHeading}</h1>
+            <p>{leftCopy}</p>
+          </div>
+          <ul className="ps-login-list">
+            <li>
+              <Check size={14} color="#4FD8B8" /> Dedicated workspace isolation with role-based access
+            </li>
+            <li>
+              <Check size={14} color="#4FD8B8" /> AES-256-GCM encrypted OAuth vault &amp; read-only scopes
+            </li>
+            <li>
+              <Check size={14} color="#4FD8B8" /> Client portals, AI dashboards &amp; first-party attribution
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div className="ps-login-right">
+        <div className="ps-login-form auth-card-wrap">
+          {isInvitePage && (
+            <div className="auth-invite-banner">
+              {inviteLoading ? (
+                <div className="muted" style={{ fontSize: 13 }}>Loading invitation details...</div>
+              ) : inviteInfo ? (
+                <>
+                  <div className="auth-invite-badge">
+                    <Building2 size={14} />
+                    <span>{inviteInfo.workspaceName}</span>
+                    <span className="auth-role-chip">{ROLE_LABELS[inviteInfo.role] || inviteInfo.role}</span>
+                  </div>
+                  {inviteInfo.clientScope && (
+                    <div className="auth-invite-scope">
+                      Client Portal Scope: <strong>{inviteInfo.clientScope}</strong>
+                    </div>
+                  )}
+                  {(inviteInfo.expired || inviteInfo.acceptedAt) && (
+                    <div className="badge badge-err" style={{ marginTop: 8 }}>
+                      {inviteInfo.acceptedAt
+                        ? 'This invitation has already been accepted. Sign in below to open your workspace.'
+                        : 'This invitation has expired. Ask your workspace admin to send a fresh invite link.'}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+          )}
+
+          {/* VERIFY EMAIL VIEW */}
+          {mode === 'verify' && (
+            <div className="auth-stack">
+              <div>
+                <div className="ps-kicker dark"><i /><span>EMAIL VERIFICATION</span></div>
+                <h2>
+                  {verifyState === 'verifying'
+                    ? 'Verifying your email...'
+                    : verifyState === 'ok'
+                      ? 'Email Verified'
+                      : 'Verification Issue'}
+                </h2>
+              </div>
+
+              {verifyState === 'ok' && (
+                <div className="auth-alert auth-alert-success">
+                  <CheckCircle2 size={16} />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+                onClick={() => onSwitchMode('login', '/login')}
+              >
+                Continue to Sign In <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* FORGOT PASSWORD VIEW */}
+          {mode === 'forgot' && (
+            <form className="auth-stack" onSubmit={handleForgotSubmit}>
+              <div>
+                <div className="ps-kicker dark"><i /><span>PASSWORD RECOVERY</span></div>
+                <h2>Reset your password</h2>
+                <p>Enter your account email and we will send you a secure reset link.</p>
+              </div>
+
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+              {successMsg && (
+                <div className="auth-alert auth-alert-success">
+                  <CheckCircle2 size={16} />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-forgot-email">Work Email</label>
+                <input
+                  id="auth-forgot-email"
+                  type="email"
+                  className="input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+              >
+                <Mail size={14} /> {busy ? 'Sending...' : 'Send Reset Link'}
+              </button>
+
+              <div className="auth-switch-row">
+                Remembered your password?{' '}
+                <button type="button" className="auth-link-btn" onClick={() => onSwitchMode('login', '/login')}>
+                  Back to Sign In
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* RESET PASSWORD VIEW */}
+          {mode === 'reset' && (
+            <form className="auth-stack" onSubmit={handleResetSubmit}>
+              <div>
+                <div className="ps-kicker dark"><i /><span>SET NEW PASSWORD</span></div>
+                <h2>Create a new password</h2>
+                <p>Choose a strong password of at least 8 characters.</p>
+              </div>
+
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-reset-pw">New Password</label>
+                <input
+                  id="auth-reset-pw"
+                  type="password"
+                  className="input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  minLength={8}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-reset-pw2">Confirm New Password</label>
+                <input
+                  id="auth-reset-pw2"
+                  type="password"
+                  className="input"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  minLength={8}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+              >
+                <KeyRound size={14} /> {busy ? 'Updating...' : 'Update Password & Sign In'}
+              </button>
+            </form>
+          )}
+
+          {/* SIGN IN VIEW (or Login Tab inside Invite Landing) */}
+          {effectiveFormMode === 'login' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && (
+            <form className="auth-stack" onSubmit={handleLoginSubmit}>
+              <div>
+                <div className="ps-kicker dark"><i /><span>AUTHENTICATION</span></div>
+                <h2>{isInvitePage ? 'Sign in to accept invite' : 'Workspace Sign In'}</h2>
+                <p>
+                  {useLegacyAdmin
+                    ? 'Enter your legacy server admin password to claim or open the primary workspace.'
+                    : 'Access your connected sources, attribution insights, and client dashboards.'}
+                </p>
+              </div>
+
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {!useLegacyAdmin && googleAuthEnabled && (
+                <>
+                  <button type="button" className="auth-google-btn" onClick={startGoogleAuth}>
+                    <GoogleIcon />
+                    <span>Continue with Google</span>
+                  </button>
+                  <div className="auth-divider">
+                    <span>or continue with email</span>
+                  </div>
+                </>
+              )}
+
+              {!useLegacyAdmin && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="auth-login-email">Work Email</label>
+                  <input
+                    id="auth-login-email"
+                    type="email"
+                    className="input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    autoFocus={!useLegacyAdmin}
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="field-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="field-label" htmlFor="auth-login-password">
+                    {useLegacyAdmin ? 'Admin Password' : 'Password'}
+                  </label>
+                  {!useLegacyAdmin && (
+                    <button
+                      type="button"
+                      className="auth-link-btn"
+                      style={{ fontSize: 12 }}
+                      onClick={() => onSwitchMode('forgot', '/forgot-password')}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-login-password"
+                  type="password"
+                  className="input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={useLegacyAdmin ? 'Enter server admin password' : 'Enter your password'}
+                  autoFocus={useLegacyAdmin}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+              >
+                <Lock size={14} /> {busy ? 'Signing in...' : isInvitePage ? 'Sign In & Accept Invite' : 'Sign In to Workspace'}
+              </button>
+
+              {isInvitePage ? (
+                <div className="auth-switch-row">
+                  New to UNO Data?{' '}
+                  <button type="button" className="auth-link-btn" onClick={() => setInviteSubMode('signup')}>
+                    Create an account to accept
+                  </button>
+                </div>
+              ) : (
+                <div className="auth-switch-row">
+                  New to UNO Data?{' '}
+                  <button type="button" className="auth-link-btn" onClick={() => onSwitchMode('signup', '/signup')}>
+                    Create a workspace
+                  </button>
+                </div>
+              )}
+
+              {!isInvitePage && legacyAdminEnabled && (
+                <div className="auth-legacy-toggle">
+                  <button
+                    type="button"
+                    className="auth-subtle-btn"
+                    onClick={() => {
+                      setUseLegacyAdmin((v) => !v);
+                      setError(null);
+                    }}
+                  >
+                    <ShieldCheck size={13} />
+                    {useLegacyAdmin ? 'Sign in with Email & Password instead' : 'Owner access with legacy admin password'}
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
+
+          {/* SIGN UP VIEW (or Signup Tab inside Invite Landing) */}
+          {effectiveFormMode === 'signup' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && (
+            <form className="auth-stack" onSubmit={handleSignupSubmit}>
+              <div>
+                <div className="ps-kicker dark"><i /><span>{isInvitePage ? 'ACCEPT INVITATION' : 'GET STARTED'}</span></div>
+                <h2>{isInvitePage ? 'Create your account' : 'Create your workspace'}</h2>
+                <p>
+                  {isInvitePage
+                    ? 'Set your name and password to join the workspace immediately.'
+                    : 'Set up your isolated UNO Data workspace in under a minute.'}
+                </p>
+              </div>
+
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {googleAuthEnabled && (
+                <>
+                  <button type="button" className="auth-google-btn" onClick={startGoogleAuth}>
+                    <GoogleIcon />
+                    <span>Continue with Google</span>
+                  </button>
+                  <div className="auth-divider">
+                    <span>or sign up with email</span>
+                  </div>
+                </>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-signup-name">Full Name</label>
+                <input
+                  id="auth-signup-name"
+                  type="text"
+                  className="input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Alex Rivera"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-signup-email">Work Email</label>
+                <input
+                  id="auth-signup-email"
+                  type="email"
+                  className="input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="alex@company.com"
+                  required
+                />
+              </div>
+
+              {!isInvitePage && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="auth-signup-ws">Workspace / Company Name</label>
+                  <input
+                    id="auth-signup-ws"
+                    type="text"
+                    className="input"
+                    value={workspaceName}
+                    onChange={(e) => setWorkspaceName(e.target.value)}
+                    placeholder="Acme Growth Marketing"
+                  />
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-signup-pw">Password</label>
+                <input
+                  id="auth-signup-pw"
+                  type="password"
+                  className="input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  minLength={8}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+              >
+                {isInvitePage ? <UserPlus size={14} /> : <Sparkles size={14} />}
+                {busy
+                  ? 'Creating account...'
+                  : isInvitePage
+                    ? 'Create Account & Join Workspace'
+                    : 'Create Workspace'}
+              </button>
+
+              {isInvitePage ? (
+                <div className="auth-switch-row">
+                  Already have an UNO Data account?{' '}
+                  <button type="button" className="auth-link-btn" onClick={() => setInviteSubMode('login')}>
+                    Sign in to accept
+                  </button>
+                </div>
+              ) : (
+                <div className="auth-switch-row">
+                  Already have an account?{' '}
+                  <button type="button" className="auth-link-btn" onClick={() => onSwitchMode('login', '/login')}>
+                    Sign in
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
+
+          <div className="ps-login-legal">
+            <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+};

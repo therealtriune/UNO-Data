@@ -20,11 +20,14 @@ const updateKeySchema = z.object({
   allowedAccounts: z.array(z.string().min(1).max(200)).max(200).optional(),
 });
 
+import { requireAdminOrOwner } from './auth.js';
+
 export function createApiKeysRouter(repo: Repository): Router {
   const router = Router();
+  router.use(requireAdminOrOwner());
 
-  router.get('/', async (_req, res) => {
-    const keys = await repo.listApiKeys();
+  router.get('/', async (req, res) => {
+    const keys = await repo.listApiKeys(req.auth?.workspaceId);
     res.json({ keys });
   });
 
@@ -37,6 +40,7 @@ export function createApiKeysRouter(repo: Repository): Router {
       parsed.data.name.trim(),
       normalizeScopeList(parsed.data.scopes),
       {
+        workspaceId: req.auth?.workspaceId,
         allowedClients: normalizeRestrictionList(parsed.data.allowedClients),
         allowedAccounts: normalizeRestrictionList(parsed.data.allowedAccounts),
       }
@@ -60,24 +64,28 @@ export function createApiKeysRouter(repo: Repository): Router {
     ) {
       return res.status(400).json({ error: 'Provide a new name, scopes, or client/account restrictions to update.' });
     }
-    const updated = await repo.updateApiKey(req.params.id, {
-      name: parsed.data.name?.trim(),
-      scopes: parsed.data.scopes ? normalizeScopeList(parsed.data.scopes) : undefined,
-      allowedClients:
-        parsed.data.allowedClients !== undefined
-          ? normalizeRestrictionList(parsed.data.allowedClients)
-          : undefined,
-      allowedAccounts:
-        parsed.data.allowedAccounts !== undefined
-          ? normalizeRestrictionList(parsed.data.allowedAccounts)
-          : undefined,
-    });
+    const updated = await repo.updateApiKey(
+      req.params.id,
+      {
+        name: parsed.data.name?.trim(),
+        scopes: parsed.data.scopes ? normalizeScopeList(parsed.data.scopes) : undefined,
+        allowedClients:
+          parsed.data.allowedClients !== undefined
+            ? normalizeRestrictionList(parsed.data.allowedClients)
+            : undefined,
+        allowedAccounts:
+          parsed.data.allowedAccounts !== undefined
+            ? normalizeRestrictionList(parsed.data.allowedAccounts)
+            : undefined,
+      },
+      req.auth?.workspaceId
+    );
     if (!updated) return res.status(404).json({ error: 'API key not found' });
     return res.json({ key: updated });
   });
 
   router.post('/:id/rotate', async (req, res) => {
-    const rotated = await repo.rotateApiKey(req.params.id);
+    const rotated = await repo.rotateApiKey(req.params.id, req.auth?.workspaceId);
     if (!rotated) return res.status(404).json({ error: 'API key not found' });
     return res.json({
       key: rotated.summary,
@@ -88,11 +96,11 @@ export function createApiKeysRouter(repo: Repository): Router {
   router.delete('/:id', async (req, res) => {
     const permanent = req.query.permanent === '1' || req.query.permanent === 'true';
     if (permanent) {
-      const deleted = await repo.deleteApiKey(req.params.id);
+      const deleted = await repo.deleteApiKey(req.params.id, req.auth?.workspaceId);
       if (!deleted) return res.status(404).json({ error: 'API key not found' });
       return res.json({ ok: true, deleted: true });
     }
-    const revoked = await repo.revokeApiKey(req.params.id);
+    const revoked = await repo.revokeApiKey(req.params.id, req.auth?.workspaceId);
     if (!revoked) return res.status(404).json({ error: 'API key not found or already revoked' });
     return res.json({ ok: true });
   });

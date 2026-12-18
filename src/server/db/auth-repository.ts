@@ -1,0 +1,749 @@
+import crypto from 'node:crypto';
+import type {
+  SuperAdminOverviewData,
+  UserSummary,
+  WorkspaceInvitationSummary,
+  WorkspaceMemberSummary,
+  WorkspaceRole,
+  WorkspaceSummary,
+} from '../../shared/types.js';
+import { createId, hashApiKey, hashPasscode, verifyPasscode } from '../crypto.js';
+import type { Database } from './index.js';
+
+export const DEFAULT_WORKSPACE_ID = 'ws_default';
+
+function toIso(val: unknown): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  return String(val);
+}
+
+function slugifyWorkspace(name: string): string {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+  const suffix = crypto.randomBytes(3).toString('hex');
+  return `${base || 'workspace'}-${suffix}`;
+}
+
+export interface StoredUserRecord extends UserSummary {
+  passwordHash: string | null;
+  googleSub: string | null;
+}
+
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  activeWorkspaceId: string | null;
+  expiresAt: string;
+}
+
+export interface InvitationPreview {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  email: string;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  invitedByName: string | null;
+  expiresAt: string;
+  expired: boolean;
+  accepted: boolean;
+}
+
+export class AuthRepository {
+  constructor(private readonly db: Database) {}
+
+  private mapUser(r: Record<string, unknown>): StoredUserRecord {
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name || ''),
+      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+      emailVerified: Boolean(r.email_verified),
+      isSuperAdmin: Boolean(r.is_super_admin),
+      hasPassword: Boolean(r.password_hash),
+      hasGoogle: Boolean(r.google_sub),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      lastLoginAt: toIso(r.last_login_at),
+      passwordHash: r.password_hash ? String(r.password_hash) : null,
+      googleSub: r.google_sub ? String(r.google_sub) : null,
+    };
+  }
+
+  toPublicUser(u: StoredUserRecord): UserSummary {
+    const { passwordHash: _pw, googleSub: _gs, ...summary } = u;
+    return summary;
+  }
+
+  private mapWorkspace(r: Record<string, unknown>, fallbackRole: WorkspaceRole = 'member'): WorkspaceSummary {
+    const rawRole = String(r.role || fallbackRole);
+    const role: WorkspaceRole =
+      rawRole === 'owner' || rawRole === 'admin' || rawRole === 'member' || rawRole === 'viewer' || rawRole === 'client'
+        ? rawRole
+        : fallbackRole;
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      slug: String(r.slug),
+      ownerUserId: r.owner_user_id ? String(r.owner_user_id) : null,
+      brandColor: r.brand_color ? String(r.brand_color) : null,
+      logoUrl: r.logo_url ? String(r.logo_url) : null,
+      role,
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      memberCount: r.member_count !== undefined ? Number(r.member_count || 0) : undefined,
+      connectionCount: r.connection_count !== undefined ? Number(r.connection_count || 0) : undefined,
+      dashboardCount: r.dashboard_count !== undefined ? Number(r.dashboard_count || 0) : undefined,
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Users
+  // ---------------------------------------------------------------------------
+
+  async countUsers(): Promise<number> {
+    const res = await this.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM users');
+    return Number(res.rows[0]?.count || 0);
+  }
+
+  async findUserByEmail(email: string): Promise<StoredUserRecord | null> {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return null;
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1',
+      [clean]
+    );
+    return res.rows[0] ? this.mapUser(res.rows[0]) : null;
+  }
+
+  async findUserById(id: string): Promise<StoredUserRecord | null> {
+    const res = await this.db.query<Record<string, unknown>>('SELECT * FROM users WHERE id = $1 LIMIT 1', [id]);
+    return res.rows[0] ? this.mapUser(res.rows[0]) : null;
+  }
+
+  async findUserByGoogleSub(googleSub: string): Promise<StoredUserRecord | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM users WHERE google_sub = $1 LIMIT 1',
+      [googleSub]
+    );
+    return res.rows[0] ? this.mapUser(res.rows[0]) : null;
+  }
+
+  async createUser(input: {
+    email: string;
+    name: string;
+    password?: string | null;
+    googleSub?: string | null;
+    avatarUrl?: string | null;
+    emailVerified?: boolean;
+    isSuperAdmin?: boolean;
+  }): Promise<StoredUserRecord> {
+    const id = createId('usr');
+    const cleanEmail = input.email.trim().toLowerCase();
+    const passwordHash = input.password ? hashPasscode(input.password) : null;
+    await this.db.query(
+      `INSERT INTO users (id, email, name, avatar_url, password_hash, google_sub, email_verified, is_super_admin, last_login_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())`,
+      [
+        id,
+        cleanEmail,
+        input.name.trim() || cleanEmail.split('@')[0],
+        input.avatarUrl || null,
+        passwordHash,
+        input.googleSub || null,
+        Boolean(input.emailVerified),
+        Boolean(input.isSuperAdmin),
+      ]
+    );
+    const created = await this.findUserById(id);
+    if (!created) throw new Error('Failed to load newly created user');
+    return created;
+  }
+
+  verifyUserPassword(user: StoredUserRecord, rawPassword: string): boolean {
+    if (!user.passwordHash) return false;
+    return verifyPasscode(rawPassword, user.passwordHash);
+  }
+
+  async recordUserLogin(userId: string): Promise<void> {
+    await this.db.query('UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = $1', [userId]);
+  }
+
+  async updateUserProfile(userId: string, patch: { name?: string; avatarUrl?: string | null }): Promise<StoredUserRecord | null> {
+    const sets: string[] = ['updated_at = NOW()'];
+    const params: unknown[] = [userId];
+    if (patch.name !== undefined) {
+      params.push(patch.name.trim());
+      sets.push(`name = $${params.length}`);
+    }
+    if (patch.avatarUrl !== undefined) {
+      params.push(patch.avatarUrl);
+      sets.push(`avatar_url = $${params.length}`);
+    }
+    await this.db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $1`, params);
+    return this.findUserById(userId);
+  }
+
+  async updateUserPassword(userId: string, newPassword: string): Promise<void> {
+    const hash = hashPasscode(newPassword);
+    await this.db.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [userId, hash]);
+  }
+
+  async linkGoogleAccount(
+    userId: string,
+    googleSub: string,
+    options?: { avatarUrl?: string | null; verifyEmail?: boolean }
+  ): Promise<StoredUserRecord | null> {
+    await this.db.query(
+      `UPDATE users
+       SET google_sub = $2,
+           avatar_url = COALESCE(avatar_url, $3),
+           email_verified = CASE WHEN $4 THEN TRUE ELSE email_verified END,
+           last_login_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [userId, googleSub, options?.avatarUrl || null, options?.verifyEmail !== false]
+    );
+    return this.findUserById(userId);
+  }
+
+  async markEmailVerified(userId: string): Promise<void> {
+    await this.db.query('UPDATE users SET email_verified = TRUE, updated_at = NOW() WHERE id = $1', [userId]);
+  }
+
+  async setUserSuperAdmin(userId: string, isSuperAdmin: boolean): Promise<StoredUserRecord | null> {
+    await this.db.query('UPDATE users SET is_super_admin = $2, updated_at = NOW() WHERE id = $1', [userId, isSuperAdmin]);
+    return this.findUserById(userId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Workspaces & Memberships
+  // ---------------------------------------------------------------------------
+
+  async getWorkspaceById(id: string, roleOverride: WorkspaceRole = 'owner', clientScope: string | null = null): Promise<WorkspaceSummary | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT w.*,
+              (SELECT COUNT(*)::int FROM workspace_members m WHERE m.workspace_id = w.id) AS member_count,
+              (SELECT COUNT(*)::int FROM connections c WHERE c.workspace_id = w.id) AS connection_count,
+              (SELECT COUNT(*)::int FROM dashboards d WHERE d.workspace_id = w.id) AS dashboard_count
+       FROM workspaces w WHERE w.id = $1 LIMIT 1`,
+      [id]
+    );
+    if (!res.rows[0]) return null;
+    return this.mapWorkspace({ ...res.rows[0], role: roleOverride, client_scope: clientScope }, roleOverride);
+  }
+
+  async defaultWorkspaceHasOwner(): Promise<boolean> {
+    const res = await this.db.query<{ owner_user_id: string | null }>(
+      'SELECT owner_user_id FROM workspaces WHERE id = $1',
+      [DEFAULT_WORKSPACE_ID]
+    );
+    if (res.rows[0]?.owner_user_id) return true;
+    const mem = await this.db.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'`,
+      [DEFAULT_WORKSPACE_ID]
+    );
+    return Number(mem.rows[0]?.count || 0) > 0;
+  }
+
+  async claimDefaultWorkspaceForUser(userId: string, workspaceName?: string): Promise<WorkspaceSummary> {
+    await this.db.query(
+      `INSERT INTO workspaces (id, name, slug, owner_user_id)
+       VALUES ($1, $2, 'uno-workspace', $3)
+       ON CONFLICT (id) DO UPDATE SET
+         owner_user_id = COALESCE(workspaces.owner_user_id, EXCLUDED.owner_user_id),
+         name = CASE WHEN $4 <> '' THEN $4 ELSE workspaces.name END,
+         updated_at = NOW()`,
+      [DEFAULT_WORKSPACE_ID, workspaceName?.trim() || 'UNO Workspace', userId, workspaceName?.trim() || '']
+    );
+    await this.upsertMember({
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      userId,
+      role: 'owner',
+      clientScope: null,
+    });
+    const ws = await this.getWorkspaceById(DEFAULT_WORKSPACE_ID, 'owner');
+    if (!ws) throw new Error('Failed to load default workspace');
+    return ws;
+  }
+
+  async createWorkspace(input: {
+    name: string;
+    ownerUserId: string;
+    brandColor?: string | null;
+    logoUrl?: string | null;
+  }): Promise<WorkspaceSummary> {
+    const id = createId('ws');
+    const cleanName = input.name.trim() || 'My Workspace';
+    const slug = slugifyWorkspace(cleanName);
+    await this.db.query(
+      `INSERT INTO workspaces (id, name, slug, owner_user_id, brand_color, logo_url)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, cleanName, slug, input.ownerUserId, input.brandColor || null, input.logoUrl || null]
+    );
+    await this.upsertMember({
+      workspaceId: id,
+      userId: input.ownerUserId,
+      role: 'owner',
+      clientScope: null,
+    });
+    const ws = await this.getWorkspaceById(id, 'owner');
+    if (!ws) throw new Error('Failed to load newly created workspace');
+    return ws;
+  }
+
+  async updateWorkspace(
+    workspaceId: string,
+    patch: { name?: string; brandColor?: string | null; logoUrl?: string | null }
+  ): Promise<WorkspaceSummary | null> {
+    const sets: string[] = ['updated_at = NOW()'];
+    const params: unknown[] = [workspaceId];
+    if (patch.name !== undefined && patch.name.trim()) {
+      params.push(patch.name.trim());
+      sets.push(`name = $${params.length}`);
+    }
+    if (patch.brandColor !== undefined) {
+      params.push(patch.brandColor || null);
+      sets.push(`brand_color = $${params.length}`);
+    }
+    if (patch.logoUrl !== undefined) {
+      params.push(patch.logoUrl || null);
+      sets.push(`logo_url = $${params.length}`);
+    }
+    const res = await this.db.query(`UPDATE workspaces SET ${sets.join(', ')} WHERE id = $1`, params);
+    if (res.rowCount === 0) return null;
+    return this.getWorkspaceById(workspaceId, 'owner');
+  }
+
+  async listUserWorkspaces(userId: string): Promise<WorkspaceSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT w.*, wm.role, wm.client_scope,
+              (SELECT COUNT(*)::int FROM workspace_members m WHERE m.workspace_id = w.id) AS member_count,
+              (SELECT COUNT(*)::int FROM connections c WHERE c.workspace_id = w.id) AS connection_count,
+              (SELECT COUNT(*)::int FROM dashboards d WHERE d.workspace_id = w.id) AS dashboard_count
+       FROM workspace_members wm
+       INNER JOIN workspaces w ON w.id = wm.workspace_id
+       WHERE wm.user_id = $1
+       ORDER BY wm.created_at ASC`,
+      [userId]
+    );
+    return res.rows.map((r) => this.mapWorkspace(r));
+  }
+
+  async getMembership(workspaceId: string, userId: string): Promise<{ role: WorkspaceRole; clientScope: string | null } | null> {
+    const res = await this.db.query<{ role: string; client_scope: string | null }>(
+      'SELECT role, client_scope FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 LIMIT 1',
+      [workspaceId, userId]
+    );
+    if (!res.rows[0]) return null;
+    const rawRole = String(res.rows[0].role);
+    const role: WorkspaceRole =
+      rawRole === 'owner' || rawRole === 'admin' || rawRole === 'member' || rawRole === 'viewer' || rawRole === 'client'
+        ? rawRole
+        : 'member';
+    return { role, clientScope: res.rows[0].client_scope ? String(res.rows[0].client_scope) : null };
+  }
+
+  async upsertMember(input: {
+    workspaceId: string;
+    userId: string;
+    role: WorkspaceRole;
+    clientScope?: string | null;
+  }): Promise<void> {
+    const id = createId('mem');
+    const cleanScope = input.role === 'client' ? (input.clientScope?.trim() || null) : null;
+    await this.db.query(
+      `INSERT INTO workspace_members (id, workspace_id, user_id, role, client_scope)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (workspace_id, user_id) DO UPDATE SET
+         role = EXCLUDED.role,
+         client_scope = EXCLUDED.client_scope`,
+      [id, input.workspaceId, input.userId, input.role, cleanScope]
+    );
+  }
+
+  async listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMemberSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT wm.id, wm.workspace_id, wm.user_id, wm.role, wm.client_scope, wm.created_at,
+              u.email, u.name, u.avatar_url, u.email_verified, u.last_login_at
+       FROM workspace_members wm
+       INNER JOIN users u ON u.id = wm.user_id
+       WHERE wm.workspace_id = $1
+       ORDER BY
+         CASE wm.role
+           WHEN 'owner' THEN 0
+           WHEN 'admin' THEN 1
+           WHEN 'member' THEN 2
+           WHEN 'viewer' THEN 3
+           ELSE 4
+         END,
+         wm.created_at ASC`,
+      [workspaceId]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      userId: String(r.user_id),
+      email: String(r.email),
+      name: String(r.name || ''),
+      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+      role: String(r.role) as WorkspaceRole,
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      emailVerified: Boolean(r.email_verified),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      lastLoginAt: toIso(r.last_login_at),
+    }));
+  }
+
+  async countWorkspaceOwners(workspaceId: string): Promise<number> {
+    const res = await this.db.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'`,
+      [workspaceId]
+    );
+    return Number(res.rows[0]?.count || 0);
+  }
+
+  async updateMemberRole(
+    workspaceId: string,
+    userId: string,
+    role: WorkspaceRole,
+    clientScope?: string | null
+  ): Promise<boolean> {
+    const cleanScope = role === 'client' ? (clientScope?.trim() || null) : null;
+    const res = await this.db.query(
+      'UPDATE workspace_members SET role = $3, client_scope = $4 WHERE workspace_id = $1 AND user_id = $2',
+      [workspaceId, userId, role, cleanScope]
+    );
+    return res.rowCount > 0;
+  }
+
+  async removeMember(workspaceId: string, userId: string): Promise<boolean> {
+    const res = await this.db.query(
+      'DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+      [workspaceId, userId]
+    );
+    return res.rowCount > 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Invitations
+  // ---------------------------------------------------------------------------
+
+  async createInvitation(input: {
+    workspaceId: string;
+    email: string;
+    role: WorkspaceRole;
+    clientScope?: string | null;
+    invitedByUserId?: string | null;
+    ttlDays?: number;
+  }): Promise<{ invitation: WorkspaceInvitationSummary; rawToken: string }> {
+    const id = createId('inv');
+    const cleanEmail = input.email.trim().toLowerCase();
+    const rawToken = crypto.randomBytes(24).toString('base64url');
+    const tokenHash = hashApiKey(rawToken);
+    const expiresAt = new Date(Date.now() + (input.ttlDays || 7) * 86_400_000);
+    const cleanScope = input.role === 'client' ? (input.clientScope?.trim() || null) : null;
+
+    // Replace any existing pending invite for same email + workspace
+    await this.db.query(
+      `DELETE FROM workspace_invitations WHERE workspace_id = $1 AND LOWER(email) = $2 AND accepted_at IS NULL`,
+      [input.workspaceId, cleanEmail]
+    );
+
+    await this.db.query(
+      `INSERT INTO workspace_invitations (id, workspace_id, email, role, client_scope, token_hash, invited_by_user_id, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, input.workspaceId, cleanEmail, input.role, cleanScope, tokenHash, input.invitedByUserId || null, expiresAt]
+    );
+
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT i.*, u.name AS invited_by_name
+       FROM workspace_invitations i
+       LEFT JOIN users u ON u.id = i.invited_by_user_id
+       WHERE i.id = $1`,
+      [id]
+    );
+    const r = res.rows[0];
+    return {
+      rawToken,
+      invitation: {
+        id: String(r.id),
+        workspaceId: String(r.workspace_id),
+        email: String(r.email),
+        role: String(r.role) as WorkspaceRole,
+        clientScope: r.client_scope ? String(r.client_scope) : null,
+        invitedByName: r.invited_by_name ? String(r.invited_by_name) : null,
+        expiresAt: toIso(r.expires_at) || expiresAt.toISOString(),
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+      },
+    };
+  }
+
+  async listWorkspaceInvitations(workspaceId: string): Promise<WorkspaceInvitationSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT i.*, u.name AS invited_by_name
+       FROM workspace_invitations i
+       LEFT JOIN users u ON u.id = i.invited_by_user_id
+       WHERE i.workspace_id = $1 AND i.accepted_at IS NULL AND i.expires_at > NOW()
+       ORDER BY i.created_at DESC`,
+      [workspaceId]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      email: String(r.email),
+      role: String(r.role) as WorkspaceRole,
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      invitedByName: r.invited_by_name ? String(r.invited_by_name) : null,
+      expiresAt: toIso(r.expires_at) || new Date().toISOString(),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+    }));
+  }
+
+  async getInvitationByToken(rawToken: string): Promise<InvitationPreview | null> {
+    if (!rawToken || rawToken.length < 10) return null;
+    const tokenHash = hashApiKey(rawToken.trim());
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT i.*, w.name AS workspace_name, u.name AS invited_by_name
+       FROM workspace_invitations i
+       INNER JOIN workspaces w ON w.id = i.workspace_id
+       LEFT JOIN users u ON u.id = i.invited_by_user_id
+       WHERE i.token_hash = $1 LIMIT 1`,
+      [tokenHash]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    const expiresAt = toIso(r.expires_at) || new Date(0).toISOString();
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      workspaceName: String(r.workspace_name),
+      email: String(r.email),
+      role: String(r.role) as WorkspaceRole,
+      clientScope: r.client_scope ? String(r.client_scope) : null,
+      invitedByName: r.invited_by_name ? String(r.invited_by_name) : null,
+      expiresAt,
+      expired: new Date(expiresAt).getTime() <= Date.now(),
+      accepted: Boolean(r.accepted_at),
+    };
+  }
+
+  async acceptInvitation(rawToken: string, userId: string): Promise<{ workspaceId: string; role: WorkspaceRole; clientScope: string | null } | null> {
+    const invite = await this.getInvitationByToken(rawToken);
+    if (!invite || invite.expired || invite.accepted) return null;
+
+    await this.upsertMember({
+      workspaceId: invite.workspaceId,
+      userId,
+      role: invite.role,
+      clientScope: invite.clientScope,
+    });
+    await this.db.query('UPDATE workspace_invitations SET accepted_at = NOW() WHERE id = $1', [invite.id]);
+    return {
+      workspaceId: invite.workspaceId,
+      role: invite.role,
+      clientScope: invite.clientScope,
+    };
+  }
+
+  async revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean> {
+    const res = await this.db.query(
+      'DELETE FROM workspace_invitations WHERE workspace_id = $1 AND id = $2',
+      [workspaceId, invitationId]
+    );
+    return res.rowCount > 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sessions
+  // ---------------------------------------------------------------------------
+
+  async createSession(input: {
+    userId: string;
+    activeWorkspaceId: string;
+    userAgent?: string;
+    ipAddress?: string;
+    ttlDays?: number;
+  }): Promise<{ session: SessionRecord; rawToken: string }> {
+    const id = createId('sess');
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashApiKey(rawToken);
+    const expiresAt = new Date(Date.now() + (input.ttlDays || 14) * 86_400_000);
+    await this.db.query(
+      `INSERT INTO user_sessions (id, user_id, active_workspace_id, token_hash, user_agent, ip_address, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        id,
+        input.userId,
+        input.activeWorkspaceId,
+        tokenHash,
+        input.userAgent?.slice(0, 240) || null,
+        input.ipAddress?.slice(0, 80) || null,
+        expiresAt,
+      ]
+    );
+    return {
+      rawToken,
+      session: {
+        id,
+        userId: input.userId,
+        activeWorkspaceId: input.activeWorkspaceId,
+        expiresAt: expiresAt.toISOString(),
+      },
+    };
+  }
+
+  async getSessionByRawToken(rawToken: string | undefined): Promise<SessionRecord | null> {
+    if (!rawToken || rawToken.length < 16) return null;
+    const tokenHash = hashApiKey(rawToken);
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, user_id, active_workspace_id, expires_at
+       FROM user_sessions
+       WHERE token_hash = $1 AND expires_at > NOW()
+       LIMIT 1`,
+      [tokenHash]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      userId: String(r.user_id),
+      activeWorkspaceId: r.active_workspace_id ? String(r.active_workspace_id) : null,
+      expiresAt: toIso(r.expires_at) || new Date().toISOString(),
+    };
+  }
+
+  async updateSessionWorkspace(sessionId: string, workspaceId: string): Promise<void> {
+    await this.db.query('UPDATE user_sessions SET active_workspace_id = $2 WHERE id = $1', [sessionId, workspaceId]);
+  }
+
+  async deleteSessionByRawToken(rawToken: string | undefined): Promise<void> {
+    if (!rawToken) return;
+    const tokenHash = hashApiKey(rawToken);
+    await this.db.query('DELETE FROM user_sessions WHERE token_hash = $1', [tokenHash]);
+  }
+
+  async deleteUserSessions(userId: string): Promise<void> {
+    await this.db.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Email Verification & Password Reset Tokens
+  // ---------------------------------------------------------------------------
+
+  async createAuthToken(
+    userId: string,
+    purpose: 'email_verify' | 'password_reset',
+    ttlMinutes: number
+  ): Promise<string> {
+    const id = createId('tok');
+    const rawToken = crypto.randomBytes(24).toString('base64url');
+    const tokenHash = hashApiKey(rawToken);
+    const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
+    await this.db.query(
+      'UPDATE auth_tokens SET used_at = NOW() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL',
+      [userId, purpose]
+    );
+    await this.db.query(
+      'INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES ($1,$2,$3,$4,$5)',
+      [id, userId, purpose, tokenHash, expiresAt]
+    );
+    return rawToken;
+  }
+
+  async consumeAuthToken(rawToken: string, purpose: 'email_verify' | 'password_reset'): Promise<string | null> {
+    if (!rawToken || rawToken.length < 16) return null;
+    const tokenHash = hashApiKey(rawToken.trim());
+    const res = await this.db.query<{ user_id: string }>(
+      `UPDATE auth_tokens
+       SET used_at = NOW()
+       WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > NOW()
+       RETURNING user_id`,
+      [tokenHash, purpose]
+    );
+    return res.rows[0]?.user_id ? String(res.rows[0].user_id) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Super Admin Platform Overview
+  // ---------------------------------------------------------------------------
+
+  async getSuperAdminOverview(): Promise<SuperAdminOverviewData> {
+    const [totalsRes, wsRes, usersRes] = await Promise.all([
+      this.db.query<{
+        users: string;
+        workspaces: string;
+        connections: string;
+        dashboards: string;
+        active_sessions: string;
+      }>(`
+        SELECT
+          (SELECT COUNT(*)::text FROM users) AS users,
+          (SELECT COUNT(*)::text FROM workspaces) AS workspaces,
+          (SELECT COUNT(*)::text FROM connections) AS connections,
+          (SELECT COUNT(*)::text FROM dashboards) AS dashboards,
+          (SELECT COUNT(*)::text FROM user_sessions WHERE expires_at > NOW()) AS active_sessions
+      `),
+      this.db.query<Record<string, unknown>>(`
+        SELECT
+          w.id, w.name, w.slug, w.created_at,
+          u.email AS owner_email, u.name AS owner_name,
+          (SELECT COUNT(*)::int FROM workspace_members m WHERE m.workspace_id = w.id) AS member_count,
+          (SELECT COUNT(*)::int FROM connections c WHERE c.workspace_id = w.id) AS connection_count,
+          (SELECT COUNT(*)::int FROM dashboards d WHERE d.workspace_id = w.id) AS dashboard_count
+        FROM workspaces w
+        LEFT JOIN users u ON u.id = w.owner_user_id
+        ORDER BY w.created_at ASC
+      `),
+      this.db.query<Record<string, unknown>>(`
+        SELECT
+          u.id, u.email, u.name, u.email_verified, u.is_super_admin,
+          (u.google_sub IS NOT NULL) AS has_google,
+          (u.password_hash IS NOT NULL) AS has_password,
+          u.created_at, u.last_login_at,
+          (SELECT COUNT(*)::int FROM workspace_members wm WHERE wm.user_id = u.id) AS workspace_count
+        FROM users u
+        ORDER BY u.created_at DESC
+        LIMIT 200
+      `),
+    ]);
+
+    const t = totalsRes.rows[0];
+    return {
+      totals: {
+        users: Number(t?.users || 0),
+        workspaces: Number(t?.workspaces || 0),
+        connections: Number(t?.connections || 0),
+        dashboards: Number(t?.dashboards || 0),
+        activeSessions: Number(t?.active_sessions || 0),
+      },
+      workspaces: wsRes.rows.map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        slug: String(r.slug),
+        ownerEmail: r.owner_email ? String(r.owner_email) : null,
+        ownerName: r.owner_name ? String(r.owner_name) : null,
+        memberCount: Number(r.member_count || 0),
+        connectionCount: Number(r.connection_count || 0),
+        dashboardCount: Number(r.dashboard_count || 0),
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+      })),
+      users: usersRes.rows.map((r) => ({
+        id: String(r.id),
+        email: String(r.email),
+        name: String(r.name || ''),
+        emailVerified: Boolean(r.email_verified),
+        isSuperAdmin: Boolean(r.is_super_admin),
+        hasGoogle: Boolean(r.has_google),
+        hasPassword: Boolean(r.has_password),
+        workspaceCount: Number(r.workspace_count || 0),
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+        lastLoginAt: toIso(r.last_login_at),
+      })),
+    };
+  }
+}

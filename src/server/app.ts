@@ -7,7 +7,9 @@ import type { Repository } from './db/repository.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
 import { SyncEngine } from './services/sync-engine.js';
 import { SyncScheduler } from './services/scheduler.js';
-import { createAuthRouter, requireAdmin } from './routes/auth.js';
+import { createAuthRouter, requireAuth, requireNonClient } from './routes/auth.js';
+import { createWorkspacesRouter, createInvitationsRouter } from './routes/workspaces.js';
+import { createSuperAdminRouter } from './routes/super-admin.js';
 import { createWindsorApiRouter } from './routes/windsor-api.js';
 import { createConnectionsRouter } from './routes/connections.js';
 import { createDestinationsRouter } from './routes/destinations.js';
@@ -207,17 +209,22 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 </body></html>`);
   });
 
-  // Auth routes (public, with brute-force rate limit on login)
+  // Auth routes (public, with brute-force rate limits on login, signup, and password reset)
   app.use('/api/auth/login', authLoginLimiter);
-  app.use('/api/auth', createAuthRouter(config));
+  app.use('/api/auth/signup', authLoginLimiter);
+  app.use('/api/auth/forgot-password', authLoginLimiter);
+  app.use('/api/auth', createAuthRouter(repo, config));
 
-  // Public / Client Viewer shared dashboards API (rate-limited + self-guarded via admin cookie, viewer cookie, or public link)
+  // Workspace invitation preview (public) & acceptance (authenticated)
+  app.use('/api/invitations', createInvitationsRouter(repo, config));
+
+  // Public / Client Viewer shared dashboards API (rate-limited + self-guarded via session cookie, viewer cookie, or public link)
   app.use('/api/public/dashboards/:slug/request-code', otpRequestLimiter);
   app.use('/api/public/dashboards/:slug/verify-code', otpVerifyLimiter);
   app.use('/api/public/dashboards/:slug/verify-passcode', otpVerifyLimiter);
   app.use('/api/public/dashboards', publicDashboardLimiter, createDashboardsPublicRouter(repo, config));
 
-  // Unified REST API (authenticated via scoped API key or admin preview)
+  // Unified REST API (authenticated via scoped API key or workspace session)
   app.use('/api/v1', windsorApiLimiter, createWindsorApiRouter(repo, config));
 
   // Streamable HTTP MCP Server (authenticated via scoped UNO Data API key)
@@ -225,29 +232,37 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   app.use('/mcp', mcpLimiter, mcpRouter);
   app.use('/api/mcp', mcpLimiter, mcpRouter);
 
-  // Management API (protected if ADMIN_PASSWORD is set)
-  const adminGuard = requireAdmin(config);
+  // Authenticated workspace management API
+  const authGuard = requireAuth(repo, config);
+  const nonClientGuard = requireNonClient();
+
+  app.use('/api/workspaces', authGuard, createWorkspacesRouter(repo, config));
+  app.use('/api/super-admin', authGuard, createSuperAdminRouter(repo, config));
+
   app.use('/api/connections', (req, res, next) => {
     // Allow OAuth callbacks from third-party redirects without failing cross-site cookie edge cases
     if (req.path.startsWith('/oauth/') && req.path.endsWith('/callback')) {
       return next();
     }
-    return adminGuard(req, res, next);
+    return authGuard(req, res, next);
   }, createConnectionsRouter(repo, syncEngine, config));
 
-  app.use('/api/dashboards', adminGuard, createDashboardsAdminRouter(repo, config));
+  app.use('/api/dashboards', authGuard, createDashboardsAdminRouter(repo, config));
   app.use('/api/ai/dashboards/:id/generate', aiGenerateLimiter);
   app.use('/api/ai', (req, res, next) => {
     if (req.path === '/oauth/openrouter/callback') {
       return next();
     }
-    return adminGuard(req, res, next);
+    return authGuard(req, res, (err?: unknown) => {
+      if (err) return next(err);
+      return nonClientGuard(req, res, next);
+    });
   }, createAiRouter(repo, config));
-  app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
-  app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
-  app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));
-  app.use('/api/attribution', adminGuard, createAttributionRouter(repo, config));
-  app.use('/api', adminGuard, createOverviewRouter(repo, config, scheduler));
+  app.use('/api/destinations', authGuard, createDestinationsRouter(repo, syncEngine));
+  app.use('/api/schedules', authGuard, createSchedulesRouter(repo, scheduler));
+  app.use('/api/api-keys', authGuard, createApiKeysRouter(repo));
+  app.use('/api/attribution', authGuard, createAttributionRouter(repo, config));
+  app.use('/api', authGuard, createOverviewRouter(repo, config, scheduler));
 
   // Serve built React SPA in production
   const webDist = path.resolve(process.cwd(), 'dist/web');

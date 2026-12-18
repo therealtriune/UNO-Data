@@ -2,13 +2,33 @@ import type {
   AnomalyAndPacingData,
   ApiKeySummary,
   AttributionSummaryData,
+  AuthStatusResponse,
   ConnectionSummary,
   CreativeFatigueData,
   DestinationSummary,
   OverviewData,
   ScheduleRecord,
+  SuperAdminOverviewData,
   SyncRunRecord,
+  UserSummary,
+  WorkspaceInvitationSummary,
+  WorkspaceMemberSummary,
+  WorkspaceRole,
+  WorkspaceSummary,
 } from '../shared/types';
+
+export interface InvitationPreview {
+  id: string;
+  email: string;
+  role: WorkspaceRole;
+  clientScope: string | null;
+  workspaceId: string;
+  workspaceName: string;
+  invitedByName: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  expired: boolean;
+}
 
 export interface SystemStatus {
   appUrl: string;
@@ -59,13 +79,141 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  authStatus: () => request<{ passwordProtected: boolean; authenticated: boolean }>('/api/auth/status'),
-  login: (password: string) =>
-    request<{ ok: boolean; authenticated: boolean }>('/api/auth/login', {
+  authStatus: () => request<AuthStatusResponse>('/api/auth/status'),
+  signup: (body: {
+    name: string;
+    email: string;
+    password: string;
+    workspaceName?: string;
+    inviteToken?: string;
+  }) =>
+    request<AuthStatusResponse & { ok: boolean; verificationEmailSent?: boolean }>('/api/auth/signup', {
       method: 'POST',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(body),
+    }),
+  login: (payload: string | { email?: string; password: string; inviteToken?: string }) =>
+    request<AuthStatusResponse & { ok: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(typeof payload === 'string' ? { password: payload } : payload),
+    }),
+  claimOwner: (body: {
+    name: string;
+    email: string;
+    password: string;
+    workspaceName?: string;
+    adminPassword?: string;
+  }) =>
+    request<AuthStatusResponse & { ok: boolean }>('/api/auth/claim-owner', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  updateProfile: (name: string) =>
+    request<{ ok: boolean; user: UserSummary }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  changePassword: (currentPassword: string | undefined, newPassword: string) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  verifyEmail: (token: string) =>
+    request<{ ok: boolean; verified: boolean }>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  resendVerification: () =>
+    request<{ ok: boolean; sent?: boolean; alreadyVerified?: boolean; warning?: string }>(
+      '/api/auth/resend-verification',
+      { method: 'POST' }
+    ),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; emailSent: boolean; message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, password: string) =>
+    request<AuthStatusResponse & { ok: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
+
+  // Workspaces, Members & Invitations
+  listWorkspaces: () =>
+    request<{ workspaces: WorkspaceSummary[]; activeWorkspaceId: string }>('/api/workspaces'),
+  createWorkspace: (name: string, brandColor?: string | null) =>
+    request<{ workspace: WorkspaceSummary; auth: AuthStatusResponse }>('/api/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name, brandColor }),
+    }),
+  updateCurrentWorkspace: (patch: { name?: string; brandColor?: string | null; logoUrl?: string | null }) =>
+    request<{ workspace: WorkspaceSummary }>('/api/workspaces/current', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  switchWorkspace: (workspaceId: string) =>
+    request<{ ok: boolean; auth: AuthStatusResponse }>('/api/workspaces/switch', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+  listWorkspaceMembers: () =>
+    request<{
+      members: WorkspaceMemberSummary[];
+      invitations: WorkspaceInvitationSummary[];
+      availableClients: string[];
+    }>('/api/workspaces/current/members'),
+  createWorkspaceInvitation: (body: {
+    email: string;
+    role: Exclude<WorkspaceRole, 'owner'>;
+    clientScope?: string | null;
+    sendEmail?: boolean;
+  }) =>
+    request<{
+      invitation: WorkspaceInvitationSummary;
+      inviteUrl: string;
+      emailSent: boolean;
+      warning?: string;
+    }>('/api/workspaces/current/invitations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeWorkspaceInvitation: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/current/invitations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  updateWorkspaceMember: (
+    userId: string,
+    body: { role: WorkspaceRole; clientScope?: string | null }
+  ) =>
+    request<{ ok: boolean }>(`/api/workspaces/current/members/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  removeWorkspaceMember: (userId: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/current/members/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
+  getInvitationPreview: (token: string) =>
+    request<{ invitation: InvitationPreview }>(`/api/invitations/${encodeURIComponent(token)}`),
+  acceptInvitation: (token: string) =>
+    request<{ ok: boolean; workspaceId: string; role: WorkspaceRole; auth: AuthStatusResponse }>(
+      `/api/invitations/${encodeURIComponent(token)}/accept`,
+      { method: 'POST' }
+    ),
+
+  // Super Admin
+  getSuperAdminOverview: () => request<SuperAdminOverviewData>('/api/super-admin/overview'),
+  superAdminSwitchWorkspace: (workspaceId: string) =>
+    request<{ ok: boolean; auth: AuthStatusResponse }>(
+      `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}/switch`,
+      { method: 'POST' }
+    ),
+  superAdminUpdateUser: (userId: string, patch: { isSuperAdmin?: boolean; emailVerified?: boolean }) =>
+    request<{ ok: boolean; user: UserSummary }>(`/api/super-admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
 
   getOverview: (
     datePreset: string,

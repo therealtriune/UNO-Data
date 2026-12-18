@@ -34,12 +34,15 @@ import type {
   LlmProviderId,
 } from '../../shared/ai-dashboards.js';
 import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
+import { AuthRepository, DEFAULT_WORKSPACE_ID } from './auth-repository.js';
 
 export interface StoredConnection extends ConnectionSummary {
+  workspaceId: string;
   credentials: Record<string, unknown>;
 }
 
 export interface StoredDestination extends DestinationSummary {
+  workspaceId: string;
   secretConfig: Record<string, unknown>;
 }
 
@@ -56,6 +59,7 @@ export interface StoredLlmOAuthData {
 }
 
 export interface StoredLlmProvider extends LlmProviderConfigSummary {
+  workspaceId: string;
   apiKey: string;
   oauth?: StoredLlmOAuthData | null;
 }
@@ -73,16 +77,39 @@ function toIso(val: unknown): string | null {
 }
 
 export class Repository {
+  public readonly auth: AuthRepository;
+
   constructor(
     public readonly db: Database,
     private readonly encryptionKey: string | null
-  ) {}
+  ) {
+    this.auth = new AuthRepository(db);
+  }
 
   // ---------------------------------------------------------------------------
   // Connections
   // ---------------------------------------------------------------------------
 
-  async listConnections(): Promise<ConnectionSummary[]> {
+  async listConnections(workspaceId = DEFAULT_WORKSPACE_ID): Promise<ConnectionSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT
+        c.*,
+        COALESCE(m.row_count, 0)::int AS row_count
+      FROM connections c
+      LEFT JOIN (
+        SELECT connection_id, COUNT(*) AS row_count
+        FROM metrics_daily
+        GROUP BY connection_id
+      ) m ON m.connection_id = c.id
+      WHERE c.workspace_id = $1
+      ORDER BY c.sort_order ASC, c.created_at DESC`,
+      [workspaceId]
+    );
+
+    return res.rows.map((r) => this.mapConnectionSummary(r));
+  }
+
+  async listAllConnections(): Promise<Array<ConnectionSummary & { workspaceId: string }>> {
     const res = await this.db.query<Record<string, unknown>>(`
       SELECT
         c.*,
@@ -96,15 +123,24 @@ export class Repository {
       ORDER BY c.sort_order ASC, c.created_at DESC
     `);
 
-    return res.rows.map((r) => this.mapConnectionSummary(r));
+    return res.rows.map((r) => ({
+      ...this.mapConnectionSummary(r),
+      workspaceId: String(r.workspace_id || DEFAULT_WORKSPACE_ID),
+    }));
   }
 
-  async getConnectionWithSecrets(id: string): Promise<StoredConnection | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
-       FROM connections c WHERE c.id = $1`,
-      [id]
-    );
+  async getConnectionWithSecrets(id: string, workspaceId?: string): Promise<StoredConnection | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
+           FROM connections c WHERE c.id = $1 AND c.workspace_id = $2`,
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
+           FROM connections c WHERE c.id = $1`,
+          [id]
+        );
     const row = res.rows[0];
     if (!row) return null;
     const summary = this.mapConnectionSummary(row);
@@ -112,10 +148,15 @@ export class Repository {
       String(row.encrypted_credentials),
       this.encryptionKey
     );
-    return { ...summary, credentials };
+    return {
+      ...summary,
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
+      credentials,
+    };
   }
 
   async createConnection(input: {
+    workspaceId?: string;
     connectorId: ConnectorId;
     name: string;
     authMode: ConnectionAuthMode;
@@ -128,9 +169,11 @@ export class Repository {
     credentials: Record<string, unknown>;
   }): Promise<StoredConnection> {
     const id = createId('conn');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     const encrypted = encryptJson(input.credentials, this.encryptionKey);
     const maxRes = await this.db.query<{ next_order: number }>(
-      'SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS next_order FROM connections'
+      'SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS next_order FROM connections WHERE workspace_id = $1',
+      [workspaceId]
     );
     const sortOrder = Number(maxRes.rows[0]?.next_order ?? 0);
     const cleanClient = input.clientName?.trim() || null;
@@ -140,11 +183,12 @@ export class Repository {
         : input.connectorId === 'google_search_console';
     await this.db.query(
       `INSERT INTO connections (
-        id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
+        id, workspace_id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
         include_breakdowns, currency, lookback_days, encrypted_credentials, sort_order
-      ) VALUES ($1,$2,$3,$4,'connected',$5,$6,$7,$8,$9,$10,$11,$12)`,
+      ) VALUES ($1,$2,$3,$4,$5,'connected',$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         id,
+        workspaceId,
         input.connectorId,
         input.name,
         input.authMode,
@@ -163,12 +207,12 @@ export class Repository {
     return created;
   }
 
-  async reorderConnections(orderedIds: string[]): Promise<void> {
+  async reorderConnections(orderedIds: string[], workspaceId = DEFAULT_WORKSPACE_ID): Promise<void> {
     for (let i = 0; i < orderedIds.length; i++) {
-      await this.db.query('UPDATE connections SET sort_order = $2, updated_at = NOW() WHERE id = $1', [
-        orderedIds[i],
-        i,
-      ]);
+      await this.db.query(
+        'UPDATE connections SET sort_order = $2, updated_at = NOW() WHERE id = $1 AND workspace_id = $3',
+        [orderedIds[i], i, workspaceId]
+      );
     }
   }
 
@@ -200,9 +244,10 @@ export class Repository {
       includeBreakdowns?: boolean;
       lookbackDays?: number;
       credentials?: Record<string, unknown>;
-    }
+    },
+    workspaceId?: string
   ): Promise<ConnectionSummary | null> {
-    const existing = await this.getConnectionWithSecrets(id);
+    const existing = await this.getConnectionWithSecrets(id, workspaceId);
     if (!existing) return null;
 
     const mergedCreds = patch.credentials
@@ -251,9 +296,9 @@ export class Repository {
       );
     }
 
-    const updated = await this.getConnectionWithSecrets(id);
+    const updated = await this.getConnectionWithSecrets(id, workspaceId);
     if (!updated) return null;
-    const { credentials: _hidden, ...summary } = updated;
+    const { credentials: _hidden, workspaceId: _ws, ...summary } = updated;
     return summary;
   }
 
@@ -328,8 +373,10 @@ export class Repository {
     return connRes.rowCount;
   }
 
-  async deleteConnection(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM connections WHERE id = $1', [id]);
+  async deleteConnection(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM connections WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
+      : await this.db.query('DELETE FROM connections WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
@@ -699,14 +746,16 @@ export class Repository {
   }
 
   async queryPeriodRollups(params: {
+    workspaceId?: string;
     dateFrom: string;
     dateTo: string;
     sources?: string[];
     accounts?: string[];
     clients?: string[];
   }): Promise<Array<{ source: string; accountId: string; accountName: string; reach: number; users: number; uniqueClicks: number }>> {
-    const where: string[] = ['r.date_from = $1', 'r.date_to = $2'];
-    const values: unknown[] = [params.dateFrom, params.dateTo];
+    const workspaceId = params.workspaceId || DEFAULT_WORKSPACE_ID;
+    const where: string[] = ['r.date_from = $1', 'r.date_to = $2', 'c.workspace_id = $3'];
+    const values: unknown[] = [params.dateFrom, params.dateTo, workspaceId];
 
     if (params.sources && params.sources.length > 0) {
       values.push(params.sources);
@@ -724,7 +773,7 @@ export class Repository {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT r.source, r.account_id, r.account_name, r.reach, r.users, r.unique_clicks
        FROM metrics_period_rollups r
-       LEFT JOIN connections c ON c.id = r.connection_id
+       INNER JOIN connections c ON c.id = r.connection_id
        WHERE ${where.join(' AND ')}`,
       values
     );
@@ -831,18 +880,21 @@ export class Repository {
   // Destinations
   // ---------------------------------------------------------------------------
 
-  async listDestinations(): Promise<DestinationSummary[]> {
+  async listDestinations(workspaceId = DEFAULT_WORKSPACE_ID): Promise<DestinationSummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM destinations ORDER BY created_at DESC'
+      'SELECT * FROM destinations WHERE workspace_id = $1 ORDER BY created_at DESC',
+      [workspaceId]
     );
     return res.rows.map((r) => this.mapDestinationSummary(r));
   }
 
-  async getDestinationWithSecrets(id: string): Promise<StoredDestination | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM destinations WHERE id = $1',
-      [id]
-    );
+  async getDestinationWithSecrets(id: string, workspaceId?: string): Promise<StoredDestination | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          'SELECT * FROM destinations WHERE id = $1 AND workspace_id = $2',
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>('SELECT * FROM destinations WHERE id = $1', [id]);
     const row = res.rows[0];
     if (!row) return null;
     const summary = this.mapDestinationSummary(row);
@@ -850,10 +902,15 @@ export class Repository {
       String(row.encrypted_config),
       this.encryptionKey
     );
-    return { ...summary, secretConfig };
+    return {
+      ...summary,
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
+      secretConfig,
+    };
   }
 
   async createDestination(input: {
+    workspaceId?: string;
     type: DestinationType;
     name: string;
     publicConfig: Record<string, unknown>;
@@ -863,14 +920,16 @@ export class Repository {
     syncMode: SyncMode;
   }): Promise<DestinationSummary> {
     const id = createId('dest');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     const encrypted = encryptJson(input.secretConfig, this.encryptionKey);
     await this.db.query(
       `INSERT INTO destinations (
-        id, type, name, status, encrypted_config, public_config,
+        id, workspace_id, type, name, status, encrypted_config, public_config,
         source_filter, date_preset, sync_mode
-      ) VALUES ($1,$2,$3,'active',$4,$5::jsonb,$6::jsonb,$7,$8)`,
+      ) VALUES ($1,$2,$3,$4,'active',$5,$6::jsonb,$7::jsonb,$8,$9)`,
       [
         id,
+        workspaceId,
         input.type,
         input.name,
         encrypted,
@@ -882,7 +941,7 @@ export class Repository {
     );
     const created = await this.getDestinationWithSecrets(id);
     if (!created) throw new Error('Failed to load created destination');
-    const { secretConfig: _secret, ...summary } = created;
+    const { secretConfig: _secret, workspaceId: _ws, ...summary } = created;
     return summary;
   }
 
@@ -903,8 +962,10 @@ export class Repository {
     );
   }
 
-  async deleteDestination(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM destinations WHERE id = $1', [id]);
+  async deleteDestination(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM destinations WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
+      : await this.db.query('DELETE FROM destinations WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
@@ -932,27 +993,33 @@ export class Repository {
   // Schedules
   // ---------------------------------------------------------------------------
 
-  async listSchedules(): Promise<ScheduleRecord[]> {
-    const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM schedules ORDER BY created_at DESC'
-    );
+  async listSchedules(workspaceId?: string): Promise<Array<ScheduleRecord & { workspaceId?: string }>> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          'SELECT * FROM schedules WHERE workspace_id = $1 ORDER BY created_at DESC',
+          [workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>('SELECT * FROM schedules ORDER BY created_at DESC');
     return res.rows.map((r) => this.mapSchedule(r));
   }
 
   async createSchedule(input: {
+    workspaceId?: string;
     name: string;
     targetType: 'connection' | 'destination' | 'all_sources';
     targetId?: string | null;
     cronExpression: string;
     lookbackDays?: number;
     enabled?: boolean;
-  }): Promise<ScheduleRecord> {
+  }): Promise<ScheduleRecord & { workspaceId?: string }> {
     const id = createId('sched');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     await this.db.query(
-      `INSERT INTO schedules (id, name, target_type, target_id, cron_expression, lookback_days, enabled)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      `INSERT INTO schedules (id, workspace_id, name, target_type, target_id, cron_expression, lookback_days, enabled)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [
         id,
+        workspaceId,
         input.name,
         input.targetType,
         input.targetId ?? null,
@@ -967,8 +1034,26 @@ export class Repository {
 
   async updateSchedule(
     id: string,
-    patch: { enabled?: boolean; cronExpression?: string; lookbackDays?: number; name?: string }
+    patch: { enabled?: boolean; cronExpression?: string; lookbackDays?: number; name?: string },
+    workspaceId?: string
   ): Promise<ScheduleRecord | null> {
+    if (workspaceId) {
+      await this.db.query(
+        `UPDATE schedules
+         SET enabled = COALESCE($2, enabled),
+             cron_expression = COALESCE($3, cron_expression),
+             lookback_days = COALESCE($4, lookback_days),
+             name = COALESCE($5, name),
+             updated_at = NOW()
+         WHERE id = $1 AND workspace_id = $6`,
+        [id, patch.enabled ?? null, patch.cronExpression ?? null, patch.lookbackDays ?? null, patch.name ?? null, workspaceId]
+      );
+      const res = await this.db.query<Record<string, unknown>>(
+        'SELECT * FROM schedules WHERE id = $1 AND workspace_id = $2',
+        [id, workspaceId]
+      );
+      return res.rows[0] ? this.mapSchedule(res.rows[0]) : null;
+    }
     await this.db.query(
       `UPDATE schedules
        SET enabled = COALESCE($2, enabled),
@@ -990,14 +1075,17 @@ export class Repository {
     );
   }
 
-  async deleteSchedule(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM schedules WHERE id = $1', [id]);
+  async deleteSchedule(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM schedules WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
+      : await this.db.query('DELETE FROM schedules WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
-  private mapSchedule(r: Record<string, unknown>): ScheduleRecord {
+  private mapSchedule(r: Record<string, unknown>): ScheduleRecord & { workspaceId?: string } {
     return {
       id: String(r.id),
+      workspaceId: r.workspace_id ? String(r.workspace_id) : DEFAULT_WORKSPACE_ID,
       name: String(r.name),
       targetType: String(r.target_type) as 'connection' | 'destination' | 'all_sources',
       targetId: r.target_id ? String(r.target_id) : null,
@@ -1016,6 +1104,7 @@ export class Repository {
   // ---------------------------------------------------------------------------
 
   async startSyncRun(input: {
+    workspaceId?: string;
     runType: 'source' | 'destination';
     targetId: string;
     targetName: string;
@@ -1025,12 +1114,14 @@ export class Repository {
     dateTo?: string | null;
   }): Promise<string> {
     const id = createId('run');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     await this.db.query(
       `INSERT INTO sync_runs (
-        id, run_type, target_id, target_name, connector_or_dest, trigger, status, date_from, date_to
-      ) VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8)`,
+        id, workspace_id, run_type, target_id, target_name, connector_or_dest, trigger, status, date_from, date_to
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8,$9)`,
       [
         id,
+        workspaceId,
         input.runType,
         input.targetId,
         input.targetName,
@@ -1059,10 +1150,10 @@ export class Repository {
     );
   }
 
-  async listSyncRuns(limit = 50): Promise<SyncRunRecord[]> {
+  async listSyncRuns(limit = 50, workspaceId = DEFAULT_WORKSPACE_ID): Promise<SyncRunRecord[]> {
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT $1',
-      [Math.min(Math.max(limit, 1), 200)]
+      'SELECT * FROM sync_runs WHERE workspace_id = $1 ORDER BY started_at DESC LIMIT $2',
+      [workspaceId, Math.min(Math.max(limit, 1), 200)]
     );
     return res.rows.map((r) => ({
       id: String(r.id),
@@ -1100,9 +1191,11 @@ export class Repository {
     };
   }
 
-  async listApiKeys(): Promise<ApiKeySummary[]> {
+  async listApiKeys(workspaceId = DEFAULT_WORKSPACE_ID): Promise<ApiKeySummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at FROM api_keys ORDER BY created_at DESC'
+      `SELECT id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at
+       FROM api_keys WHERE workspace_id = $1 ORDER BY created_at DESC`,
+      [workspaceId]
     );
     return res.rows.map((r) => this.mapApiKeySummary(r));
   }
@@ -1110,16 +1203,17 @@ export class Repository {
   async createApiKey(
     name: string,
     scopes: string[] = ['read'],
-    restrictions?: { allowedClients?: string[]; allowedAccounts?: string[] }
+    restrictions?: { allowedClients?: string[]; allowedAccounts?: string[]; workspaceId?: string }
   ): Promise<{ summary: ApiKeySummary; rawKey: string }> {
     const id = createId('key');
+    const workspaceId = restrictions?.workspaceId || DEFAULT_WORKSPACE_ID;
     const { rawKey, prefix, hash } = generateApiKey();
     const allowedClients = restrictions?.allowedClients || [];
     const allowedAccounts = restrictions?.allowedAccounts || [];
     await this.db.query(
-      `INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes, allowed_clients, allowed_accounts)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
-      [id, name, prefix, hash, JSON.stringify(scopes), JSON.stringify(allowedClients), JSON.stringify(allowedAccounts)]
+      `INSERT INTO api_keys (id, workspace_id, name, key_prefix, key_hash, scopes, allowed_clients, allowed_accounts)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb)`,
+      [id, workspaceId, name, prefix, hash, JSON.stringify(scopes), JSON.stringify(allowedClients), JSON.stringify(allowedAccounts)]
     );
     const res = await this.db.query<Record<string, unknown>>(
       'SELECT id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at FROM api_keys WHERE id = $1',
@@ -1134,13 +1228,14 @@ export class Repository {
 
   async verifyApiKey(rawKey: string): Promise<{
     id: string;
+    workspaceId: string;
     scopes: string[];
     allowedClients: string[];
     allowedAccounts: string[];
   } | null> {
     const hash = hashApiKey(rawKey);
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT id, scopes, allowed_clients, allowed_accounts FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL',
+      'SELECT id, workspace_id, scopes, allowed_clients, allowed_accounts FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL',
       [hash]
     );
     const row = res.rows[0];
@@ -1148,6 +1243,7 @@ export class Repository {
     await this.db.query('UPDATE api_keys SET last_used_at = NOW() WHERE id = $1', [row.id]);
     return {
       id: String(row.id),
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
       scopes: Array.isArray(row.scopes) ? (row.scopes as string[]) : ['read'],
       allowedClients: Array.isArray(row.allowed_clients) ? (row.allowed_clients as string[]) : [],
       allowedAccounts: Array.isArray(row.allowed_accounts) ? (row.allowed_accounts as string[]) : [],
@@ -1156,7 +1252,8 @@ export class Repository {
 
   async updateApiKey(
     id: string,
-    patch: { name?: string; scopes?: string[]; allowedClients?: string[]; allowedAccounts?: string[] }
+    patch: { name?: string; scopes?: string[]; allowedClients?: string[]; allowedAccounts?: string[] },
+    workspaceId?: string
   ): Promise<ApiKeySummary | null> {
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -1178,8 +1275,14 @@ export class Repository {
     }
     if (sets.length === 0) return null;
     params.push(id);
+    const idIdx = params.length;
+    let whereSql = `id = $${idIdx}`;
+    if (workspaceId) {
+      params.push(workspaceId);
+      whereSql += ` AND workspace_id = $${params.length}`;
+    }
     const res = await this.db.query<Record<string, unknown>>(
-      `UPDATE api_keys SET ${sets.join(', ')} WHERE id = $${params.length}
+      `UPDATE api_keys SET ${sets.join(', ')} WHERE ${whereSql}
        RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
       params
     );
@@ -1188,15 +1291,23 @@ export class Repository {
     return this.mapApiKeySummary(r);
   }
 
-  async rotateApiKey(id: string): Promise<{ summary: ApiKeySummary; rawKey: string } | null> {
+  async rotateApiKey(id: string, workspaceId?: string): Promise<{ summary: ApiKeySummary; rawKey: string } | null> {
     const { rawKey, prefix, hash } = generateApiKey();
-    const res = await this.db.query<Record<string, unknown>>(
-      `UPDATE api_keys
-       SET key_prefix = $1, key_hash = $2, revoked_at = NULL
-       WHERE id = $3
-       RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
-      [prefix, hash, id]
-    );
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `UPDATE api_keys
+           SET key_prefix = $1, key_hash = $2, revoked_at = NULL
+           WHERE id = $3 AND workspace_id = $4
+           RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
+          [prefix, hash, id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `UPDATE api_keys
+           SET key_prefix = $1, key_hash = $2, revoked_at = NULL
+           WHERE id = $3
+           RETURNING id, name, key_prefix, scopes, allowed_clients, allowed_accounts, last_used_at, created_at, revoked_at`,
+          [prefix, hash, id]
+        );
     const r = res.rows[0];
     if (!r) return null;
     return {
@@ -1205,27 +1316,35 @@ export class Repository {
     };
   }
 
-  async revokeApiKey(id: string): Promise<boolean> {
-    const res = await this.db.query(
-      'UPDATE api_keys SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL',
-      [id]
-    );
+  async revokeApiKey(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query(
+          'UPDATE api_keys SET revoked_at = NOW() WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL',
+          [id, workspaceId]
+        )
+      : await this.db.query(
+          'UPDATE api_keys SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL',
+          [id]
+        );
     return res.rowCount > 0;
   }
 
-  async deleteApiKey(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM api_keys WHERE id = $1', [id]);
+  async deleteApiKey(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM api_keys WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
+      : await this.db.query('DELETE FROM api_keys WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
-  async ensureDefaultApiKey(): Promise<{ created: boolean; rawKey?: string }> {
+  async ensureDefaultApiKey(workspaceId = DEFAULT_WORKSPACE_ID): Promise<{ created: boolean; rawKey?: string }> {
     const existing = await this.db.query<{ count: string }>(
-      'SELECT COUNT(*)::text AS count FROM api_keys WHERE revoked_at IS NULL'
+      'SELECT COUNT(*)::text AS count FROM api_keys WHERE workspace_id = $1 AND revoked_at IS NULL',
+      [workspaceId]
     );
     if (Number(existing.rows[0]?.count || 0) > 0) {
       return { created: false };
     }
-    const { rawKey } = await this.createApiKey('Default UNO Data API Key', ['read']);
+    const { rawKey } = await this.createApiKey('Default UNO Data API Key', ['read'], { workspaceId });
     return { created: true, rawKey };
   }
 
@@ -1233,38 +1352,66 @@ export class Repository {
   // OAuth State
   // ---------------------------------------------------------------------------
 
-  async createOAuthState(connectorId: ConnectorId, metadata: Record<string, unknown> = {}): Promise<string> {
+  async createOAuthState(
+    connectorId: ConnectorId,
+    metadata: Record<string, unknown> = {},
+    workspaceId = DEFAULT_WORKSPACE_ID
+  ): Promise<string> {
     const state = createId('oauth');
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     await this.db.query(
-      'INSERT INTO oauth_states (state, connector_id, metadata, expires_at) VALUES ($1,$2,$3::jsonb,$4)',
-      [state, connectorId, JSON.stringify(metadata), expiresAt]
+      'INSERT INTO oauth_states (state, workspace_id, connector_id, metadata, expires_at) VALUES ($1,$2,$3,$4::jsonb,$5)',
+      [state, workspaceId, connectorId, JSON.stringify(metadata), expiresAt]
     );
     return state;
   }
 
-  async consumeOAuthState(state: string): Promise<{ connectorId: ConnectorId; metadata: Record<string, unknown> } | null> {
+  async consumeOAuthState(
+    state: string
+  ): Promise<{ connectorId: ConnectorId; workspaceId: string; metadata: Record<string, unknown> } | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      'DELETE FROM oauth_states WHERE state = $1 AND expires_at > NOW() RETURNING connector_id, metadata',
+      'DELETE FROM oauth_states WHERE state = $1 AND expires_at > NOW() RETURNING connector_id, workspace_id, metadata',
       [state]
     );
     const row = res.rows[0];
     if (!row) return null;
     return {
       connectorId: String(row.connector_id) as ConnectorId,
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
       metadata: (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>,
     };
   }
 
+  async createAuthOAuthState(metadata: Record<string, unknown> = {}): Promise<string> {
+    const state = createId('gauth');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await this.db.query(
+      'INSERT INTO oauth_states (state, workspace_id, connector_id, metadata, expires_at) VALUES ($1,$2,$3,$4::jsonb,$5)',
+      [state, DEFAULT_WORKSPACE_ID, 'google_user_auth', JSON.stringify(metadata), expiresAt]
+    );
+    return state;
+  }
+
+  async consumeAuthOAuthState(state: string): Promise<Record<string, unknown> | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `DELETE FROM oauth_states WHERE state = $1 AND connector_id = 'google_user_auth' AND expires_at > NOW() RETURNING metadata`,
+      [state]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>;
+  }
+
   async createLlmOAuthState(
     flow: 'llm_chatgpt_oauth' | 'llm_openrouter_oauth',
-    metadata: Record<string, unknown> = {}
+    metadata: Record<string, unknown> = {},
+    workspaceId = DEFAULT_WORKSPACE_ID
   ): Promise<string> {
     const state = createId('llmoauth');
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     await this.db.query(
-      'INSERT INTO oauth_states (state, connector_id, metadata, expires_at) VALUES ($1,$2,$3::jsonb,$4)',
-      [state, flow, JSON.stringify(metadata), expiresAt]
+      'INSERT INTO oauth_states (state, workspace_id, connector_id, metadata, expires_at) VALUES ($1,$2,$3,$4::jsonb,$5)',
+      [state, workspaceId, flow, JSON.stringify(metadata), expiresAt]
     );
     return state;
   }
@@ -1272,21 +1419,25 @@ export class Repository {
   async consumeLlmOAuthState(
     state: string,
     expectedFlow: 'llm_chatgpt_oauth' | 'llm_openrouter_oauth'
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<(Record<string, unknown> & { workspaceId?: string }) | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      'DELETE FROM oauth_states WHERE state = $1 AND connector_id = $2 AND expires_at > NOW() RETURNING metadata',
+      'DELETE FROM oauth_states WHERE state = $1 AND connector_id = $2 AND expires_at > NOW() RETURNING workspace_id, metadata',
       [state, expectedFlow]
     );
     const row = res.rows[0];
     if (!row) return null;
-    return (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>;
+    const meta = (typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : {}) as Record<string, unknown>;
+    return {
+      ...meta,
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
+    };
   }
 
   // ---------------------------------------------------------------------------
   // UNO Studio Dashboards & Sharing
   // ---------------------------------------------------------------------------
 
-  async listSyncedAccounts(): Promise<
+  async listSyncedAccounts(workspaceId = DEFAULT_WORKSPACE_ID): Promise<
     Array<{ source: ConnectorId; accountId: string; accountName: string; clientName: string | null }>
   > {
     const res = await this.db.query<{
@@ -1297,9 +1448,10 @@ export class Repository {
     }>(
       `SELECT DISTINCT m.source, m.account_id, m.account_name, COALESCE(c.client_name, '') AS client_name
        FROM metrics_daily m
-       LEFT JOIN connections c ON c.id = m.connection_id
-       WHERE m.account_name <> '' OR m.account_id <> ''
-       ORDER BY m.account_name ASC, m.source ASC`
+       INNER JOIN connections c ON c.id = m.connection_id
+       WHERE c.workspace_id = $1 AND (m.account_name <> '' OR m.account_id <> '')
+       ORDER BY m.account_name ASC, m.source ASC`,
+      [workspaceId]
     );
     return res.rows.map((r) => ({
       source: String(r.source) as ConnectorId,
@@ -1309,7 +1461,24 @@ export class Repository {
     }));
   }
 
-  async listDashboards(renderMode?: DashboardRenderMode): Promise<DashboardSummary[]> {
+  async listDashboards(
+    renderMode?: DashboardRenderMode,
+    workspaceId = DEFAULT_WORKSPACE_ID,
+    clientScopeFilter?: string | null
+  ): Promise<DashboardSummary[]> {
+    const where: string[] = ['d.workspace_id = $1'];
+    const params: unknown[] = [workspaceId];
+
+    if (renderMode) {
+      params.push(renderMode);
+      where.push(`d.render_mode = $${params.length}`);
+    }
+    if (clientScopeFilter !== undefined && clientScopeFilter !== null) {
+      params.push(clientScopeFilter.trim().toLowerCase());
+      where.push(`LOWER(COALESCE(d.client_scope, '')) = $${params.length}`);
+    }
+
+    const whereSql = where.join(' AND ');
     const res =
       renderMode === 'ai_html'
         ? await this.db.query<Record<string, unknown>>(
@@ -1319,29 +1488,27 @@ export class Repository {
                     COALESCE(jsonb_array_length(d.versions_json), 0)::int AS version_count,
                     (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
              FROM dashboards d
-             WHERE d.render_mode = 'ai_html'
-             ORDER BY d.updated_at DESC`
-          )
-        : renderMode
-        ? await this.db.query<Record<string, unknown>>(
-            `SELECT d.*,
-                    (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
-             FROM dashboards d
-             WHERE d.render_mode = $1
+             WHERE ${whereSql}
              ORDER BY d.updated_at DESC`,
-            [renderMode]
+            params
           )
         : await this.db.query<Record<string, unknown>>(
             `SELECT d.*,
                     (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
              FROM dashboards d
-             ORDER BY d.updated_at DESC`
+             WHERE ${whereSql}
+             ORDER BY d.updated_at DESC`,
+            params
           );
     return res.rows.map((r) => this.mapDashboardSummary(r));
   }
 
-  async getDashboardScopeById(id: string): Promise<{
+  async getDashboardScopeById(
+    id: string,
+    workspaceId?: string
+  ): Promise<{
     id: string;
+    workspaceId: string;
     slug: string;
     title: string;
     description: string;
@@ -1350,16 +1517,24 @@ export class Repository {
     defaultDatePreset: DatePreset;
     layoutMode: DashboardLayoutMode;
   } | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, slug, title, description, client_scope, account_scope, default_date_preset, layout_mode
-       FROM dashboards
-       WHERE id = $1`,
-      [id]
-    );
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT id, workspace_id, slug, title, description, client_scope, account_scope, default_date_preset, layout_mode
+           FROM dashboards
+           WHERE id = $1 AND workspace_id = $2`,
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT id, workspace_id, slug, title, description, client_scope, account_scope, default_date_preset, layout_mode
+           FROM dashboards
+           WHERE id = $1`,
+          [id]
+        );
     const r = res.rows[0];
     if (!r) return null;
     return {
       id: String(r.id),
+      workspaceId: String(r.workspace_id || DEFAULT_WORKSPACE_ID),
       slug: String(r.slug),
       title: String(r.title),
       description: String(r.description || ''),
@@ -1370,22 +1545,30 @@ export class Repository {
     };
   }
 
-  async getDashboardById(id: string): Promise<DashboardSummary | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      `SELECT d.*,
-              (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
-       FROM dashboards d
-       WHERE d.id = $1`,
-      [id]
-    );
+  async getDashboardById(id: string, workspaceId?: string): Promise<DashboardSummary | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT d.*,
+                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+           FROM dashboards d
+           WHERE d.id = $1 AND d.workspace_id = $2`,
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT d.*,
+                  (SELECT COUNT(*)::int FROM dashboard_shares s WHERE s.dashboard_id = d.id) AS share_count
+           FROM dashboards d
+           WHERE d.id = $1`,
+          [id]
+        );
     return res.rows[0] ? this.mapDashboardSummary(res.rows[0]) : null;
   }
 
   async getDashboardBySlug(
     slug: string
-  ): Promise<{ dashboard: DashboardSummary; passcodeHash: string | null } | null> {
+  ): Promise<{ dashboard: DashboardSummary; workspaceId: string; passcodeHash: string | null } | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT d.id, d.slug, d.title, d.description, d.client_scope, d.account_scope,
+      `SELECT d.id, d.workspace_id, d.slug, d.title, d.description, d.client_scope, d.account_scope,
               d.default_date_preset, d.layout_mode, d.is_public_link, d.link_passcode_hash,
               d.theme_json, d.pages_json, d.render_mode, d.html_code,
               d.total_views, d.last_viewed_at, d.created_at, d.updated_at,
@@ -1399,11 +1582,13 @@ export class Repository {
     if (!row) return null;
     return {
       dashboard: this.mapDashboardSummary(row),
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
       passcodeHash: row.link_passcode_hash ? String(row.link_passcode_hash) : null,
     };
   }
 
   async createDashboard(input: {
+    workspaceId?: string;
     title: string;
     description?: string;
     clientScope?: string | null;
@@ -1419,15 +1604,17 @@ export class Repository {
     versions?: AiDashboardVersion[];
   }): Promise<DashboardSummary> {
     const id = createId('dash');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     const slug = crypto.randomBytes(9).toString('base64url');
     await this.db.query(
       `INSERT INTO dashboards (
-        id, slug, title, description, client_scope, account_scope, default_date_preset,
+        id, workspace_id, slug, title, description, client_scope, account_scope, default_date_preset,
         layout_mode, is_public_link, theme_json, pages_json,
         render_mode, html_code, chat_history_json, versions_json
-      ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14::jsonb,$15::jsonb)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$14,$15::jsonb,$16::jsonb)`,
       [
         id,
+        workspaceId,
         slug,
         input.title,
         input.description || '',
@@ -1466,7 +1653,8 @@ export class Repository {
       htmlCode?: string;
       chatHistory?: AiChatMessage[];
       versions?: AiDashboardVersion[];
-    }
+    },
+    workspaceId?: string
   ): Promise<DashboardSummary | null> {
     const sets: string[] = ['updated_at = NOW()'];
     const params: unknown[] = [id];
@@ -1491,13 +1679,21 @@ export class Repository {
     if (patch.chatHistory !== undefined) addField('chat_history_json', JSON.stringify(patch.chatHistory), true);
     if (patch.versions !== undefined) addField('versions_json', JSON.stringify(patch.versions), true);
 
-    const res = await this.db.query(`UPDATE dashboards SET ${sets.join(', ')} WHERE id = $1`, params);
+    let whereSql = 'id = $1';
+    if (workspaceId) {
+      params.push(workspaceId);
+      whereSql += ` AND workspace_id = $${params.length}`;
+    }
+
+    const res = await this.db.query(`UPDATE dashboards SET ${sets.join(', ')} WHERE ${whereSql}`, params);
     if (res.rowCount === 0) return null;
-    return this.getDashboardById(id);
+    return this.getDashboardById(id, workspaceId);
   }
 
-  async deleteDashboard(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM dashboards WHERE id = $1', [id]);
+  async deleteDashboard(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM dashboards WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
+      : await this.db.query('DELETE FROM dashboards WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
 
@@ -1726,26 +1922,37 @@ export class Repository {
   // LLM Providers (Server-side AES-256-GCM Encrypted API Keys & OAuth Tokens)
   // ---------------------------------------------------------------------------
 
-  async listLlmProviders(): Promise<LlmProviderConfigSummary[]> {
+  async listLlmProviders(workspaceId = DEFAULT_WORKSPACE_ID): Promise<LlmProviderConfigSummary[]> {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
               account_email, token_expires_at, is_default,
               last_tested_at, last_test_status, last_test_error, created_at, updated_at
        FROM llm_providers
-       ORDER BY is_default DESC, updated_at DESC`
+       WHERE workspace_id = $1
+       ORDER BY is_default DESC, updated_at DESC`,
+      [workspaceId]
     );
     return res.rows.map((r) => this.mapLlmProviderSummary(r));
   }
 
-  async getLlmProviderSummary(id: string): Promise<LlmProviderConfigSummary | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
-              account_email, token_expires_at, is_default,
-              last_tested_at, last_test_status, last_test_error, created_at, updated_at
-       FROM llm_providers
-       WHERE id = $1`,
-      [id]
-    );
+  async getLlmProviderSummary(id: string, workspaceId?: string): Promise<LlmProviderConfigSummary | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
+                  account_email, token_expires_at, is_default,
+                  last_tested_at, last_test_status, last_test_error, created_at, updated_at
+           FROM llm_providers
+           WHERE id = $1 AND workspace_id = $2`,
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT id, provider, auth_mode, label, model, base_url, key_hint,
+                  account_email, token_expires_at, is_default,
+                  last_tested_at, last_test_status, last_test_error, created_at, updated_at
+           FROM llm_providers
+           WHERE id = $1`,
+          [id]
+        );
     return res.rows[0] ? this.mapLlmProviderSummary(res.rows[0]) : null;
   }
 
@@ -1756,24 +1963,28 @@ export class Repository {
     );
     return {
       ...this.mapLlmProviderSummary(row),
+      workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
       apiKey: String(decrypted.apiKey || ''),
       oauth: decrypted.oauth || null,
     };
   }
 
-  async getLlmProviderWithSecret(id: string): Promise<StoredLlmProvider | null> {
-    const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM llm_providers WHERE id = $1',
-      [id]
-    );
+  async getLlmProviderWithSecret(id: string, workspaceId?: string): Promise<StoredLlmProvider | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          'SELECT * FROM llm_providers WHERE id = $1 AND workspace_id = $2',
+          [id, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>('SELECT * FROM llm_providers WHERE id = $1', [id]);
     const row = res.rows[0];
     if (!row) return null;
     return this.hydrateStoredLlmProvider(row);
   }
 
-  async getDefaultLlmProviderWithSecret(): Promise<StoredLlmProvider | null> {
+  async getDefaultLlmProviderWithSecret(workspaceId = DEFAULT_WORKSPACE_ID): Promise<StoredLlmProvider | null> {
     const res = await this.db.query<Record<string, unknown>>(
-      'SELECT * FROM llm_providers ORDER BY is_default DESC, updated_at DESC LIMIT 1'
+      'SELECT * FROM llm_providers WHERE workspace_id = $1 ORDER BY is_default DESC, updated_at DESC LIMIT 1',
+      [workspaceId]
     );
     const row = res.rows[0];
     if (!row) return null;
@@ -1781,6 +1992,7 @@ export class Repository {
   }
 
   async createLlmProvider(input: {
+    workspaceId?: string;
     provider: LlmProviderId;
     authMode?: LlmAuthMode;
     label: string;
@@ -1795,6 +2007,7 @@ export class Repository {
     markVerified?: boolean;
   }): Promise<LlmProviderConfigSummary> {
     const id = createId('llm');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
     const authMode: LlmAuthMode = input.authMode || 'api_key';
     const cleanKey = (input.apiKey || '').trim();
     const encrypted = encryptJson(
@@ -1807,19 +2020,25 @@ export class Repository {
         ? input.accountEmail || 'ChatGPT Plan'
         : maskApiKey(cleanKey));
 
-    const existingCount = await this.db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM llm_providers');
+    const existingCount = await this.db.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM llm_providers WHERE workspace_id = $1',
+      [workspaceId]
+    );
     const shouldBeDefault = Boolean(input.isDefault) || Number(existingCount.rows[0]?.count || 0) === 0;
     if (shouldBeDefault) {
-      await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE is_default = TRUE');
+      await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE workspace_id = $1 AND is_default = TRUE', [
+        workspaceId,
+      ]);
     }
 
     await this.db.query(
       `INSERT INTO llm_providers (
-        id, provider, auth_mode, label, model, base_url, encrypted_api_key, key_hint,
+        id, workspace_id, provider, auth_mode, label, model, base_url, encrypted_api_key, key_hint,
         account_email, token_expires_at, is_default, last_tested_at, last_test_status
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         id,
+        workspaceId,
         input.provider,
         authMode,
         input.label.trim(),
@@ -1848,10 +2067,18 @@ export class Repository {
       baseUrl?: string | null;
       apiKey?: string;
       isDefault?: boolean;
-    }
+    },
+    workspaceId?: string
   ): Promise<LlmProviderConfigSummary | null> {
     if (patch.isDefault) {
-      await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE is_default = TRUE AND id <> $1', [id]);
+      if (workspaceId) {
+        await this.db.query(
+          'UPDATE llm_providers SET is_default = FALSE WHERE workspace_id = $2 AND is_default = TRUE AND id <> $1',
+          [id, workspaceId]
+        );
+      } else {
+        await this.db.query('UPDATE llm_providers SET is_default = FALSE WHERE is_default = TRUE AND id <> $1', [id]);
+      }
     }
     const sets: string[] = ['updated_at = NOW()'];
     const params: unknown[] = [id];
@@ -1871,9 +2098,15 @@ export class Repository {
     }
     if (patch.isDefault !== undefined) addField('is_default', Boolean(patch.isDefault));
 
-    const res = await this.db.query(`UPDATE llm_providers SET ${sets.join(', ')} WHERE id = $1`, params);
+    let whereSql = 'id = $1';
+    if (workspaceId) {
+      params.push(workspaceId);
+      whereSql += ` AND workspace_id = $${params.length}`;
+    }
+
+    const res = await this.db.query(`UPDATE llm_providers SET ${sets.join(', ')} WHERE ${whereSql}`, params);
     if (res.rowCount === 0) return null;
-    return this.getLlmProviderSummary(id);
+    return this.getLlmProviderSummary(id, workspaceId);
   }
 
   async updateLlmProviderOAuthTokens(
@@ -1922,17 +2155,25 @@ export class Repository {
     );
   }
 
-  async deleteLlmProvider(id: string): Promise<boolean> {
-    const res = await this.db.query('DELETE FROM llm_providers WHERE id = $1', [id]);
+  async deleteLlmProvider(id: string, workspaceId?: string): Promise<boolean> {
+    const res = workspaceId
+      ? await this.db.query('DELETE FROM llm_providers WHERE id = $1 AND workspace_id = $2 RETURNING workspace_id', [
+          id,
+          workspaceId,
+        ])
+      : await this.db.query('DELETE FROM llm_providers WHERE id = $1 RETURNING workspace_id', [id]);
     if (res.rowCount > 0) {
-      // Ensure at least one remaining provider is marked default if any exist
+      const ws = String((res.rows[0] as Record<string, unknown> | undefined)?.workspace_id || workspaceId || DEFAULT_WORKSPACE_ID);
+      // Ensure at least one remaining provider in this workspace is marked default if any exist
       const hasDef = await this.db.query<{ count: string }>(
-        'SELECT COUNT(*)::text AS count FROM llm_providers WHERE is_default = TRUE'
+        'SELECT COUNT(*)::text AS count FROM llm_providers WHERE workspace_id = $1 AND is_default = TRUE',
+        [ws]
       );
       if (Number(hasDef.rows[0]?.count || 0) === 0) {
         await this.db.query(
           `UPDATE llm_providers SET is_default = TRUE
-           WHERE id = (SELECT id FROM llm_providers ORDER BY updated_at DESC LIMIT 1)`
+           WHERE id = (SELECT id FROM llm_providers WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1)`,
+          [ws]
         );
       }
       return true;

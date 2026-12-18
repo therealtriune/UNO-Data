@@ -15,7 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { CONNECTOR_LIST } from '../../shared/connectors';
-import type { ConnectorCategory, ConnectorId } from '../../shared/types';
+import type { AuthStatusResponse, ConnectorCategory, ConnectorId } from '../../shared/types';
+import { AuthViews, type AuthViewMode } from '../components/AuthViews';
 import { PlatformIcon } from '../components/PlatformIcon';
 
 export type PublicPageId =
@@ -25,7 +26,12 @@ export type PublicPageId =
   | 'reporting'
   | 'attribution'
   | 'security'
-  | 'login';
+  | 'login'
+  | 'signup'
+  | 'forgot'
+  | 'reset'
+  | 'verify'
+  | 'invite';
 
 const PUBLIC_PATHS: Record<PublicPageId, string> = {
   home: '/',
@@ -35,7 +41,21 @@ const PUBLIC_PATHS: Record<PublicPageId, string> = {
   attribution: '/attribution-overview',
   security: '/security',
   login: '/login',
+  signup: '/signup',
+  forgot: '/forgot-password',
+  reset: '/reset-password',
+  verify: '/verify-email',
+  invite: '/invite',
 };
+
+const AUTH_PAGES: ReadonlySet<PublicPageId> = new Set([
+  'login',
+  'signup',
+  'forgot',
+  'reset',
+  'verify',
+  'invite',
+]);
 
 function resolvePublicPageFromPath(): PublicPageId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
@@ -45,14 +65,31 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/attribution-overview') return 'attribution';
   if (path === '/security') return 'security';
   if (path === '/login' || path === '/signin') return 'login';
+  if (path === '/signup' || path === '/register') return 'signup';
+  if (path === '/forgot-password') return 'forgot';
+  if (path === '/reset-password') return 'reset';
+  if (path === '/verify-email') return 'verify';
+  if (path.startsWith('/invite/')) return 'invite';
   return 'home';
 }
 
+function resolveInviteTokenFromPath(): string | null {
+  const m = window.location.pathname.match(/^\/invite\/([^/]+)\/?$/i);
+  if (m) return decodeURIComponent(m[1]);
+  const q = new URLSearchParams(window.location.search).get('invite');
+  return q ? q.trim() : null;
+}
+
+function resolveActionTokenFromQuery(): string | null {
+  const q = new URLSearchParams(window.location.search).get('token');
+  return q ? q.trim() : null;
+}
+
 interface PublicSiteProps {
-  passwordInput: string;
-  onPasswordChange: (val: string) => void;
-  loginError: string | null;
-  onLogin: (e: React.FormEvent) => void;
+  googleAuthEnabled: boolean;
+  legacyAdminEnabled: boolean;
+  initialAuthError?: string | null;
+  onAuthenticated: (status: AuthStatusResponse) => void;
 }
 
 type HeroViewId = 'overview' | 'attribution' | 'decks' | 'content';
@@ -340,12 +377,14 @@ const AI_REPORT_BLUEPRINTS: Record<
 };
 
 export const PublicSite: React.FC<PublicSiteProps> = ({
-  passwordInput,
-  onPasswordChange,
-  loginError,
-  onLogin,
+  googleAuthEnabled,
+  legacyAdminEnabled,
+  initialAuthError,
+  onAuthenticated,
 }) => {
   const [page, setPage] = useState<PublicPageId>(resolvePublicPageFromPath);
+  const [inviteToken, setInviteToken] = useState<string | null>(resolveInviteTokenFromPath);
+  const [actionToken, setActionToken] = useState<string | null>(resolveActionTokenFromQuery);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroView, setHeroView] = useState<HeroViewId>('overview');
   const [activeChapter, setActiveChapter] = useState<ChapterId>('decks');
@@ -357,18 +396,24 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const [connCategory, setConnCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnectorId, setSelectedConnectorId] = useState<ConnectorId>('google_ads');
 
-  const navigate = (next: PublicPageId) => {
+  const navigate = (next: PublicPageId, customPath?: string) => {
     setPage(next);
     setMobileMenuOpen(false);
-    const target = PUBLIC_PATHS[next];
+    const target = customPath || PUBLIC_PATHS[next];
     if (window.location.pathname !== target) {
       window.history.pushState({ publicPage: next }, '', target);
     }
+    setInviteToken(resolveInviteTokenFromPath());
+    setActionToken(resolveActionTokenFromQuery());
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
-    const onPop = () => setPage(resolvePublicPageFromPath());
+    const onPop = () => {
+      setPage(resolvePublicPageFromPath());
+      setInviteToken(resolveInviteTokenFromPath());
+      setActionToken(resolveActionTokenFromQuery());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -460,16 +505,16 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             <button
               type="button"
               className="ps-btn-header-ghost"
-              onClick={() => navigate('reporting')}
+              onClick={() => navigate('login')}
             >
-              See AI Studio
+              Sign In
             </button>
             <button
               type="button"
               className="ps-btn-header-cta"
-              onClick={() => navigate('login')}
+              onClick={() => navigate('signup')}
             >
-              Sign In
+              Create Workspace
             </button>
             <button
               type="button"
@@ -498,8 +543,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   {item.label}
                 </button>
               ))}
-              <button type="button" className="ps-mobile-cta" onClick={() => navigate('login')}>
-                Sign In to Workspace
+              <button type="button" onClick={() => navigate('login')}>
+                Sign In
+              </button>
+              <button type="button" className="ps-mobile-cta" onClick={() => navigate('signup')}>
+                Create Workspace
               </button>
             </div>
           </div>
@@ -2029,74 +2077,25 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* PAGE 7: DEDICATED SPLIT-SCREEN ENTERPRISE SIGN IN                   */}
+      {/* PAGE 7: DEDICATED SPLIT-SCREEN ENTERPRISE AUTH & INVITE FLOWS       */}
       {/* =================================================================== */}
-      {page === 'login' && (
-        <main className="ps-login-shell">
-          <div className="ps-login-left">
-            <div className="ps-login-left-inner">
-              <img
-                src="/uno-data-logo-dark.png"
-                alt="UNO Data | All Your Data In One Place"
-                className="ps-footer-logo"
-              />
-              <div>
-                <div className="ps-kicker light"><i /><span>WORKSPACE PORTAL</span></div>
-                <h1>Sign in to UNO Data.</h1>
-                <p>
-                  Manage 27 connected marketing, commerce, and CRM sources, reconcile real revenue, and publish live brand-matched client dashboards.
-                </p>
-              </div>
-              <ul className="ps-login-list">
-                <li><Check size={14} color="#4FD8B8" /> AES-256-GCM encrypted OAuth vault</li>
-                <li><Check size={14} color="#4FD8B8" /> Strict read-only reporting permissions</li>
-                <li><Check size={14} color="#4FD8B8" /> Client-scoped dashboards &amp; revenue attribution</li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="ps-login-right">
-            <form className="ps-login-form" onSubmit={onLogin}>
-              <div>
-                <div className="ps-kicker dark"><i /><span>AUTHENTICATION</span></div>
-                <h2>Workspace Sign In</h2>
-                <p>Authorized UNO Data workspace access.</p>
-              </div>
-
-              {loginError && <div className="badge badge-err">{loginError}</div>}
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="uno-admin-password">
-                  Admin Password
-                </label>
-                <input
-                  id="uno-admin-password"
-                  type="password"
-                  className="input"
-                  value={passwordInput}
-                  onChange={(e) => onPasswordChange(e.target.value)}
-                  placeholder="Enter workspace password"
-                  autoFocus
-                  required
-                />
-              </div>
-
-              <button type="submit" className="ps-btn-ink" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}>
-                <Lock size={14} /> Sign In to Dashboard
-              </button>
-
-              <div className="ps-login-legal">
-                <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a>
-              </div>
-            </form>
-          </div>
-        </main>
+      {AUTH_PAGES.has(page) && (
+        <AuthViews
+          mode={page as AuthViewMode}
+          googleAuthEnabled={googleAuthEnabled}
+          legacyAdminEnabled={legacyAdminEnabled}
+          inviteToken={inviteToken}
+          actionToken={actionToken}
+          initialError={initialAuthError}
+          onAuthenticated={onAuthenticated}
+          onSwitchMode={(nextMode, targetPath) => navigate(nextMode, targetPath)}
+        />
       )}
 
       {/* =================================================================== */}
       {/* ARCHITECTURAL CLOSING BAND + 5-COLUMN ENTERPRISE FOOTER             */}
       {/* =================================================================== */}
-      {page !== 'login' && (
+      {!AUTH_PAGES.has(page) && (
         <section className="ps-closing-band">
           <div className="ps-container ps-closing-grid">
             <div>
@@ -2108,11 +2107,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             </div>
             <div className="ps-closing-right">
               <div className="ps-closing-btns">
-                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('login')}>
-                  Sign In to Workspace <ArrowRight size={15} />
+                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('signup')}>
+                  Create Your Workspace <ArrowRight size={15} />
                 </button>
-                <button type="button" className="ps-btn-ghost-pill" onClick={() => navigate('connectors')}>
-                  View {CONNECTOR_LIST.length} Connectors
+                <button type="button" className="ps-btn-ghost-pill" onClick={() => navigate('login')}>
+                  Sign In
                 </button>
               </div>
               <div className="ps-closing-meta mono">
