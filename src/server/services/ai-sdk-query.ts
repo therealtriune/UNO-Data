@@ -4,6 +4,7 @@ import { formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import { isConnectorId } from '../../shared/connectors.js';
 import type { ConnectorId, DatePreset } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
+import { AttributionService } from './attribution-service.js';
 import { resolveQueryFx, type FxResolution } from './fx-service.js';
 import { QueryService } from './query-service.js';
 
@@ -811,6 +812,34 @@ export async function executeAiSdkQuery(
         accountName: a.accountName,
       })),
     };
+  }
+
+  if (req.action === 'attribution') {
+    const attributionService = new AttributionService(repo);
+    return (await attributionService.getAttributionSummary({
+      datePreset,
+      dateFrom: dateFromInput,
+      dateTo: dateToInput,
+      sources,
+      accounts,
+      clients,
+      reportingCurrency,
+    })) as unknown as Record<string, unknown>;
+  }
+
+  if (req.action === 'creativeFatigue') {
+    const attributionService = new AttributionService(repo);
+    return (await attributionService.getCreativeFatigue({
+      datePreset,
+      dateFrom: dateFromInput,
+      dateTo: dateToInput,
+      sources,
+      accounts,
+      clients,
+      reportingCurrency,
+      minSpend: req.minSpend,
+      limit: req.limit,
+    })) as unknown as Record<string, unknown>;
   }
 
   if (req.action === 'summary') {

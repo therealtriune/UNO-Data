@@ -17,6 +17,7 @@ import { createOverviewRouter } from './routes/overview.js';
 import { createDashboardsAdminRouter, createDashboardsPublicRouter } from './routes/dashboards.js';
 import { createAiRouter } from './routes/ai.js';
 import { createMcpRouter } from './routes/mcp.js';
+import { createAttributionRouter } from './routes/attribution.js';
 
 export interface AppContext {
   app: Express;
@@ -245,6 +246,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   app.use('/api/destinations', adminGuard, createDestinationsRouter(repo, syncEngine));
   app.use('/api/schedules', adminGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', adminGuard, createApiKeysRouter(repo));
+  app.use('/api/attribution', adminGuard, createAttributionRouter(repo));
   app.use('/api', adminGuard, createOverviewRouter(repo, config, scheduler));
 
   // Serve built React SPA in production

@@ -175,7 +175,7 @@ export interface AiDashboardVersion {
 }
 
 export interface AiSdkQueryRequest {
-  action: 'meta' | 'summary' | 'query' | 'breakdowns' | 'reportData';
+  action: 'meta' | 'summary' | 'query' | 'breakdowns' | 'reportData' | 'attribution' | 'creativeFatigue';
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -191,4 +191,5 @@ export interface AiSdkQueryRequest {
   sortDir?: 'asc' | 'desc';
   limit?: number;
   reportingCurrency?: string;
+  minSpend?: number;
 }

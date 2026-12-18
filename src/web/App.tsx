@@ -11,6 +11,7 @@ import {
   Send,
   Settings,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import type {
   ApiKeySummary,
@@ -22,6 +23,7 @@ import type {
 } from '../shared/types';
 import { api, type SystemStatus } from './api';
 import { OverviewPage } from './pages/OverviewPage';
+import { AttributionPage } from './pages/AttributionPage';
 import { DashboardsPage } from './pages/DashboardsPage';
 import { AiDashboardsPage } from './pages/AiDashboardsPage';
 import { SharedDashboardPage } from './pages/SharedDashboardPage';
@@ -31,7 +33,7 @@ import { DestinationsPage } from './pages/DestinationsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-type TabId = 'overview' | 'ai_dashboards' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
+type TabId = 'overview' | 'attribution' | 'ai_dashboards' | 'dashboards' | 'sources' | 'api' | 'destinations' | 'schedules' | 'settings';
 
 interface ToastItem {
   id: number;
@@ -43,6 +45,10 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   overview: {
     title: 'Overview',
     subtitle: 'Blended cross-channel marketing, analytics, commerce, and CRM telemetry',
+  },
+  attribution: {
+    title: 'Attribution & Creative Radar',
+    subtitle: 'First-party MER, aMER, nCAC, Platform vs. Verified Commerce Revenue reconciliation, and Creative Fatigue diagnostics',
   },
   ai_dashboards: {
     title: 'AI Dashboards',
@@ -76,6 +82,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
 
 const TAB_PATHS: Record<TabId, string> = {
   overview: '/',
+  attribution: '/attribution',
   ai_dashboards: '/ai-dashboards',
   dashboards: '/dashboards',
   sources: '/sources',
@@ -92,6 +99,7 @@ function resolveSharedSlug(): string | null {
 
 function resolveTabFromLocation(): TabId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (path === '/attribution' || path.startsWith('/attribution/')) return 'attribution';
   if (path === '/ai-dashboards' || path.startsWith('/ai-dashboards/') || path === '/ai' || path.startsWith('/ai/')) {
     return 'ai_dashboards';
   }
@@ -513,6 +521,15 @@ const AdminApp: React.FC = () => {
           </button>
           <button
             type="button"
+            id="nav-attribution"
+            className={`nav-item ${activeTab === 'attribution' ? 'active' : ''}`}
+            onClick={() => navigateToTab('attribution')}
+          >
+            <Target size={16} />
+            Attribution &amp; Radar
+          </button>
+          <button
+            type="button"
             id="nav-ai-dashboards"
             className={`nav-item ${activeTab === 'ai_dashboards' ? 'active' : ''}`}
             onClick={() => navigateToTab('ai_dashboards')}
@@ -634,6 +651,10 @@ const AdminApp: React.FC = () => {
               onNavigate={(tab) => navigateToTab(tab as TabId)}
               busy={busy}
             />
+          )}
+
+          {activeTab === 'attribution' && (
+            <AttributionPage onToast={pushToast} onNavigate={(tab) => navigateToTab(tab as TabId)} />
           )}
 
           {activeTab === 'ai_dashboards' && <AiDashboardsPage connections={connections} onToast={pushToast} />}

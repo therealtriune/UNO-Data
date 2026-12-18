@@ -1,5 +1,10 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedCommerceOrder, NormalizedMetricRow } from '../../shared/types.js';
 import { safeFetch, validatePublicUrlSyntax } from '../services/ssrf-guard.js';
+import {
+  generateDemoCommerceOrders,
+  hashCustomerIdentifier,
+  parseAttributionFromUrl,
+} from '../services/utm-parser.js';
 import { type ConnectorAdapter, generateDemoMetrics } from './base.js';
 
 export function normalizeStoreUrl(input: string): string {
@@ -40,6 +45,8 @@ interface WooOrder {
   date_created?: string;
   total?: string | number;
   created_via?: string;
+  customer_id?: number;
+  billing?: { email?: string };
   refunds?: WooRefund[];
   meta_data?: WooOrderMeta[];
 }
@@ -107,7 +114,10 @@ export const woocommerceConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        orders: generateDemoCommerceOrders(connection, 'woocommerce', dateFrom, dateTo),
+      };
     }
 
     const storeUrl = normalizeStoreUrl(String(connection.credentials.storeUrl || connection.accountId || ''));
@@ -119,6 +129,8 @@ export const woocommerceConnector: ConnectorAdapter = {
 
     const host = extractStoreHostname(storeUrl) || storeUrl;
     const buckets = new Map<string, NormalizedMetricRow>();
+    const orders: NormalizedCommerceOrder[] = [];
+    const seenCustomerCounts = new Map<string, number>();
 
     // Chunk into 90-day windows so multi-year backfills stay fast and reliable
     const startDt = new Date(`${dateFrom}T00:00:00Z`);
@@ -149,7 +161,7 @@ export const woocommerceConnector: ConnectorAdapter = {
           per_page: '100',
           page: String(page),
           orderby: 'date',
-          order: 'desc',
+          order: 'asc',
         });
 
         const result = await fetchWooOrdersPage(storeUrl, consumerKey, consumerSecret, params, preferQueryAuth);
@@ -176,30 +188,38 @@ export const woocommerceConnector: ConnectorAdapter = {
             '_wc_order_attribution_utm_medium',
             'utm_medium',
           ]);
+          const utmContent = getMetaValue(order.meta_data, [
+            '_wc_order_attribution_utm_content',
+            'utm_content',
+          ]);
+          const utmTerm = getMetaValue(order.meta_data, [
+            '_wc_order_attribution_utm_term',
+            'utm_term',
+          ]);
           const sourceType = getMetaValue(order.meta_data, ['_wc_order_attribution_source_type']);
           const sessionEntry = getMetaValue(order.meta_data, ['_wc_order_attribution_session_entry']);
+          const referrer = getMetaValue(order.meta_data, ['_wc_order_attribution_referrer']);
+          const sessionCount = Number(getMetaValue(order.meta_data, ['_wc_order_attribution_session_count']) || 0);
 
-          let campaign = utmCampaign;
-          if (!campaign && sessionEntry) {
-            const match = sessionEntry.match(/[?&]utm_campaign=([^&]+)/i);
-            if (match?.[1]) {
-              try {
-                campaign = decodeURIComponent(match[1]);
-              } catch {
-                campaign = match[1];
-              }
-            }
-          }
+          const attr = parseAttributionFromUrl(sessionEntry, referrer, {
+            utmSource,
+            utmMedium,
+            utmCampaign,
+            utmContent,
+            utmTerm,
+          });
+
+          let campaign = attr.utmCampaign;
           if (!campaign) {
-            if (utmSource || utmMedium) {
-              campaign = `WooCommerce (${[utmSource, utmMedium].filter(Boolean).join(' / ')})`;
+            if (attr.utmSource || attr.utmMedium) {
+              campaign = `WooCommerce (${[attr.utmSource, attr.utmMedium].filter(Boolean).join(' / ')})`;
             } else {
               campaign = `WooCommerce (${sourceType || order.created_via || 'store'})`;
             }
           }
 
           const adgroupName =
-            [utmSource, utmMedium].filter(Boolean).join(' / ') ||
+            [attr.utmSource, attr.utmMedium].filter(Boolean).join(' / ') ||
             sourceType ||
             String(order.created_via || 'checkout');
 
@@ -208,6 +228,39 @@ export const woocommerceConnector: ConnectorAdapter = {
             ? order.refunds.reduce((sum, r) => sum + Math.abs(Number(r.total || 0)), 0)
             : 0;
           const netRevenue = Math.max(0, gross - refunded);
+          const currency = String(order.currency || connection.currency || 'USD').toUpperCase();
+
+          const customerHash = hashCustomerIdentifier(
+            order.billing?.email || (order.customer_id ? `woo_${order.customer_id}` : '')
+          );
+          const priorSeen = customerHash ? seenCustomerCounts.get(customerHash) || 0 : 0;
+          if (customerHash) seenCustomerCounts.set(customerHash, priorSeen + 1);
+          const isNewCustomer = priorSeen === 0 && (sessionCount <= 1 || !order.customer_id);
+
+          orders.push({
+            connectionId: connection.id,
+            source: 'woocommerce',
+            accountId: host,
+            accountName: connection.accountName || host,
+            orderId: String(order.id),
+            orderDate: date,
+            orderedAt: dateRaw || undefined,
+            currency,
+            grossRevenue: Number(gross.toFixed(2)),
+            netRevenue: Number(netRevenue.toFixed(2)),
+            refundedAmount: Number(refunded.toFixed(2)),
+            customerHash,
+            isNewCustomer,
+            utmSource: attr.utmSource,
+            utmMedium: attr.utmMedium,
+            utmCampaign: attr.utmCampaign,
+            utmContent: attr.utmContent,
+            utmTerm: attr.utmTerm,
+            clickIdType: attr.clickIdType,
+            clickId: attr.clickId,
+            referringDomain: attr.referringDomain,
+            attributedChannel: attr.attributedChannel,
+          });
 
           const key = `${date}|${campaign}|${adgroupName}`;
           const existing = buckets.get(key);
@@ -229,7 +282,7 @@ export const woocommerceConnector: ConnectorAdapter = {
               adId: '',
               adName: '',
               channel: 'Ecommerce',
-              currency: String(order.currency || connection.currency || 'USD').toUpperCase(),
+              currency,
               impressions: 0,
               clicks: 0,
               spend: 0,
@@ -248,6 +301,6 @@ export const woocommerceConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows: Array.from(buckets.values()) };
+    return { rows: Array.from(buckets.values()), orders };
   },
 };

@@ -461,6 +461,42 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_period_rollups_grain
 CREATE INDEX IF NOT EXISTS idx_metrics_period_rollups_range
   ON metrics_period_rollups (date_from, date_to);
 
+CREATE TABLE IF NOT EXISTS commerce_orders (
+  id BIGSERIAL PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  order_id TEXT NOT NULL,
+  order_date TEXT NOT NULL,
+  ordered_at TIMESTAMPTZ,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  gross_revenue DOUBLE PRECISION NOT NULL DEFAULT 0,
+  net_revenue DOUBLE PRECISION NOT NULL DEFAULT 0,
+  refunded_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+  customer_hash TEXT NOT NULL DEFAULT '',
+  is_new_customer BOOLEAN NOT NULL DEFAULT FALSE,
+  utm_source TEXT NOT NULL DEFAULT '',
+  utm_medium TEXT NOT NULL DEFAULT '',
+  utm_campaign TEXT NOT NULL DEFAULT '',
+  utm_content TEXT NOT NULL DEFAULT '',
+  utm_term TEXT NOT NULL DEFAULT '',
+  click_id_type TEXT NOT NULL DEFAULT '',
+  click_id TEXT NOT NULL DEFAULT '',
+  referring_domain TEXT NOT NULL DEFAULT '',
+  attributed_channel TEXT NOT NULL DEFAULT 'Direct / Unattributed',
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_commerce_orders_grain
+  ON commerce_orders (connection_id, source, order_id);
+
+CREATE INDEX IF NOT EXISTS idx_commerce_orders_date
+  ON commerce_orders (order_date);
+
+CREATE INDEX IF NOT EXISTS idx_commerce_orders_channel_date
+  ON commerce_orders (attributed_channel, order_date);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

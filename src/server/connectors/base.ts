@@ -1,6 +1,7 @@
 import type {
   ConnectorId,
   NormalizedBreakdownRow,
+  NormalizedCommerceOrder,
   NormalizedMetricRow,
   NormalizedPeriodRollup,
 } from '../../shared/types.js';
@@ -20,6 +21,7 @@ export interface ConnectorSyncResult {
   rows: NormalizedMetricRow[];
   breakdowns?: NormalizedBreakdownRow[];
   periodRollups?: NormalizedPeriodRollup[];
+  orders?: NormalizedCommerceOrder[];
   updatedCredentials?: Record<string, unknown>;
 }
 

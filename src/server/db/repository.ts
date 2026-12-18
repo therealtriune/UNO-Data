@@ -10,6 +10,7 @@ import type {
   DestinationSummary,
   DestinationType,
   NormalizedBreakdownRow,
+  NormalizedCommerceOrder,
   NormalizedMetricRow,
   NormalizedPeriodRollup,
   ScheduleRecord,
@@ -736,6 +737,94 @@ export class Repository {
       users: Number(r.users || 0),
       uniqueClicks: Number(r.unique_clicks || 0),
     }));
+  }
+
+  async upsertCommerceOrders(orders: NormalizedCommerceOrder[]): Promise<number> {
+    if (orders.length === 0) return 0;
+
+    const deduped = new Map<string, NormalizedCommerceOrder>();
+    for (const o of orders) {
+      if (!o.orderId || !o.orderDate) continue;
+      deduped.set(`${o.connectionId}|${o.source}|${o.orderId}`, o);
+    }
+
+    const batchList = Array.from(deduped.values());
+    const chunkSize = 80;
+    const colsPerRow = 22;
+    let total = 0;
+
+    for (let i = 0; i < batchList.length; i += chunkSize) {
+      const chunk = batchList.slice(i, i + chunkSize);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+
+      chunk.forEach((o, idx) => {
+        const base = idx * colsPerRow;
+        const p = Array.from({ length: colsPerRow }, (_, k) => `$${base + k + 1}`).join(',');
+        placeholders.push(`(${p}, NOW())`);
+        values.push(
+          o.connectionId,
+          o.source,
+          o.accountId || '',
+          o.accountName || '',
+          o.orderId,
+          o.orderDate,
+          o.orderedAt || null,
+          (o.currency || 'USD').toUpperCase(),
+          Number(o.grossRevenue || 0),
+          Number(o.netRevenue || 0),
+          Number(o.refundedAmount || 0),
+          o.customerHash || '',
+          Boolean(o.isNewCustomer),
+          o.utmSource || '',
+          o.utmMedium || '',
+          o.utmCampaign || '',
+          o.utmContent || '',
+          o.utmTerm || '',
+          o.clickIdType || '',
+          o.clickId || '',
+          o.referringDomain || '',
+          o.attributedChannel || 'Direct / Unattributed'
+        );
+      });
+
+      await this.db.query(
+        `INSERT INTO commerce_orders (
+           connection_id, source, account_id, account_name,
+           order_id, order_date, ordered_at, currency,
+           gross_revenue, net_revenue, refunded_amount,
+           customer_hash, is_new_customer,
+           utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+           click_id_type, click_id, referring_domain, attributed_channel,
+           synced_at
+         ) VALUES ${placeholders.join(',')}
+         ON CONFLICT (connection_id, source, order_id)
+         DO UPDATE SET
+           account_name = EXCLUDED.account_name,
+           order_date = EXCLUDED.order_date,
+           ordered_at = EXCLUDED.ordered_at,
+           currency = EXCLUDED.currency,
+           gross_revenue = EXCLUDED.gross_revenue,
+           net_revenue = EXCLUDED.net_revenue,
+           refunded_amount = EXCLUDED.refunded_amount,
+           customer_hash = EXCLUDED.customer_hash,
+           is_new_customer = EXCLUDED.is_new_customer,
+           utm_source = EXCLUDED.utm_source,
+           utm_medium = EXCLUDED.utm_medium,
+           utm_campaign = EXCLUDED.utm_campaign,
+           utm_content = EXCLUDED.utm_content,
+           utm_term = EXCLUDED.utm_term,
+           click_id_type = EXCLUDED.click_id_type,
+           click_id = EXCLUDED.click_id,
+           referring_domain = EXCLUDED.referring_domain,
+           attributed_channel = EXCLUDED.attributed_channel,
+           synced_at = NOW()`,
+        values
+      );
+      total += chunk.length;
+    }
+
+    return total;
   }
 
   // ---------------------------------------------------------------------------

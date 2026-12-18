@@ -1,6 +1,11 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedCommerceOrder, NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import { validateShopifyDomain } from '../services/ssrf-guard.js';
+import {
+  generateDemoCommerceOrders,
+  hashCustomerIdentifier,
+  parseAttributionFromUrl,
+} from '../services/utm-parser.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
 const SHOPIFY_VERSION = '2026-10';
@@ -133,7 +138,10 @@ export const shopifyConnector: ConnectorAdapter = {
 
   async fetchMetrics({ connection, config, dateFrom, dateTo }) {
     if (connection.authMode === 'demo') {
-      return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
+      return {
+        rows: generateDemoMetrics(connection, dateFrom, dateTo),
+        orders: generateDemoCommerceOrders(connection, 'shopify', dateFrom, dateTo),
+      };
     }
 
     const shopDomain = normalizeShopDomain(String(connection.credentials.shopDomain || connection.accountId || ''));
@@ -151,12 +159,13 @@ export const shopifyConnector: ConnectorAdapter = {
     }
 
     const buckets = new Map<string, NormalizedMetricRow>();
+    const orders: NormalizedCommerceOrder[] = [];
     const params = new URLSearchParams({
       status: 'any',
       created_at_min: `${dateFrom}T00:00:00Z`,
       created_at_max: `${dateTo}T23:59:59Z`,
       limit: '250',
-      fields: 'id,created_at,total_price,currency,source_name,referring_site,landing_site,financial_status',
+      fields: 'id,created_at,total_price,currency,source_name,referring_site,landing_site,financial_status,customer,refunds',
     });
 
     let nextUrl: string | null = `https://${shopDomain}/admin/api/${SHOPIFY_VERSION}/orders.json?${params.toString()}`;
@@ -179,15 +188,61 @@ export const shopifyConnector: ConnectorAdapter = {
         const date = String(order.created_at || '').slice(0, 10);
         const sourceName = String(order.source_name || 'web');
         const landing = String(order.landing_site || '');
-        const utmMatch = landing.match(/utm_campaign=([^&]+)/i);
-        const campaign = utmMatch ? decodeURIComponent(utmMatch[1]) : `Shopify (${sourceName})`;
+        const referring = String(order.referring_site || '');
+        const attr = parseAttributionFromUrl(landing, referring);
+
+        const grossAmount = Number(order.total_price || 0);
+        const refundsList = Array.isArray(order.refunds) ? (order.refunds as Array<Record<string, unknown>>) : [];
+        const refundedAmount = refundsList.reduce((sum, ref) => {
+          const txns = Array.isArray(ref.transactions) ? (ref.transactions as Array<Record<string, unknown>>) : [];
+          return sum + txns.reduce((tSum, t) => tSum + Math.abs(Number(t.amount || 0)), 0);
+        }, 0);
+        const netAmount = Math.max(0, grossAmount - refundedAmount);
+        const currency = String(order.currency || connection.currency || 'USD').toUpperCase();
+
+        const customer = (order.customer && typeof order.customer === 'object'
+          ? (order.customer as Record<string, unknown>)
+          : null);
+        const customerHash = hashCustomerIdentifier(
+          (customer?.id as string | number | undefined) || (customer?.email as string | undefined) || ''
+        );
+        const ordersCount = Number(customer?.orders_count ?? 0);
+        const isNewCustomer = ordersCount === 1;
+
+        if (order.id && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          orders.push({
+            connectionId: connection.id,
+            source: 'shopify',
+            accountId: shopDomain,
+            accountName: connection.accountName || shopDomain,
+            orderId: String(order.id),
+            orderDate: date,
+            orderedAt: String(order.created_at || ''),
+            currency,
+            grossRevenue: Number(grossAmount.toFixed(2)),
+            netRevenue: Number(netAmount.toFixed(2)),
+            refundedAmount: Number(refundedAmount.toFixed(2)),
+            customerHash,
+            isNewCustomer,
+            utmSource: attr.utmSource,
+            utmMedium: attr.utmMedium,
+            utmCampaign: attr.utmCampaign,
+            utmContent: attr.utmContent,
+            utmTerm: attr.utmTerm,
+            clickIdType: attr.clickIdType,
+            clickId: attr.clickId,
+            referringDomain: attr.referringDomain,
+            attributedChannel: attr.attributedChannel,
+          });
+        }
+
+        const campaign = attr.utmCampaign || `Shopify (${sourceName})`;
         const key = `${date}|${campaign}`;
         const existing = buckets.get(key);
-        const amount = Number(order.total_price || 0);
 
         if (existing) {
           existing.conversions += 1;
-          existing.revenue = Number((existing.revenue + amount).toFixed(2));
+          existing.revenue = Number((existing.revenue + netAmount).toFixed(2));
         } else {
           buckets.set(key, {
             source: 'shopify',
@@ -202,12 +257,12 @@ export const shopifyConnector: ConnectorAdapter = {
             adId: '',
             adName: '',
             channel: 'Ecommerce',
-            currency: String(order.currency || connection.currency || 'USD'),
+            currency,
             impressions: 0,
             clicks: 0,
             spend: 0,
             conversions: 1,
-            revenue: Number(amount.toFixed(2)),
+            revenue: Number(netAmount.toFixed(2)),
             sessions: 0,
             users: 0,
             pageviews: 0,
@@ -221,6 +276,6 @@ export const shopifyConnector: ConnectorAdapter = {
       nextUrl = nextMatch ? nextMatch[1] : null;
     }
 
-    return { rows: Array.from(buckets.values()), updatedCredentials };
+    return { rows: Array.from(buckets.values()), orders, updatedCredentials };
   },
 };

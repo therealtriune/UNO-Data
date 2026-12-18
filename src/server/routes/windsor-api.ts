@@ -7,6 +7,7 @@ import {
   hasApiKeyPermission,
   type VerifiedApiKey,
 } from '../services/api-key-auth.js';
+import { AttributionService } from '../services/attribution-service.js';
 import { QueryService, serializeToCsv, serializeToNdjson } from '../services/query-service.js';
 import { isAdminAuthenticated } from './auth.js';
 
@@ -215,8 +216,82 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
     }
   }
 
+  const attributionService = new AttributionService(repo);
+
+  async function handleAttribution(req: Request, res: Response) {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients) || splitCsvParam(req.query.select_clients);
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) return res.status(403).json({ error: scoped.error });
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      }
+
+      const data = await attributionService.getAttributionSummary({
+        datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d',
+        dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
+        dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
+        sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.sources),
+        accounts,
+        clients,
+        reportingCurrency:
+          typeof req.query.reporting_currency === 'string'
+            ? req.query.reporting_currency
+            : typeof req.query.currency === 'string'
+            ? req.query.currency
+            : undefined,
+      });
+      return res.json(data);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async function handleCreativeFatigue(req: Request, res: Response) {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+
+      let accounts = splitCsvParam(req.query.select_accounts) || splitCsvParam(req.query.accounts);
+      let clients = splitCsvParam(req.query.client) || splitCsvParam(req.query.clients) || splitCsvParam(req.query.select_clients);
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) return res.status(403).json({ error: scoped.error });
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      }
+
+      const data = await attributionService.getCreativeFatigue({
+        datePreset: typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d',
+        dateFrom: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
+        dateTo: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
+        sources: splitCsvParam(req.query.source) || splitCsvParam(req.query.sources),
+        accounts,
+        clients,
+        reportingCurrency:
+          typeof req.query.reporting_currency === 'string'
+            ? req.query.reporting_currency
+            : typeof req.query.currency === 'string'
+            ? req.query.currency
+            : undefined,
+        minSpend: req.query.min_spend !== undefined ? Number(req.query.min_spend) : undefined,
+        limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+      });
+      return res.json(data);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   router.get('/all', (req, res) => void handleQuery(req, res, 'all'));
   router.get('/breakdowns', (req, res) => void handleBreakdowns(req, res));
+  router.get('/attribution', (req, res) => void handleAttribution(req, res));
+  router.get('/creative-fatigue', (req, res) => void handleCreativeFatigue(req, res));
   router.get('/:connector', (req, res) => void handleQuery(req, res, req.params.connector));
 
   return router;

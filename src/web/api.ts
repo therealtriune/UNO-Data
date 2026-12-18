@@ -1,6 +1,8 @@
 import type {
   ApiKeySummary,
+  AttributionSummaryData,
   ConnectionSummary,
+  CreativeFatigueData,
   DestinationSummary,
   OverviewData,
   ScheduleRecord,
@@ -77,6 +79,37 @@ export const api = {
       params.set('date_to', filters.dateTo);
     }
     return request<OverviewData>(`/api/overview?${params.toString()}`);
+  },
+  getAttributionSummary: (
+    datePreset: string,
+    filters?: { source?: string; account?: string; client?: string; dateFrom?: string; dateTo?: string; reportingCurrency?: string }
+  ) => {
+    const params = new URLSearchParams({ date_preset: datePreset });
+    if (filters?.source && filters.source !== 'all') params.set('source', filters.source);
+    if (filters?.account && filters.account !== 'all') params.set('account', filters.account);
+    if (filters?.client && filters.client !== 'all') params.set('client', filters.client);
+    if (filters?.reportingCurrency) params.set('reporting_currency', filters.reportingCurrency);
+    if (filters?.dateFrom && filters?.dateTo) {
+      params.set('date_from', filters.dateFrom);
+      params.set('date_to', filters.dateTo);
+    }
+    return request<AttributionSummaryData>(`/api/attribution/summary?${params.toString()}`);
+  },
+  getCreativeFatigue: (
+    datePreset: string,
+    filters?: { source?: string; account?: string; client?: string; dateFrom?: string; dateTo?: string; reportingCurrency?: string; minSpend?: number }
+  ) => {
+    const params = new URLSearchParams({ date_preset: datePreset });
+    if (filters?.source && filters.source !== 'all') params.set('source', filters.source);
+    if (filters?.account && filters.account !== 'all') params.set('account', filters.account);
+    if (filters?.client && filters.client !== 'all') params.set('client', filters.client);
+    if (filters?.reportingCurrency) params.set('reporting_currency', filters.reportingCurrency);
+    if (filters?.minSpend !== undefined) params.set('min_spend', String(filters.minSpend));
+    if (filters?.dateFrom && filters?.dateTo) {
+      params.set('date_from', filters.dateFrom);
+      params.set('date_to', filters.dateTo);
+    }
+    return request<CreativeFatigueData>(`/api/attribution/creative-fatigue?${params.toString()}`);
   },
   getSystemStatus: () => request<SystemStatus>('/api/system/status'),
 

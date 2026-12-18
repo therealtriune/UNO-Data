@@ -365,3 +365,184 @@ export interface OverviewData {
   };
   recentRuns: SyncRunRecord[];
 }
+
+export interface NormalizedCommerceOrder {
+  connectionId: string;
+  source: 'shopify' | 'woocommerce' | 'stripe';
+  accountId: string;
+  accountName: string;
+  orderId: string;
+  orderDate: string; // YYYY-MM-DD
+  orderedAt?: string;
+  currency: string;
+  grossRevenue: number;
+  netRevenue: number;
+  refundedAmount?: number;
+  /** Privacy-safe SHA-256 hash of customer email/ID (never raw PII) */
+  customerHash?: string;
+  isNewCustomer: boolean;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  clickIdType?: string;
+  clickId?: string;
+  referringDomain?: string;
+  attributedChannel: string;
+}
+
+export interface AttributionKpis {
+  paidSpend: number;
+  verifiedRevenue: number;
+  platformReportedRevenue: number;
+  platformReportedConversions: number;
+  totalOrders: number;
+  newCustomerOrders: number;
+  returningCustomerOrders: number;
+  newCustomerRevenue: number;
+  returningCustomerRevenue: number;
+  newCustomerPct: number;
+  mer: number;
+  amer: number;
+  platformRoas: number;
+  overReportingDelta: number;
+  overReportingPct: number | null;
+  cac: number;
+  ncac: number;
+  aov: number;
+  newCustomerAov: number;
+}
+
+export interface AttributionDailyPoint {
+  date: string;
+  paidSpend: number;
+  verifiedRevenue: number;
+  platformReportedRevenue: number;
+  newCustomerRevenue: number;
+  totalOrders: number;
+  newCustomerOrders: number;
+  mer: number;
+  amer: number;
+  ncac: number;
+  platformRoas: number;
+}
+
+export interface AttributionChannelRow {
+  channel: string;
+  connectorId: ConnectorId | null;
+  paidSpend: number;
+  platformReportedRevenue: number;
+  platformReportedConversions: number;
+  verifiedRevenue: number;
+  verifiedOrders: number;
+  newCustomerOrders: number;
+  newCustomerRevenue: number;
+  verifiedRoas: number;
+  platformRoas: number;
+  roasDiscrepancyPct: number | null;
+  verifiedCpa: number;
+  ncac: number;
+  shareOfVerifiedRevenuePct: number;
+}
+
+export interface AttributionCampaignRow {
+  campaign: string;
+  channel: string;
+  paidSpend: number;
+  platformReportedRevenue: number;
+  verifiedRevenue: number;
+  verifiedOrders: number;
+  newCustomerOrders: number;
+  verifiedRoas: number;
+  platformRoas: number;
+  verifiedCpa: number;
+}
+
+export interface AttributionSummaryData {
+  dateRange: {
+    from: string;
+    to: string;
+    previousFrom: string;
+    previousTo: string;
+    days: number;
+  };
+  currency: {
+    reportingCurrency: string;
+    currenciesDetected: string[];
+    fxApplied: boolean;
+  };
+  revenueSource: 'commerce_orders' | 'commerce_daily_fallback' | 'none';
+  kpis: AttributionKpis;
+  previousKpis: AttributionKpis;
+  deltas: {
+    paidSpendPct: number | null;
+    verifiedRevenuePct: number | null;
+    merPct: number | null;
+    amerPct: number | null;
+    ncacPct: number | null;
+    newCustomerOrdersPct: number | null;
+  };
+  byDate: AttributionDailyPoint[];
+  byChannel: AttributionChannelRow[];
+  byCampaign: AttributionCampaignRow[];
+  availableFilters: {
+    clients: string[];
+    sources: ConnectorId[];
+  };
+}
+
+export type CreativeFatigueStatus = 'fatigued' | 'watch' | 'healthy';
+
+export interface CreativeFatigueItem {
+  source: ConnectorId;
+  accountId: string;
+  accountName: string;
+  clientName: string;
+  campaign: string;
+  adgroupName: string;
+  adId: string;
+  adName: string;
+  status: CreativeFatigueStatus;
+  fatigueScore: number;
+  recentSpend: number;
+  priorSpend: number;
+  recentImpressions: number;
+  recentReach: number;
+  recentFrequency: number;
+  recentCtr: number;
+  priorCtr: number;
+  ctrChangePct: number | null;
+  recentCpm: number;
+  priorCpm: number;
+  cpmChangePct: number | null;
+  recentCpa: number;
+  priorCpa: number;
+  cpaChangePct: number | null;
+  recentConversions: number;
+  reasons: string[];
+}
+
+export interface CreativeFatigueData {
+  dateRange: {
+    from: string;
+    to: string;
+    recentFrom: string;
+    recentTo: string;
+    priorFrom: string;
+    priorTo: string;
+  };
+  currency: {
+    reportingCurrency: string;
+    currenciesDetected: string[];
+    fxApplied: boolean;
+  };
+  summary: {
+    totalActiveAds: number;
+    fatiguedCount: number;
+    watchCount: number;
+    healthyCount: number;
+    spendAtRisk: number;
+  };
+  items: CreativeFatigueItem[];
+}

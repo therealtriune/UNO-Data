@@ -287,6 +287,9 @@ export class SyncEngine {
       if (result.periodRollups && result.periodRollups.length > 0) {
         await this.repo.upsertPeriodRollups(result.periodRollups);
       }
+      if (result.orders && result.orders.length > 0) {
+        await this.repo.upsertCommerceOrders(result.orders);
+      }
       const durationMs = Date.now() - startMs;
 
       await this.repo.updateConnectionStatus(conn.id, 'connected', {

@@ -19,6 +19,7 @@ import {
   type RequiredPermission,
   type VerifiedApiKey,
 } from '../services/api-key-auth.js';
+import { AttributionService } from '../services/attribution-service.js';
 import { QueryService } from '../services/query-service.js';
 import type { SyncEngine } from '../services/sync-engine.js';
 
@@ -244,6 +245,43 @@ const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_attribution_summary',
+    description:
+      'Get Attribution Lite executive summary: MER, aMER (new-customer MER), blended CAC & nCAC, new vs. returning customer split, Platform-Reported vs. Verified first-party commerce revenue over-reporting gap, and channel/campaign UTM & Click-ID reconciliation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_preset: { type: 'string', description: 'Date preset (default: last_30d).' },
+        date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
+        date_to: { type: 'string', description: 'Optional ISO end date (YYYY-MM-DD).' },
+        sources: { type: 'array', items: { type: 'string' }, description: 'Optional connector IDs.' },
+        accounts: { type: 'array', items: { type: 'string' }, description: 'Optional account names or IDs.' },
+        clients: { type: 'array', items: { type: 'string' }, description: 'Optional client names.' },
+        reporting_currency: { type: 'string', description: 'Optional 3-letter reporting currency (e.g. USD, EUR, CAD).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_creative_fatigue',
+    description:
+      'Detect fatigued paid media ads by comparing recent 7d vs. prior 7d CTR drops, CPM inflation, CPA creep, and high audience frequency, ranked by fatigue score and spend at risk.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_preset: { type: 'string', description: 'Date preset (default: last_30d).' },
+        date_from: { type: 'string', description: 'Optional ISO start date (YYYY-MM-DD).' },
+        date_to: { type: 'string', description: 'Optional ISO end date (YYYY-MM-DD).' },
+        sources: { type: 'array', items: { type: 'string' }, description: 'Optional paid media connector IDs.' },
+        accounts: { type: 'array', items: { type: 'string' } },
+        clients: { type: 'array', items: { type: 'string' } },
+        min_spend: { type: 'number', description: 'Minimum recent spend threshold (default: 10).' },
+        limit: { type: 'number', description: 'Maximum ads to return (1-200, default: 30).' },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const MCP_RESOURCES = [
@@ -325,6 +363,8 @@ const TOOL_REQUIRED_PERMISSION: Record<string, RequiredPermission> = {
   query_metrics: 'metrics:read',
   query_breakdowns: 'metrics:read',
   list_supported_connectors: 'metrics:read',
+  get_attribution_summary: 'metrics:read',
+  get_creative_fatigue: 'metrics:read',
   list_dashboards: 'dashboards:read',
   get_dashboard_summary: 'dashboards:read',
   upsert_ai_dashboard: 'dashboards:write',
@@ -341,6 +381,7 @@ class McpPermissionError extends Error {
 export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config: AppConfig): Router {
   const router = Router();
   const queryService = new QueryService(repo);
+  const attributionService = new AttributionService(repo);
 
   // Explicit CORS headers for MCP clients (Mcp-Session-Id & MCP-Protocol-Version)
   router.use((req, res, next) => {
@@ -474,6 +515,44 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
           byAccount: ov.byAccount || [],
           byDate: ov.byDate,
         };
+      }
+
+      case 'get_attribution_summary': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
+        return attributionService.getAttributionSummary({
+          datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_30d',
+          dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+          dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+          sources: asStringArray(args.sources),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
+          reportingCurrency:
+            typeof args.reporting_currency === 'string' ? args.reporting_currency : undefined,
+        });
+      }
+
+      case 'get_creative_fatigue': {
+        const scoped = enforceApiKeyDataScope(key, {
+          accounts: asStringArray(args.accounts),
+          clients: asStringArray(args.clients),
+        });
+        if (!scoped.ok) throw new McpPermissionError(scoped.error);
+
+        return attributionService.getCreativeFatigue({
+          datePreset: typeof args.date_preset === 'string' ? args.date_preset : 'last_30d',
+          dateFrom: typeof args.date_from === 'string' ? args.date_from : undefined,
+          dateTo: typeof args.date_to === 'string' ? args.date_to : undefined,
+          sources: asStringArray(args.sources),
+          accounts: scoped.accounts,
+          clients: scoped.clients,
+          minSpend: args.min_spend !== undefined ? Number(args.min_spend) : undefined,
+          limit: args.limit !== undefined ? Number(args.limit) : 30,
+        });
       }
 
       case 'query_metrics': {
