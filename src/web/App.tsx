@@ -6,7 +6,6 @@ import {
   Database,
   Layers,
   LayoutDashboard,
-  Lock,
   LogOut,
   Send,
   Settings,
@@ -27,6 +26,7 @@ import { AttributionPage } from './pages/AttributionPage';
 import { DashboardsPage } from './pages/DashboardsPage';
 import { AiDashboardsPage } from './pages/AiDashboardsPage';
 import { SharedDashboardPage } from './pages/SharedDashboardPage';
+import { PublicSite } from './pages/PublicSite';
 import { SourcesPage } from './pages/SourcesPage';
 import { ApiExplorerPage } from './pages/ApiExplorerPage';
 import { DestinationsPage } from './pages/DestinationsPage';
@@ -52,7 +52,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   ai_dashboards: {
     title: 'AI Dashboards',
-    subtitle: 'Design unlimited bespoke live UNO Data reports powered by your connected data and AI model',
+    subtitle: 'Design unlimited custom-built live UNO Data reports powered by your connected data and AI model',
   },
   dashboards: {
     title: 'UNO Data Studio',
@@ -261,6 +261,15 @@ const AdminApp: React.FC = () => {
     setLoginError(null);
     try {
       await api.login(passwordInput);
+      const currentPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      if (
+        ['/login', '/signin', '/platform', '/connectors', '/ai-mcp', '/attribution-overview', '/security'].includes(
+          currentPath
+        )
+      ) {
+        window.history.replaceState({}, '', '/');
+        setActiveTab('overview');
+      }
       setAuthState({ checked: true, passwordProtected: true, authenticated: true });
       setPasswordInput('');
       await loadAll();
@@ -271,6 +280,7 @@ const AdminApp: React.FC = () => {
 
   const handleLogout = async () => {
     await api.logout();
+    window.history.replaceState({}, '', '/');
     setAuthState((prev) => ({ ...prev, authenticated: false }));
   };
 
@@ -408,90 +418,12 @@ const AdminApp: React.FC = () => {
 
   if (authState.passwordProtected && !authState.authenticated) {
     return (
-      <div className="landing-page">
-        <header className="landing-header">
-          <div className="flex-between" style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}>
-            <a href="/" className="flex-row brand-home-link" aria-label="UNO Data Home">
-              <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
-              <div>
-                <div className="brand-title">UNO Data</div>
-                <div className="brand-sub">All Your Data In One Place</div>
-              </div>
-            </a>
-            <div className="flex-row" style={{ gap: 20, fontSize: 13.5 }}>
-              <a href="https://unomarketing.net" target="_blank" rel="noreferrer" style={{ color: 'var(--ink)' }}>
-                UNO Marketing
-              </a>
-              <a href="/privacy" style={{ color: 'var(--ink)' }}>
-                Privacy Policy
-              </a>
-              <a href="/terms" style={{ color: 'var(--ink)' }}>
-                Terms
-              </a>
-            </div>
-          </div>
-        </header>
-
-        <main className="landing-hero">
-          <div className="landing-grid">
-            <section>
-              <div className="eyebrow">UNO MARKETING CREATIVE</div>
-              <h1>
-                All Your Data <em>In One Place.</em>
-              </h1>
-              <p className="landing-lead">
-                UNO Data securely connects authorized read-only reporting accounts from{' '}
-                <strong>Google Analytics 4</strong>, <strong>Google Ads</strong>, <strong>Meta Ads</strong>,{' '}
-                <strong>TikTok Ads</strong>, <strong>LinkedIn Ads</strong>, <strong>Shopify</strong>,{' '}
-                <strong>Stripe</strong>, <strong>HubSpot</strong>, and <strong>Salesforce</strong> into one unified
-                reporting hub.
-              </p>
-              <div className="landing-glass">
-                <div className="mono" style={{ fontSize: 11.5, color: 'var(--teal-light)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                  How UNO Data Uses Authorized Data
-                </div>
-                <ul>
-                  <li>Reads campaign spend, impressions, clicks, sessions, conversions, and attributed revenue.</li>
-                  <li>Syncs blended reports to UNO Data dashboards, spreadsheets, SQL databases, and cloud warehouses.</li>
-                  <li>Encrypts all OAuth tokens at rest with AES-256-GCM; never sells or shares data with third parties.</li>
-                </ul>
-              </div>
-            </section>
-
-            <form className="login-card" onSubmit={handleLogin}>
-              <div>
-                <h2>Workspace Sign In</h2>
-                <p style={{ margin: 0, color: 'var(--taupe)', fontSize: 13 }}>
-                  Authorized UNO Marketing team access.
-                </p>
-              </div>
-              {loginError && <div className="badge badge-err">{loginError}</div>}
-              <div className="field-group">
-                <label className="field-label">Admin Password</label>
-                <input
-                  type="password"
-                  className="input"
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  autoFocus
-                  required
-                />
-              </div>
-              <button type="submit" className="btn btn-primary">
-                <Lock size={14} /> Sign In to Dashboard
-              </button>
-              <div style={{ fontSize: 12, color: 'var(--taupe)', textAlign: 'center' }}>
-                <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a>
-              </div>
-            </form>
-          </div>
-        </main>
-
-        <footer className="landing-footer">
-          © {new Date().getFullYear()} UNO Marketing Creative · All Your Data In One Place ·{' '}
-          <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a>
-        </footer>
-      </div>
+      <PublicSite
+        passwordInput={passwordInput}
+        onPasswordChange={setPasswordInput}
+        loginError={loginError}
+        onLogin={handleLogin}
+      />
     );
   }
 
@@ -512,11 +444,11 @@ const AdminApp: React.FC = () => {
             }
           }}
         >
-          <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
-          <div>
-            <div className="brand-title">UNO Data</div>
-            <div className="brand-sub">All Your Data In One Place</div>
-          </div>
+          <img
+            src="/uno-data-logo-dark.png"
+            alt="UNO Data — All Your Data In One Place"
+            className="sidebar-brand-lockup"
+          />
         </a>
 
         <div className="nav-section-label">Workspace</div>
