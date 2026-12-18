@@ -263,9 +263,18 @@ const AdminApp: React.FC = () => {
       await api.login(passwordInput);
       const currentPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
       if (
-        ['/login', '/signin', '/platform', '/connectors', '/ai-mcp', '/attribution-overview', '/security'].includes(
-          currentPath
-        )
+        [
+          '/login',
+          '/signin',
+          '/platform',
+          '/connectors',
+          '/reporting',
+          '/reports',
+          '/attribution-overview',
+          '/security',
+          '/privacy',
+          '/terms',
+        ].includes(currentPath)
       ) {
         window.history.replaceState({}, '', '/');
         setActiveTab('overview');

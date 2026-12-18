@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCurrency, formatNumber } from '../api';
 
 export interface ChartDataPoint {
@@ -22,13 +22,18 @@ interface Props {
   mode: ChartMode;
 }
 
-function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
+function buildSmoothPath(
+  coords: Array<{ x: number; y: number }>,
+  minY: number,
+  maxY: number
+): string {
   if (coords.length === 0) return '';
   if (coords.length === 1) return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
   if (coords.length === 2) {
     return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)} L${coords[1].x.toFixed(1)},${coords[1].y.toFixed(1)}`;
   }
 
+  const clamp = (v: number) => Math.min(maxY, Math.max(minY, v));
   let d = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
   for (let i = 0; i < coords.length - 1; i++) {
     const p0 = coords[Math.max(0, i - 1)];
@@ -37,9 +42,9 @@ function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
     const p3 = coords[Math.min(coords.length - 1, i + 2)];
 
     const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp1y = clamp(p1.y + (p2.y - p0.y) / 6);
     const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    const cp2y = clamp(p2.y - (p3.y - p1.y) / 6);
 
     d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
   }
@@ -58,12 +63,28 @@ function formatAxisTick(val: number, isCurrency: boolean): string {
 }
 
 export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(1120);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const width = 940;
-  const height = 264;
-  const pad = { top: 20, right: 62, bottom: 34, left: 62 };
-  const plotW = width - pad.left - pad.right;
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const update = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      if (next > 0) setContainerWidth(Math.max(460, next));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const width = containerWidth;
+  const height = 276;
+  const pad = { top: 20, right: 54, bottom: 34, left: 54 };
+  const plotW = Math.max(120, width - pad.left - pad.right);
   const plotH = height - pad.top - pad.bottom;
 
   const seriesMeta = useMemo(() => {
@@ -138,9 +159,11 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
 
     const pCoords = pts.map((p) => ({ x: p.x, y: p.y1 }));
     const sCoords = pts.map((p) => ({ x: p.x, y: p.y2 }));
-    const pPath = buildSmoothPath(pCoords);
-    const sPath = buildSmoothPath(sCoords);
-    const baseY = (pad.top + plotH).toFixed(1);
+    const minY = pad.top;
+    const maxY = pad.top + plotH;
+    const pPath = buildSmoothPath(pCoords, minY, maxY);
+    const sPath = buildSmoothPath(sCoords, minY, maxY);
+    const baseY = maxY.toFixed(1);
     const pArea =
       pts.length > 0
         ? `${pPath} L${pts[pts.length - 1].x.toFixed(1)},${baseY} L${pts[0].x.toFixed(1)},${baseY} Z`
@@ -165,7 +188,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
   }
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
-  const labelStep = Math.max(1, Math.floor(data.length / 6));
+  const targetLabels = Math.max(5, Math.min(10, Math.floor(plotW / 125)));
+  const labelStep = Math.max(1, Math.ceil(data.length / targetLabels));
   const hovered = hoverIdx !== null ? points[hoverIdx] : null;
   const fmtPrimary = seriesMeta.primaryCurrency ? formatCurrency : formatNumber;
   const fmtSecondary = seriesMeta.secondaryCurrency ? formatCurrency : formatNumber;
@@ -179,9 +203,11 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
     : '0';
 
   return (
-    <div className="chart-wrap">
+    <div className="chart-wrap" ref={wrapRef}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
+        width={width}
+        height={height}
         className="chart-svg"
         onMouseLeave={() => setHoverIdx(null)}
         role="img"
