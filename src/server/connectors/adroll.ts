@@ -4,29 +4,38 @@ import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from '
 const ADROLL_AUTH_URL = 'https://services.adroll.com/auth/authorize';
 const ADROLL_TOKEN_URL = 'https://services.adroll.com/auth/token';
 const ADROLL_GRAPHQL_URL = 'https://services.adroll.com/reporting/api/v1/query';
+const ADROLL_REST_API = 'https://services.adroll.com/api/v1';
 
 interface AdRollAuthContext {
   authHeader: string;
   apiKeyQuery?: string;
+  updatedCredentials?: Record<string, unknown>;
 }
 
 async function refreshAdRollToken(params: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-}): Promise<{ accessToken: string; refreshToken?: string }> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresIn?: number }> {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: params.refreshToken,
     client_id: params.clientId,
     client_secret: params.clientSecret,
   });
-  const res = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(ADROLL_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
-  return { accessToken: res.access_token, refreshToken: res.refresh_token };
+  const res = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+    ADROLL_TOKEN_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    }
+  );
+  return {
+    accessToken: res.access_token,
+    refreshToken: res.refresh_token,
+    expiresIn: res.expires_in,
+  };
 }
 
 async function adrollGraphql<T>(
@@ -61,12 +70,14 @@ async function adrollGraphql<T>(
 
 async function resolveAdRollAuth(
   credentials: Record<string, unknown>,
-  oauthCfg: { clientId?: string; clientSecret?: string }
+  oauthCfg: { clientId?: string; clientSecret?: string },
+  forceRefresh = false
 ): Promise<AdRollAuthContext> {
   const accessToken = String(credentials.accessToken || '').trim();
   const refreshToken = String(credentials.refreshToken || '').trim();
   const personalToken = String(credentials.personalAccessToken || '').trim();
   const apiKey = String(credentials.apiKey || '').trim();
+  const tokenExpiresAt = Number(credentials.tokenExpiresAt || 0);
 
   // Manual Personal Access Token + Consumer Key flow
   if (personalToken) {
@@ -76,22 +87,32 @@ async function resolveAdRollAuth(
     };
   }
 
-  // OAuth 2.0 Bearer flow (refresh automatically when refresh token + OAuth client credentials exist)
+  // NextRoll refresh tokens are SINGLE-USE and access tokens last 24h.
+  // Always reuse the stored access token while valid so we never burn the refresh token unnecessarily.
+  const isExpired = tokenExpiresAt > 0 && Date.now() >= tokenExpiresAt;
+  if (accessToken && !forceRefresh && !isExpired) {
+    return { authHeader: `Bearer ${accessToken}`, apiKeyQuery: apiKey || undefined };
+  }
+
   if (refreshToken && oauthCfg.clientId && oauthCfg.clientSecret) {
-    try {
-      const refreshed = await refreshAdRollToken({
-        clientId: oauthCfg.clientId,
-        clientSecret: oauthCfg.clientSecret,
-        refreshToken,
-      });
-      if (refreshed.accessToken) {
-        return { authHeader: `Bearer ${refreshed.accessToken}`, apiKeyQuery: apiKey || undefined };
-      }
-    } catch {
-      if (accessToken) {
-        return { authHeader: `Bearer ${accessToken}`, apiKeyQuery: apiKey || undefined };
-      }
-      throw new Error('Failed to refresh AdRoll OAuth token. Please reconnect AdRoll.');
+    const refreshed = await refreshAdRollToken({
+      clientId: oauthCfg.clientId,
+      clientSecret: oauthCfg.clientSecret,
+      refreshToken,
+    });
+    if (refreshed.accessToken) {
+      const nextExpiresAt = Date.now() + Math.max(300, Number(refreshed.expiresIn || 86400) - 300) * 1000;
+      const nextCreds: Record<string, unknown> = {
+        ...credentials,
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || refreshToken,
+        tokenExpiresAt: nextExpiresAt,
+      };
+      return {
+        authHeader: `Bearer ${refreshed.accessToken}`,
+        apiKeyQuery: apiKey || undefined,
+        updatedCredentials: nextCreds,
+      };
     }
   }
 
@@ -105,25 +126,57 @@ async function resolveAdRollAuth(
 async function listAdRollAdvertisables(
   auth: AdRollAuthContext
 ): Promise<Array<{ id: string; name: string; currency: string }>> {
-  const data = await adrollGraphql<{
-    organization?: {
-      current?: {
-        advertisables?: Array<{ eid?: string; name?: string }>;
+  // 1. Primary: NextRoll GraphQL Reporting API
+  try {
+    const data = await adrollGraphql<{
+      organization?: {
+        current?: {
+          advertisables?: Array<{ eid?: string; name?: string }>;
+        };
       };
-    };
-  }>(
-    auth,
-    'query AdvertisablesForUser { organization { current { advertisables { eid name } } } }'
-  );
+    }>(
+      auth,
+      'query AdvertisablesForUser { organization { current { advertisables { eid name } } } }'
+    );
 
-  const items = data.organization?.current?.advertisables || [];
-  return items
-    .filter((a): a is { eid: string; name?: string } => Boolean(a?.eid))
-    .map((a) => ({
-      id: a.eid,
-      name: a.name || `AdRoll ${a.eid}`,
-      currency: 'USD',
-    }));
+    const items = data.organization?.current?.advertisables || [];
+    if (items.length > 0) {
+      return items
+        .filter((a): a is { eid: string; name?: string } => Boolean(a?.eid))
+        .map((a) => ({
+          id: a.eid,
+          name: a.name || `AdRoll ${a.eid}`,
+          currency: 'USD',
+        }));
+    }
+  } catch (gqlErr) {
+    // 2. Fallback: Organization REST API (works even while Reporting API is still activating)
+    try {
+      const restUrl = auth.apiKeyQuery
+        ? `${ADROLL_REST_API}/organization/get_advertisables?apikey=${encodeURIComponent(auth.apiKeyQuery)}`
+        : `${ADROLL_REST_API}/organization/get_advertisables`;
+      const restRes = await fetchJsonWithRetry<{
+        results?: Array<{ eid?: string; name?: string }>;
+      }>(restUrl, {
+        headers: { Authorization: auth.authHeader, Accept: 'application/json' },
+      });
+      const restItems = restRes.results || [];
+      if (restItems.length > 0) {
+        return restItems
+          .filter((a): a is { eid: string; name?: string } => Boolean(a?.eid))
+          .map((a) => ({
+            id: a.eid,
+            name: a.name || `AdRoll ${a.eid}`,
+            currency: 'USD',
+          }));
+      }
+    } catch {
+      // Throw the primary GraphQL error so the user sees the clear auth/API message
+      throw gqlErr;
+    }
+  }
+
+  return [];
 }
 
 export const adrollConnector: ConnectorAdapter = {
@@ -156,12 +209,17 @@ export const adrollConnector: ConnectorAdapter = {
       client_secret: clientSecret,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(ADROLL_TOKEN_URL, {
+    const tokenRes = await fetchJsonWithRetry<{
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+    }>(ADROLL_TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
 
+    const tokenExpiresAt = Date.now() + Math.max(300, Number(tokenRes.expires_in || 86400) - 300) * 1000;
     let accountId: string | null = null;
     let accountName: string | null = null;
 
@@ -186,6 +244,7 @@ export const adrollConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        tokenExpiresAt,
         advertisableEid: accountId || '',
       },
     };
@@ -193,7 +252,7 @@ export const adrollConnector: ConnectorAdapter = {
 
   async discoverAccounts({ connection, config }) {
     if (connection.authMode === 'demo') return [];
-    const auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll);
+    const auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll, false);
     return listAdRollAdvertisables(auth);
   },
 
@@ -202,48 +261,71 @@ export const adrollConnector: ConnectorAdapter = {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    const auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll);
+    let auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll, false);
     let advertisableEid = String(
       connection.credentials.advertisableEid || connection.credentials.accountId || connection.accountId || ''
     ).trim();
 
     if (!advertisableEid) {
-      const list = await listAdRollAdvertisables(auth);
-      advertisableEid = list[0]?.id || '';
+      try {
+        const list = await listAdRollAdvertisables(auth);
+        advertisableEid = list[0]?.id || '';
+      } catch (err) {
+        if (String(err).includes('401') && connection.credentials.refreshToken) {
+          auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll, true);
+          const list = await listAdRollAdvertisables(auth);
+          advertisableEid = list[0]?.id || '';
+        } else {
+          throw err;
+        }
+      }
     }
     if (!advertisableEid) {
       throw new Error('AdRoll requires an Advertisable EID. Click Select Account / Configure to choose one.');
     }
 
     // 1. Fetch campaigns for the advertisable
-    const cmpData = await adrollGraphql<{
-      advertisable?: {
-        byEID?: {
-          eid?: string;
-          name?: string;
-          campaigns?: Array<{ eid?: string; name?: string; type?: string; channel?: string; status?: string }>;
+    const fetchCampaigns = (a: AdRollAuthContext) =>
+      adrollGraphql<{
+        advertisable?: {
+          byEID?: {
+            eid?: string;
+            name?: string;
+            campaigns?: Array<{ eid?: string; name?: string; type?: string; channel?: string; status?: string }>;
+          };
         };
-      };
-    }>(
-      auth,
-      `query CampaignsForAdvertisable($eid: String!) {
-        flags(enableProxyCampaigns: true)
-        advertisable {
-          byEID(advertisable: $eid) {
-            eid
-            name
-            campaigns { eid name type channel status }
+      }>(
+        a,
+        `query CampaignsForAdvertisable($eid: String!) {
+          flags(enableProxyCampaigns: true)
+          advertisable {
+            byEID(advertisable: $eid) {
+              eid
+              name
+              campaigns { eid name type channel status }
+            }
           }
-        }
-      }`,
-      { eid: advertisableEid }
-    );
+        }`,
+        { eid: advertisableEid }
+      );
+
+    let cmpData;
+    try {
+      cmpData = await fetchCampaigns(auth);
+    } catch (err) {
+      if (String(err).includes('401') && connection.credentials.refreshToken && !auth.updatedCredentials) {
+        auth = await resolveAdRollAuth(connection.credentials, config.oauth.adroll, true);
+        cmpData = await fetchCampaigns(auth);
+      } else {
+        throw err;
+      }
+    }
 
     const advName = cmpData.advertisable?.byEID?.name || connection.accountName || `AdRoll ${advertisableEid}`;
     const campaigns = (cmpData.advertisable?.byEID?.campaigns || []).filter(
       (c): c is { eid: string; name?: string; type?: string; channel?: string; status?: string } => Boolean(c?.eid)
     );
-    if (campaigns.length === 0) return { rows: [] };
+    if (campaigns.length === 0) return { rows: [], updatedCredentials: auth.updatedCredentials };
 
     const campaignMeta = new Map(campaigns.map((c) => [c.eid, c]));
     const rows: NormalizedMetricRow[] = [];
@@ -347,6 +429,6 @@ export const adrollConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows };
+    return { rows, updatedCredentials: auth.updatedCredentials };
   },
 };
