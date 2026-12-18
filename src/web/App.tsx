@@ -411,13 +411,13 @@ const AdminApp: React.FC = () => {
       <div className="landing-page">
         <header className="landing-header">
           <div className="flex-between" style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}>
-            <div className="flex-row">
+            <a href="/" className="flex-row brand-home-link" aria-label="UNO Data Home">
               <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
               <div>
                 <div className="brand-title">UNO Data</div>
                 <div className="brand-sub">All Your Data In One Place</div>
               </div>
-            </div>
+            </a>
             <div className="flex-row" style={{ gap: 20, fontSize: 13.5 }}>
               <a href="https://unomarketing.net" target="_blank" rel="noreferrer" style={{ color: 'var(--ink)' }}>
                 UNO Marketing
@@ -500,13 +500,24 @@ const AdminApp: React.FC = () => {
   return (
     <div className="app-shell">
       <aside className="sidebar" aria-label="Primary navigation">
-        <div className="sidebar-brand">
+        <a
+          href="/"
+          className="sidebar-brand"
+          title="Go to Overview"
+          aria-label="UNO Data Home"
+          onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              navigateToTab('overview');
+            }
+          }}
+        >
           <img src="/uno-data-logo.png" alt="UNO Data logo" className="brand-logo" />
           <div>
             <div className="brand-title">UNO Data</div>
             <div className="brand-sub">All Your Data In One Place</div>
           </div>
-        </div>
+        </a>
 
         <div className="nav-section-label">Workspace</div>
         <nav className="nav-list">
