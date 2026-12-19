@@ -1,4 +1,5 @@
 import type { Database } from './index.js';
+import { ensureReportingReader } from './reporting-reader.js';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS connections (
@@ -726,4 +727,8 @@ export async function runMigrations(db: Database): Promise<void> {
     );
     await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [bdMigId]);
   }
+
+  // Reporting views are dropped/recreated above (which wipes grants), so re-provision the
+  // read-only BI login (LOOKER_READER_PASSWORD) after every migration run.
+  await ensureReportingReader(db);
 }

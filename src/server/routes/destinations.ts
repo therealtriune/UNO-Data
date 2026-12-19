@@ -6,6 +6,7 @@ import { isConnectorId } from '../../shared/connectors.js';
 import type { ConnectorId, DatePreset, DestinationType, SyncMode } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import type { SyncEngine } from '../services/sync-engine.js';
+import { getReportingReaderStatus } from '../db/reporting-reader.js';
 
 const createDestSchema = z.object({
   type: z.enum(['google_sheets', 'postgres', 'bigquery', 'looker_studio']),
@@ -39,6 +40,10 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load Looker Studio bundle' });
     }
+  });
+
+  router.get('/looker-studio/reader', (_req, res) => {
+    res.json(getReportingReaderStatus());
   });
 
   router.post('/', requireWriteAccess(), async (req, res) => {

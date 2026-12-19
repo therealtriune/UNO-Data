@@ -55,11 +55,18 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
   const [lookerBundle, setLookerBundle] = useState<{ codeGs: string; manifestJson: string } | null>(null);
   const [lookerTab, setLookerTab] = useState<'code' | 'manifest'>('code');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [reader, setReader] = useState<{ enabled: boolean; user: string; views: string[]; reason?: string } | null>(
+    null
+  );
 
   useEffect(() => {
     void api
       .getLookerBundle()
       .then(setLookerBundle)
+      .catch(() => {});
+    void api
+      .getLookerReader()
+      .then(setReader)
       .catch(() => {});
   }, []);
 
@@ -277,6 +284,49 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
           </button>
         </div>
         <div className="panel-body">
+          <div
+            style={{
+              border: '1px solid var(--border, #e5e7eb)',
+              borderRadius: 12,
+              padding: '14px 16px',
+              marginBottom: 16,
+              background: reader?.enabled ? 'rgba(16,185,129,0.05)' : 'rgba(245,158,11,0.06)',
+            }}
+          >
+            <div className="flex-between" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+              <span className="field-label" style={{ margin: 0 }}>
+                Read-Only Reporting Login
+              </span>
+              <span className={`badge ${reader?.enabled ? 'badge-ok' : 'badge-warn'}`}>
+                {reader?.enabled ? 'Active' : 'Not active'}
+              </span>
+            </div>
+            {reader?.enabled ? (
+              <p className="panel-desc" style={{ margin: 0 }}>
+                Username <span className="mono">{reader.user}</span> with the password stored in{' '}
+                <span className="mono">LOOKER_READER_PASSWORD</span>. It can only read{' '}
+                {reader.views.map((v, i) => (
+                  <React.Fragment key={v}>
+                    {i > 0 ? ' and ' : ''}
+                    <span className="mono">{v}</span>
+                  </React.Fragment>
+                ))}
+                , nothing else. Use the public TCP proxy host and port (ending in{' '}
+                <span className="mono">.proxy.rlwy.net</span>), not the internal host.
+              </p>
+            ) : (
+              <p className="panel-desc" style={{ margin: 0 }}>
+                Add a <span className="mono">LOOKER_READER_PASSWORD</span> variable (12+ characters) to the app service
+                and redeploy to create the <span className="mono">{reader?.user || 'looker_reader'}</span> login.
+                {reader?.reason ? (
+                  <>
+                    {' '}
+                    Status: <span className="mono">{reader.reason}</span>
+                  </>
+                ) : null}
+              </p>
+            )}
+          </div>
           <div className="grid-2" style={{ gap: 12 }}>
             <div>
               <div className="field-label" style={{ marginBottom: 6 }}>

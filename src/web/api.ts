@@ -408,6 +408,10 @@ export const api = {
     request<{ runId: string; rowsProcessed: number }>(`/api/destinations/${id}/sync`, { method: 'POST' }),
   deleteDestination: (id: string) => request<{ ok: boolean }>(`/api/destinations/${id}`, { method: 'DELETE' }),
   getLookerBundle: () => request<{ codeGs: string; manifestJson: string }>('/api/destinations/looker-studio/bundle'),
+  getLookerReader: () =>
+    request<{ enabled: boolean; user: string; views: string[]; reason?: string }>(
+      '/api/destinations/looker-studio/reader'
+    ),
 
   listSchedules: () => request<{ schedules: ScheduleRecord[]; activeCronCount: number }>('/api/schedules'),
   listSyncRuns: (limit = 50) => request<{ runs: SyncRunRecord[] }>(`/api/schedules/runs?limit=${limit}`),
