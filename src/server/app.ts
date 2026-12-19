@@ -200,6 +200,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   <li><strong>Google Search Console (<code>https://www.googleapis.com/auth/webmasters.readonly</code>):</strong> Read-only organic search clicks, impressions, CTR, average position, and query/page breakdowns.</li>
   <li><strong>YouTube Analytics (<code>https://www.googleapis.com/auth/yt-analytics.readonly</code> &amp; <code>youtube.readonly</code>):</strong> Read-only channel and video performance metrics (views, watch time, engagements, subscriber changes, and audience demographics).</li>
   <li><strong>Google Business Profile &amp; Google Sheets (optional user-configured destinations):</strong> Read-only business location performance insights and user-initiated export of normalized reports to spreadsheets owned by the authorized user.</li>
+  <li><strong>Looker Studio Connector (<code>https://www.googleapis.com/auth/script.external_request</code>):</strong> Used solely by the UNO Data Apps Script community connector to send HTTPS requests exclusively to <code>https://data.unomarketing.net/</code> (enforced by <code>urlFetchWhitelist</code>) to authenticate the user via OAuth 2.0, load available platforms/accounts, and fetch marketing metrics into the user's Looker Studio reports.</li>
 </ul>
 <p>UNO Data does not access Gmail, Google Photos, Contacts, Calendar, or personally identifiable end-user website visitor records.</p>
 
