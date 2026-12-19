@@ -168,7 +168,6 @@ const PUBLIC_ONLY_PATHS = new Set([
   '/security',
   '/privacy',
   '/terms',
-  '/looker-studio',
 ]);
 
 function resolveSharedSlug(): string | null {
@@ -741,7 +740,8 @@ const WorkspaceApp: React.FC = () => {
     return null;
   }
 
-  if (!authState.authenticated) {
+  const isLookerStudioRoute = window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/looker-studio';
+  if (!authState.authenticated || isLookerStudioRoute) {
     return (
       <PublicSite
         googleAuthEnabled={authState.googleAuthEnabled}

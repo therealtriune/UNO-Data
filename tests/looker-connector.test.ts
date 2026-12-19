@@ -409,6 +409,13 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
       'https://lookerstudio.google.com/datasources/create?connectorId=AKfycbx1234567890abcdef'
     );
 
+    const pubStatus = await request(app).get('/api/public/looker-studio');
+    expect(pubStatus.status).toBe(200);
+    expect(pubStatus.body.configured).toBe(true);
+    expect(pubStatus.body.connectUrl).toBe(
+      'https://lookerstudio.google.com/datasources/create?connectorId=AKfycbx1234567890abcdef'
+    );
+
     const infoPage = await request(app).get('/looker-studio');
     expect(infoPage.status).toBe(200);
     expect(infoPage.text).toContain('UNO Data for Looker Studio');

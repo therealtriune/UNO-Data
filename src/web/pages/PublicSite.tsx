@@ -26,6 +26,7 @@ export type PublicPageId =
   | 'reporting'
   | 'attribution'
   | 'security'
+  | 'looker_studio'
   | 'login'
   | 'signup'
   | 'forgot'
@@ -40,6 +41,7 @@ const PUBLIC_PATHS: Record<PublicPageId, string> = {
   reporting: '/reporting',
   attribution: '/attribution-overview',
   security: '/security',
+  looker_studio: '/looker-studio',
   login: '/login',
   signup: '/signup',
   forgot: '/forgot-password',
@@ -64,6 +66,7 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/reporting' || path === '/reports') return 'reporting';
   if (path === '/attribution-overview') return 'attribution';
   if (path === '/security') return 'security';
+  if (path === '/looker-studio') return 'looker_studio';
   if (path === '/login' || path === '/signin') return 'login';
   if (path === '/signup' || path === '/register') return 'signup';
   if (path === '/forgot-password') return 'forgot';
@@ -395,6 +398,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const [connSearch, setConnSearch] = useState('');
   const [connCategory, setConnCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnectorId, setSelectedConnectorId] = useState<ConnectorId>('google_ads');
+  const [lookerConnectUrl, setLookerConnectUrl] = useState<string | null>(null);
 
   const navigate = (next: PublicPageId, customPath?: string) => {
     setPage(next);
@@ -407,6 +411,24 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
     setActionToken(resolveActionTokenFromQuery());
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (page !== 'looker_studio') return;
+    let active = true;
+    void fetch('/api/public/looker-studio')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { connectUrl?: string | null } | null) => {
+        if (active && d && typeof d.connectUrl === 'string') setLookerConnectUrl(d.connectUrl);
+      })
+      .catch(() => {});
+    if (window.location.hash) {
+      const target = document.getElementById(window.location.hash.slice(1));
+      if (target) setTimeout(() => target.scrollIntoView({ behavior: 'smooth' }), 60);
+    }
+    return () => {
+      active = false;
+    };
+  }, [page]);
 
   useEffect(() => {
     const onPop = () => {
@@ -2134,6 +2156,159 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
         </section>
       )}
 
+      {/* =================================================================== */}
+      {/* PAGE: LOOKER STUDIO CONNECTOR                                       */}
+      {/* =================================================================== */}
+      {page === 'looker_studio' && (
+        <main>
+          <section className="ps-subhero">
+            <div className="ps-container">
+              <div className="ps-kicker light"><i /><span>LOOKER STUDIO CONNECTOR</span></div>
+              <h1 className="ps-h1-sub">All your marketing data in <em>one Looker Studio source.</em></h1>
+              <p className="ps-hero-sub">
+                Connect Meta Ads, Google Ads, Google Analytics 4, Search Console, LinkedIn, TikTok, YouTube Analytics, and more into Looker Studio. Sign in once, choose one or multiple platforms (including all paid channels blended together) from dropdowns, and build reports with calculated rates that re-aggregate accurately.
+              </p>
+              <div className="ps-ls-actions">
+                {lookerConnectUrl ? (
+                  <a
+                    href={lookerConnectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ps-btn-coral-pill"
+                  >
+                    Open in Looker Studio <ExternalLink size={15} />
+                  </a>
+                ) : (
+                  <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('login')}>
+                    Sign In to UNO Data <ArrowRight size={15} />
+                  </button>
+                )}
+                {lookerConnectUrl && (
+                  <button type="button" className="ps-btn-ghost-pill" onClick={() => navigate('login')}>
+                    Workspace Sign In
+                  </button>
+                )}
+                <a href="#support" className="ps-btn-ghost-pill">
+                  Get Support
+                </a>
+              </div>
+              <div className="ps-subhero-stats mono">
+                <span>130+ NORMALIZED FIELDS</span>
+                <i />
+                <span>{CONNECTOR_LIST.length} NATIVE PLATFORMS</span>
+                <i />
+                <span>MULTI-CHANNEL BLENDING</span>
+                <i />
+                <span>INVITE-ONLY ACCESS</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="ps-section-white" id="setup">
+            <div className="ps-container">
+              <div className="ps-kicker dark"><i /><span>HOW TO CONNECT</span></div>
+              <h2 className="ps-h2">Up and running in three steps.</h2>
+              <div className="ps-pipeline-grid ps-pipeline-grid-3">
+                <div className="ps-pipe-step">
+                  <span className="mono">STEP 01</span>
+                  <h3>Authorize with UNO Data</h3>
+                  <p>Open the connector in Looker Studio, click Authorize, sign in with your invited UNO Data account, and approve workspace access.</p>
+                </div>
+                <div className="ps-pipe-step">
+                  <span className="mono">STEP 02</span>
+                  <h3>Pick platforms &amp; accounts</h3>
+                  <p>Select one platform, multiple platforms, or All paid ad platforms to blend paid channels in one source, then optionally narrow by client or account.</p>
+                </div>
+                <div className="ps-pipe-step">
+                  <span className="mono">STEP 03</span>
+                  <h3>Build your report</h3>
+                  <p>Click Connect. Date pickers, friendly field names, and calculated metrics (CTR, CPC, CPM, ROAS, CPL, CPA) work automatically across every grain.</p>
+                </div>
+              </div>
+              <div className="ps-ls-note">
+                <div>
+                  <strong>Account access (invite-only):</strong> UNO Data is currently invite-only for authorized agency teams and clients. Already invited? Sign in at{' '}
+                  <a href="/login">data.unomarketing.net</a>. Need access? Email{' '}
+                  <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> to request an invitation.
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="ps-section-stone" id="platforms">
+            <div className="ps-container">
+              <div className="ps-kicker dark"><i /><span>SUPPORTED PLATFORMS</span></div>
+              <h2 className="ps-h2">Blend any combination of connected sources.</h2>
+              <p style={{ margin: 0, maxWidth: 640, fontSize: 15, color: '#5C514B' }}>
+                Combine one or more paid, organic, analytics, commerce, or CRM sources inside a single Looker Studio data source. Select any platform below to inspect its schema.
+              </p>
+              <div className="ps-ls-platforms">
+                {CONNECTOR_LIST.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="ps-ls-platform-item"
+                    onClick={() => {
+                      setConnCategory('all');
+                      setSelectedConnectorId(c.id);
+                      navigate('connectors');
+                    }}
+                  >
+                    <PlatformIcon connectorId={c.id} size={20} />
+                    <span>
+                      {c.name}
+                      <span className="ps-ls-platform-cat">{c.category.replace('_', ' ')}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="ps-section-white" id="support">
+            <div className="ps-container">
+              <div className="ps-kicker dark"><i /><span>SUPPORT &amp; GOVERNANCE</span></div>
+              <h2 className="ps-h2">Troubleshooting, access, and policies.</h2>
+              <div className="ps-spec-table">
+                <div className="ps-st-row head mono">
+                  <span>TOPIC</span><span>WHAT TO CHECK</span><span>RESOLUTION</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>No data in a chart</strong>
+                  <span>Date Range or Filters</span>
+                  <span>Confirm the Looker Studio date range overlaps synced dates in UNO Data and that the chosen platform or account contains rows.</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Expired sign-in</strong>
+                  <span>Connector Authorization</span>
+                  <span>Open the data source in Looker Studio, click Reconnect, and approve UNO Data access again.</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>New metrics missing</strong>
+                  <span>Field Schema Cache</span>
+                  <span>Click Refresh fields in Looker Studio&apos;s data source field editor to pull the latest normalized field catalog.</span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Direct support</strong>
+                  <span>1-Business-Day Response</span>
+                  <span>
+                    Email <a href="mailto:orlando@unomarketing.net" style={{ color: '#1F6B5C', fontWeight: 600 }}>orlando@unomarketing.net</a> with your workspace name and a brief description of the issue.
+                  </span>
+                </div>
+                <div className="ps-st-row">
+                  <strong>Policies &amp; revocation</strong>
+                  <span>Same-Domain Governance</span>
+                  <span>
+                    Review our <a href="/privacy" style={{ color: '#1F6B5C', fontWeight: 600 }}>Privacy Policy</a> and{' '}
+                    <a href="/terms" style={{ color: '#1F6B5C', fontWeight: 600 }}>Terms of Service</a> for data handling and access revocation details.
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      )}
+
       <footer className="ps-footer">
         <div className="ps-container">
           <div className="ps-footer-grid">
@@ -2173,6 +2348,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <button type="button" onClick={() => { setConnCategory('commerce'); navigate('connectors'); }}>Commerce &amp; Revenue</button>
               <button type="button" onClick={() => { setConnCategory('crm'); navigate('connectors'); }}>CRM &amp; Call Tracking</button>
               <button type="button" onClick={() => { setConnCategory('all'); navigate('connectors'); }}>All {CONNECTOR_LIST.length} Connectors</button>
+              <button type="button" onClick={() => navigate('looker_studio')}>Looker Studio</button>
             </div>
 
             <div className="ps-footer-col">
