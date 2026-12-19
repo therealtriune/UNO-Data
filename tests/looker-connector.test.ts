@@ -408,5 +408,14 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
     expect(set.body.connectUrl).toBe(
       'https://lookerstudio.google.com/datasources/create?connectorId=AKfycbx1234567890abcdef'
     );
+
+    const infoPage = await request(app).get('/looker-studio');
+    expect(infoPage.status).toBe(200);
+    expect(infoPage.text).toContain('UNO Data for Looker Studio');
+    expect(infoPage.text).toContain('/privacy');
+    expect(infoPage.text).toContain('/terms');
+    expect(infoPage.text).toContain('id="support"');
+    expect(infoPage.text).toContain('invite-only');
+    expect(infoPage.text).not.toMatch(/PostgreSQL|Railway|Windsor|Supermetrics|AES-256|\/mcp/i);
   });
 });

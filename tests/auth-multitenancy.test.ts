@@ -540,5 +540,46 @@ describe('Multi-Tenant Auth, Workspaces, RBAC, Client Portals & Super Admin', ()
     expect(stillIntact.status).toBe(200);
     expect(stillIntact.body.connections).toHaveLength(1);
     expect(stillIntact.body.connections[0].name).toBe('Legacy UNO Meta Account');
+
+    // Non-super-admin cannot rename a workspace
+    const aliceLogin2 = await request(app).post('/api/auth/login').send({
+      email: 'alice@agency-a.com',
+      password: 'ResetPassword789!',
+    });
+    const aliceCookie2 = extractCookie(aliceLogin2);
+    const renameForbidden = await request(app)
+      .patch('/api/super-admin/workspaces/ws_default')
+      .set('Cookie', aliceCookie2)
+      .send({ name: 'Hijacked Name' });
+    expect(renameForbidden.status).toBe(403);
+
+    // Super Admin validation checks + valid rename persisting in overview & auth
+    const renameBlank = await request(app)
+      .patch('/api/super-admin/workspaces/ws_default')
+      .set('Cookie', founderCookie)
+      .send({ name: '   ' });
+    expect(renameBlank.status).toBe(400);
+
+    const renameMissing = await request(app)
+      .patch('/api/super-admin/workspaces/ws_does_not_exist')
+      .set('Cookie', founderCookie)
+      .send({ name: 'Ghost' });
+    expect(renameMissing.status).toBe(404);
+
+    const renameOk = await request(app)
+      .patch('/api/super-admin/workspaces/ws_default')
+      .set('Cookie', founderCookie)
+      .send({ name: 'UNO Marketing Global' });
+    expect(renameOk.status).toBe(200);
+    expect(renameOk.body.ok).toBe(true);
+    expect(renameOk.body.workspace.name).toBe('UNO Marketing Global');
+    expect(renameOk.body.auth.activeWorkspace.name).toBe('UNO Marketing Global');
+
+    // Restore original name
+    const renameRestore = await request(app)
+      .patch('/api/super-admin/workspaces/ws_default')
+      .set('Cookie', founderCookie)
+      .send({ name: 'UNO Marketing HQ' });
+    expect(renameRestore.status).toBe(200);
   });
 });

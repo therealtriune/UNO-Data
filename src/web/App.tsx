@@ -168,6 +168,7 @@ const PUBLIC_ONLY_PATHS = new Set([
   '/security',
   '/privacy',
   '/terms',
+  '/looker-studio',
 ]);
 
 function resolveSharedSlug(): string | null {

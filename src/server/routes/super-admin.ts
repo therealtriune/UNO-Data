@@ -9,6 +9,11 @@ const updateUserAdminSchema = z.object({
   emailVerified: z.boolean().optional(),
 });
 
+const updateWorkspaceAdminSchema = z.object({
+  name: z.string().trim().min(1, 'Workspace name is required').max(120),
+  brandColor: z.string().trim().max(24).nullable().optional(),
+});
+
 export function createSuperAdminRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
   router.use(requireSuperAdmin());
@@ -19,6 +24,26 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
       return res.json(data);
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load super-admin overview' });
+    }
+  });
+
+  router.patch('/workspaces/:id', async (req, res) => {
+    try {
+      const parsed = updateWorkspaceAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid workspace name.' });
+      }
+      const updated = await repo.auth.updateWorkspace(req.params.id, {
+        name: parsed.data.name,
+        ...(parsed.data.brandColor !== undefined ? { brandColor: parsed.data.brandColor } : {}),
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Workspace not found.' });
+      }
+      const status = await buildAuthStatus(req, repo, config);
+      return res.json({ ok: true, workspace: updated, auth: status });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to rename workspace' });
     }
   });
 

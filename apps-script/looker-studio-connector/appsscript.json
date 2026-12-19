@@ -22,17 +22,47 @@
     "logoUrl": "https://data.unomarketing.net/uno-data-logo.png",
     "company": "UNO Marketing Creative",
     "companyUrl": "https://unomarketing.net",
-    "addonUrl": "https://data.unomarketing.net",
-    "supportUrl": "https://data.unomarketing.net",
+    "addonUrl": "https://data.unomarketing.net/looker-studio",
+    "supportUrl": "https://data.unomarketing.net/looker-studio#support",
     "privacyPolicyUrl": "https://data.unomarketing.net/privacy",
     "termsOfServiceUrl": "https://data.unomarketing.net/terms",
     "shortDescription": "Meta, Google, LinkedIn, TikTok and more in one connector.",
-    "description": "All your marketing data in one place. Sign in, pick platforms and accounts from dropdowns, and report on Meta Ads, Google Ads, LinkedIn, TikTok, GA4 and more, including every paid channel blended in one data source.",
+    "description": "All your marketing data in one place. Sign in with your UNO Data account, pick one or more platforms (including all paid ad channels blended together) and accounts from dropdowns, and build reports across Meta Ads, Google Ads, Google Analytics, Search Console, LinkedIn, TikTok, Microsoft Ads, YouTube Analytics, Pinterest, Reddit, Snapchat, Amazon Ads, Shopify, Stripe, HubSpot, Salesforce, CallRail, and more.",
     "authType": [
       "OAUTH2"
     ],
     "feeType": [
       "FREE"
+    ],
+    "sources": [
+      "META_ADS",
+      "FACEBOOK_ADS",
+      "FACEBOOK_INSIGHTS",
+      "INSTAGRAM",
+      "GOOGLE_ADWORDS",
+      "GOOGLE_ANALYTICS",
+      "GOOGLE_SEARCH_CONSOLE",
+      "GOOGLE_MY_BUSINESS",
+      "YOUTUBE_ANALYTICS",
+      "LINKEDIN_ADS",
+      "LINKEDIN_ANALYTICS",
+      "MICROSOFT_ADS",
+      "TIKTOK_ADS",
+      "PINTEREST_ADS",
+      "REDDIT_ADS",
+      "SNAPCHAT_MARKETING",
+      "AMAZON_ADS",
+      "APPLE_SEARCH_ADS",
+      "ADROLL",
+      "STACKADAPT",
+      "CALLRAIL",
+      "SHOPIFY",
+      "WOOCOMMERCE",
+      "STRIPE",
+      "HUBSPOT",
+      "SALESFORCE",
+      "KLAVIYO",
+      "MAILCHIMP"
     ]
   }
 }

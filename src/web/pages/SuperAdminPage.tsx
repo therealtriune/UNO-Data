@@ -4,9 +4,11 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   Layers,
   LayoutDashboard,
+  Pencil,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -47,6 +49,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SuperAdminWorkspaceRow | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [editingWsId, setEditingWsId] = useState<string | null>(null);
+  const [editingWsName, setEditingWsName] = useState('');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -94,6 +98,31 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
       onToast(`Now inspecting workspace "${name}".`, 'success');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to switch workspace', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveRenameWorkspace = async (ws: SuperAdminWorkspaceRow) => {
+    const trimmed = editingWsName.trim();
+    if (!trimmed) {
+      onToast('Workspace name cannot be empty.', 'error');
+      return;
+    }
+    if (trimmed === ws.name) {
+      setEditingWsId(null);
+      return;
+    }
+    setBusyId(ws.id);
+    try {
+      const res = await api.superAdminRenameWorkspace(ws.id, trimmed);
+      onAuthUpdated(res.auth);
+      onToast(`Renamed workspace to "${res.workspace.name}".`, 'success');
+      setEditingWsId(null);
+      setEditingWsName('');
+      await loadOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to rename workspace', 'error');
     } finally {
       setBusyId(null);
     }
@@ -255,11 +284,75 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                           className="channel-dot"
                           style={{ background: isPrimary ? '#1F6B5C' : '#FA6F61' }}
                         />
-                        <div>
-                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span>{w.name}</span>
-                            {isPrimary && <span className="badge badge-ok">Primary</span>}
-                          </div>
+                        <div style={{ minWidth: 0 }}>
+                          {editingWsId === w.id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleSaveRenameWorkspace(w);
+                              }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                            >
+                              <input
+                                type="text"
+                                className="input"
+                                value={editingWsName}
+                                onChange={(e) => setEditingWsName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingWsId(null);
+                                    setEditingWsName('');
+                                  }
+                                }}
+                                aria-label={`Rename ${w.name}`}
+                                maxLength={120}
+                                autoFocus
+                                disabled={busyId === w.id}
+                                style={{ height: 30, fontSize: 13, padding: '0 8px', width: 200 }}
+                              />
+                              <button
+                                type="submit"
+                                className="btn btn-primary btn-sm"
+                                disabled={busyId === w.id}
+                                title="Save workspace name"
+                                style={{ height: 30, padding: '0 8px' }}
+                              >
+                                <Check size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={busyId === w.id}
+                                title="Cancel rename"
+                                onClick={() => {
+                                  setEditingWsId(null);
+                                  setEditingWsName('');
+                                }}
+                                style={{ height: 30, padding: '0 8px' }}
+                              >
+                                <X size={13} />
+                              </button>
+                            </form>
+                          ) : (
+                            <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>{w.name}</span>
+                              {isPrimary && <span className="badge badge-ok">Primary</span>}
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={busyId === w.id}
+                                title={`Rename ${w.name}`}
+                                aria-label={`Rename ${w.name}`}
+                                onClick={() => {
+                                  setEditingWsId(w.id);
+                                  setEditingWsName(w.name);
+                                }}
+                                style={{ padding: '2px 5px', height: 22, color: 'var(--ink-muted)' }}
+                              >
+                                <Pencil size={12} />
+                              </button>
+                            </div>
+                          )}
                           <div className="muted mono" style={{ fontSize: 11.5, marginTop: 1 }}>{w.slug}</div>
                         </div>
                       </div>

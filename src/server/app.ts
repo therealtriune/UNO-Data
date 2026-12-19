@@ -240,13 +240,166 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     res.type('html').send(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Terms of Service — UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1a1917;background:#f7f5f0}h1{font-size:26px}</style>
+<title>Terms of Service - UNO Data</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1A1917;background:#FBF1E7}h1{font-size:26px}</style>
 </head>
 <body>
-<h1>Terms of Service — UNO Data</h1>
-<p>UNO Data is an internal, self-hosted data integration tool operated by UNO Marketing Creative for authorized team members and connected client accounts. Use is restricted to authorized personnel.</p>
+<h1>Terms of Service - UNO Data</h1>
+<p>UNO Data is an internal, invite-only marketing analytics platform operated by UNO Marketing Creative for authorized team members and connected client accounts. Use is restricted to authorized personnel.</p>
 </body></html>`);
+  });
+
+  app.get('/looker-studio', (_req, res) => {
+    const deploymentId = (process.env.LOOKER_CONNECTOR_DEPLOYMENT_ID || '').trim();
+    const valid = /^[A-Za-z0-9_-]{10,200}$/.test(deploymentId);
+    const connectUrl = valid
+      ? `https://lookerstudio.google.com/datasources/create?connectorId=${encodeURIComponent(deploymentId)}`
+      : null;
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>UNO Data for Looker Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;background:#FBF1E7;color:#241C1A;line-height:1.6;-webkit-font-smoothing:antialiased}
+  header{position:sticky;top:0;height:68px;background:#FFFFFFE8;backdrop-filter:blur(12px);border-bottom:1px solid #241C1A17;display:flex;align-items:center;justify-content:space-between;padding:0 28px;z-index:10}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#1C1613;font-weight:700;font-size:16px}
+  .brand img{width:28px;height:28px;border-radius:7px}
+  nav{display:flex;align-items:center;gap:18px}
+  nav a{font-size:14px;color:#594C46;text-decoration:none;font-weight:500}
+  nav a:hover{color:#1C1613}
+  .btn{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;border-radius:100px;font-size:14px;font-weight:600;text-decoration:none;transition:background .15s}
+  .btn-primary{background:#FA6F61;color:#FFFFFF}
+  .btn-primary:hover{background:#E85A4C}
+  .btn-secondary{background:#FFFCF8;color:#1C1613;border:1px solid #241C1A24}
+  .btn-secondary:hover{background:#F4E7DA}
+  main{max-width:880px;margin:0 auto;padding:56px 24px 72px}
+  .eyebrow{font-family:'IBM Plex Mono',monospace;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#1F6B5C;font-weight:500;margin-bottom:12px}
+  h1{font-family:'Fraunces',Georgia,serif;font-size:40px;line-height:1.15;margin:0 0 16px;color:#1C1613;letter-spacing:-.02em}
+  h2{font-family:'Fraunces',Georgia,serif;font-size:24px;margin:0 0 12px;color:#1C1613}
+  .lead{font-size:17px;color:#594C46;max-width:680px;margin:0 0 28px}
+  .cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:44px}
+  .card{background:#FFFCF8;border:1px solid #241C1A17;border-radius:16px;padding:28px;margin-bottom:20px;box-shadow:0 12px 28px #241C1A0D}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:16px}
+  .step{background:#FBF1E7;border:1px solid #241C1A14;border-radius:12px;padding:18px}
+  .step-num{width:26px;height:26px;border-radius:999px;background:#FA6F61;color:#FFFFFF;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px}
+  .step h3{font-size:15px;margin:0 0 6px;color:#1C1613}
+  .step p{font-size:13.5px;color:#594C46;margin:0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chip{font-size:12.5px;font-weight:500;background:#F4E7DA;color:#2A211D;padding:6px 12px;border-radius:100px;border:1px solid #241C1A12}
+  .note{background:#1F6B5C14;border:1px solid #1F6B5C2E;border-radius:12px;padding:16px 18px;font-size:14px;color:#1C1613;margin-top:16px}
+  footer{border-top:1px solid #241C1A17;padding:24px;text-align:center;font-size:13px;color:#6E625B}
+  footer a{color:#1F6B5C;text-decoration:none;margin:0 10px}
+  footer a:hover{text-decoration:underline}
+  code{font-family:'IBM Plex Mono',monospace;font-size:12.5px;background:#F4E7DA;padding:2px 6px;border-radius:5px}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <img src="/uno-data-logo.png" alt="UNO Data" />
+    <span>UNO Data</span>
+  </a>
+  <nav>
+    <a href="#setup">Setup</a>
+    <a href="#platforms">Platforms</a>
+    <a href="#support">Support</a>
+    <a class="btn btn-primary" href="/">Sign In</a>
+  </nav>
+</header>
+<main>
+  <div class="eyebrow">Looker Studio Community Connector</div>
+  <h1>All your marketing data in one Looker Studio source.</h1>
+  <p class="lead">Connect Meta Ads, Google Ads, Google Analytics 4, Search Console, LinkedIn, TikTok, YouTube Analytics, and more into Looker Studio. Sign in once, choose one or multiple channels from dropdowns, and build reports with calculated rates that aggregate accurately at every grain.</p>
+  <div class="cta-row">
+    ${connectUrl ? `<a class="btn btn-primary" href="${connectUrl}" target="_blank" rel="noopener noreferrer">Open in Looker Studio</a>` : ''}
+    <a class="btn ${connectUrl ? 'btn-secondary' : 'btn-primary'}" href="/">Open UNO Data</a>
+    <a class="btn btn-secondary" href="#support">Get Support</a>
+  </div>
+
+  <section class="card" id="setup">
+    <h2>How to connect</h2>
+    <p style="margin:0;color:#594C46;font-size:14.5px">No query strings, copy-pasted tokens, or spreadsheet exports required.</p>
+    <div class="steps">
+      <div class="step">
+        <span class="step-num">1</span>
+        <h3>Authorize with UNO Data</h3>
+        <p>Open the connector in Looker Studio, click <strong>Authorize</strong>, sign in with your invited UNO Data account, and approve workspace access.</p>
+      </div>
+      <div class="step">
+        <span class="step-num">2</span>
+        <h3>Pick platforms &amp; accounts</h3>
+        <p>Select one platform, multiple platforms, or <strong>All paid ad platforms</strong> to blend paid channels in a single source, then optionally filter by client or account.</p>
+      </div>
+      <div class="step">
+        <span class="step-num">3</span>
+        <h3>Build your report</h3>
+        <p>Click <strong>Connect</strong>. Date pickers, friendly field names, and calculated metrics (CTR, CPC, CPM, ROAS, CPL, CPA) work out of the box.</p>
+      </div>
+    </div>
+    <div class="note">
+      <strong>Account access (invite-only):</strong> UNO Data is currently invite-only for authorized agency teams and clients. Already invited? Sign in at <a href="/">data.unomarketing.net</a>. Need access? Contact your account manager or email <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> to request an invitation.
+    </div>
+  </section>
+
+  <section class="card" id="platforms">
+    <h2>Supported platforms</h2>
+    <p style="margin:0;color:#594C46;font-size:14.5px">Combine any subset of connected platforms inside a single Looker Studio data source, with over 130 normalized dimensions and metrics.</p>
+    <div class="chips">
+      <span class="chip">Meta Ads</span>
+      <span class="chip">Meta Organic (FB &amp; IG)</span>
+      <span class="chip">Google Ads</span>
+      <span class="chip">Google Analytics 4</span>
+      <span class="chip">Google Search Console</span>
+      <span class="chip">Google Business Profile</span>
+      <span class="chip">YouTube Analytics</span>
+      <span class="chip">LinkedIn Ads</span>
+      <span class="chip">LinkedIn Organic</span>
+      <span class="chip">Microsoft Ads</span>
+      <span class="chip">TikTok Ads</span>
+      <span class="chip">Pinterest Ads</span>
+      <span class="chip">Reddit Ads</span>
+      <span class="chip">Snapchat Ads</span>
+      <span class="chip">Amazon Ads</span>
+      <span class="chip">Apple Search Ads</span>
+      <span class="chip">AdRoll</span>
+      <span class="chip">StackAdapt</span>
+      <span class="chip">CallRail</span>
+      <span class="chip">Shopify</span>
+      <span class="chip">WooCommerce</span>
+      <span class="chip">Stripe</span>
+      <span class="chip">HubSpot</span>
+      <span class="chip">Salesforce</span>
+      <span class="chip">Klaviyo</span>
+      <span class="chip">Mailchimp</span>
+    </div>
+  </section>
+
+  <section class="card" id="support">
+    <h2>Support &amp; Troubleshooting</h2>
+    <p style="margin:0 0 12px;color:#594C46;font-size:14.5px">Need help connecting a report, refreshing fields, or requesting workspace access?</p>
+    <ul style="margin:0 0 14px;padding-left:20px;font-size:14.5px;color:#2A211D">
+      <li><strong>No data in a chart:</strong> Confirm the selected date range overlaps synced dates in UNO Data and that the selected platform/account has connected rows.</li>
+      <li><strong>Expired sign-in:</strong> Open the data source in Looker Studio, click <strong>Reconnect</strong>, and approve UNO Data access again.</li>
+      <li><strong>Missing newly added metrics:</strong> Click <strong>Refresh fields</strong> in Looker Studio's data source field editor to pull the latest catalog.</li>
+      <li><strong>Direct assistance:</strong> Email <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> with your workspace name and a brief description of the issue. We respond within one business day.</li>
+    </ul>
+    <p style="margin:0;font-size:13.5px;color:#594C46">Review our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a> for details on data handling, security, and access revocation.</p>
+  </section>
+</main>
+<footer>
+  <span>UNO Data</span>
+  <a href="/privacy">Privacy Policy</a>
+  <a href="/terms">Terms of Service</a>
+  <a href="#support">Support</a>
+</footer>
+</body>
+</html>`);
   });
 
   // Auth routes (public, with brute-force rate limits on login, signup, and password reset)

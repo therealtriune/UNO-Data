@@ -213,6 +213,11 @@ export const api = {
       `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}/switch`,
       { method: 'POST' }
     ),
+  superAdminRenameWorkspace: (workspaceId: string, name: string) =>
+    request<{ ok: boolean; workspace: { id: string; name: string }; auth: AuthStatusResponse }>(
+      `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: 'PATCH', body: JSON.stringify({ name }) }
+    ),
   superAdminDeleteWorkspace: (workspaceId: string) =>
     request<{ ok: boolean; deletedWorkspaceId: string; auth: AuthStatusResponse }>(
       `/api/super-admin/workspaces/${encodeURIComponent(workspaceId)}`,
