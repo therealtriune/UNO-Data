@@ -25,6 +25,15 @@ interface SuperAdminPageProps {
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
+function initialsFor(name: string, email: string): string {
+  const base = (name || email || 'U').trim();
+  const parts = base.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return base.slice(0, 2).toUpperCase();
+}
+
 export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   auth,
   onWorkspaceSwitched,
@@ -141,43 +150,66 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       {/* PLATFORM KPI STRIP */}
       <div className="sa-kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label"><Users size={14} /> Total Users</div>
-          <div className="kpi-value">{data ? data.totals.users.toLocaleString() : '...'}</div>
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-head">
+            <span className="sa-kpi-label">Total Users</span>
+            <span className="sa-kpi-icon"><Users size={14} /></span>
+          </div>
+          <div className="sa-kpi-val">{data ? data.totals.users.toLocaleString() : '...'}</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><Building2 size={14} /> Workspaces</div>
-          <div className="kpi-value">{data ? data.totals.workspaces.toLocaleString() : '...'}</div>
+
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-head">
+            <span className="sa-kpi-label">Workspaces</span>
+            <span className="sa-kpi-icon"><Building2 size={14} /></span>
+          </div>
+          <div className="sa-kpi-val">{data ? data.totals.workspaces.toLocaleString() : '...'}</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><Layers size={14} /> Connected Sources</div>
-          <div className="kpi-value">{data ? data.totals.connections.toLocaleString() : '...'}</div>
+
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-head">
+            <span className="sa-kpi-label">Connected Sources</span>
+            <span className="sa-kpi-icon"><Layers size={14} /></span>
+          </div>
+          <div className="sa-kpi-val">{data ? data.totals.connections.toLocaleString() : '...'}</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><LayoutDashboard size={14} /> Dashboards</div>
-          <div className="kpi-value">{data ? data.totals.dashboards.toLocaleString() : '...'}</div>
+
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-head">
+            <span className="sa-kpi-label">Dashboards</span>
+            <span className="sa-kpi-icon"><LayoutDashboard size={14} /></span>
+          </div>
+          <div className="sa-kpi-val">{data ? data.totals.dashboards.toLocaleString() : '...'}</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><Activity size={14} /> Active Sessions</div>
-          <div className="kpi-value">{data ? data.totals.activeSessions.toLocaleString() : '...'}</div>
+
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-head">
+            <span className="sa-kpi-label">Active Sessions</span>
+            <span className="sa-kpi-icon"><Activity size={14} /></span>
+          </div>
+          <div className="sa-kpi-val">{data ? data.totals.activeSessions.toLocaleString() : '...'}</div>
         </div>
       </div>
 
-      {/* ALL WORKSPACES TABLE */}
-      <section className="card">
-        <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Building2 size={17} /> All Workspaces ({filteredWorkspaces.length})
-            </h2>
-            <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-              Inspect or remove any non-primary workspace across the platform.
-            </p>
+      {/* ALL WORKSPACES PANEL */}
+      <section className="panel-elevated">
+        <div className="panel-header-rich">
+          <div className="panel-header-left">
+            <div className="panel-icon-box">
+              <Building2 size={17} />
+            </div>
+            <div>
+              <h2 className="panel-title">All Workspaces ({filteredWorkspaces.length})</h2>
+              <p className="panel-desc">
+                Inspect or remove any non-primary workspace across the platform.
+              </p>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <div className="sa-search-box">
               <Search size={14} />
               <input
@@ -187,23 +219,28 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 onChange={(e) => setWsQuery(e.target.value)}
               />
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadOverview()} disabled={loading}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void loadOverview()}
+              disabled={loading}
+            >
               <RefreshCw size={13} /> Refresh
             </button>
           </div>
         </div>
 
-        <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table className="table">
+        <div className="table-wrap">
+          <table className="data-table-pro">
             <thead>
               <tr>
                 <th>Workspace</th>
                 <th>Owner</th>
-                <th>Members</th>
-                <th>Sources</th>
-                <th>Dashboards</th>
+                <th className="num">Members</th>
+                <th className="num">Sources</th>
+                <th className="num">Dashboards</th>
                 <th>Created</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th className="num">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -213,31 +250,37 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 return (
                   <tr key={w.id}>
                     <td>
-                      <div style={{ fontWeight: 600 }}>
-                        {w.name}
-                        {isPrimary && (
-                          <span className="badge badge-ok" style={{ marginLeft: 8 }}>Primary</span>
-                        )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <span
+                          className="channel-dot"
+                          style={{ background: isPrimary ? '#1F6B5C' : '#FA6F61' }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span>{w.name}</span>
+                            {isPrimary && <span className="badge badge-ok">Primary</span>}
+                          </div>
+                          <div className="muted mono" style={{ fontSize: 11.5, marginTop: 1 }}>{w.slug}</div>
+                        </div>
                       </div>
-                      <div className="muted mono" style={{ fontSize: 11 }}>{w.slug}</div>
                     </td>
                     <td>
                       {w.ownerEmail ? (
-                        <>
-                          <div style={{ fontSize: 13, fontWeight: 500 }}>{w.ownerName || 'Owner'}</div>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{w.ownerName || 'Owner'}</div>
                           <div className="muted" style={{ fontSize: 12 }}>{w.ownerEmail}</div>
-                        </>
+                        </div>
                       ) : (
                         <span className="badge badge-warn">Unclaimed</span>
                       )}
                     </td>
-                    <td>{w.memberCount}</td>
-                    <td>{w.connectionCount}</td>
-                    <td>{w.dashboardCount}</td>
-                    <td className="muted" style={{ fontSize: 12 }}>
+                    <td className="num" style={{ fontWeight: 500 }}>{w.memberCount}</td>
+                    <td className="num" style={{ fontWeight: 500 }}>{w.connectionCount}</td>
+                    <td className="num" style={{ fontWeight: 500 }}>{w.dashboardCount}</td>
+                    <td className="mono muted" style={{ fontSize: 12 }}>
                       {new Date(w.createdAt).toLocaleDateString()}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="num">
                       <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                         {isActive ? (
                           <span className="badge badge-ok">Active</span>
@@ -274,7 +317,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
               })}
               {!loading && filteredWorkspaces.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 20 }}>
+                  <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 32 }}>
                     No matching workspaces found.
                   </td>
                 </tr>
@@ -284,17 +327,21 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
         </div>
       </section>
 
-      {/* ALL USERS TABLE */}
-      <section className="card">
-        <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Users size={17} /> Registered Accounts ({filteredUsers.length})
-            </h2>
-            <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-              Manage user verification and platform Super Admin privileges.
-            </p>
+      {/* REGISTERED ACCOUNTS PANEL */}
+      <section className="panel-elevated">
+        <div className="panel-header-rich">
+          <div className="panel-header-left">
+            <div className="panel-icon-box ink">
+              <Users size={17} />
+            </div>
+            <div>
+              <h2 className="panel-title">Registered Accounts ({filteredUsers.length})</h2>
+              <p className="panel-desc">
+                Manage email verification and platform Super Admin privileges.
+              </p>
+            </div>
           </div>
+
           <div className="sa-search-box">
             <Search size={14} />
             <input
@@ -306,16 +353,16 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           </div>
         </div>
 
-        <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table className="table">
+        <div className="table-wrap">
+          <table className="data-table-pro">
             <thead>
               <tr>
                 <th>User</th>
-                <th>Auth</th>
+                <th>Authentication</th>
                 <th>Status</th>
-                <th>Workspaces</th>
+                <th className="num">Workspaces</th>
                 <th>Last Login</th>
-                <th style={{ textAlign: 'right' }}>Controls</th>
+                <th className="num">Controls</th>
               </tr>
             </thead>
             <tbody>
@@ -324,13 +371,21 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 return (
                   <tr key={u.id}>
                     <td>
-                      <div style={{ fontWeight: 600 }}>
-                        {u.name} {isSelf && <span className="muted" style={{ fontWeight: 400 }}>(You)</span>}
+                      <div className="user-cell">
+                        <span className={`user-avatar-circle ${u.isSuperAdmin ? 'teal' : ''}`}>
+                          {initialsFor(u.name, u.email)}
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>
+                            {u.name}{' '}
+                            {isSelf && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>(You)</span>}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12 }}>{u.email}</div>
+                        </div>
                       </div>
-                      <div className="muted" style={{ fontSize: 12 }}>{u.email}</div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {u.hasGoogle && <span className="badge badge-neutral">Google</span>}
                         {u.hasPassword && <span className="badge badge-neutral">Password</span>}
                       </div>
@@ -343,12 +398,12 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                         {u.isSuperAdmin && <span className="badge badge-ok">Super Admin</span>}
                       </div>
                     </td>
-                    <td>{u.workspaceCount}</td>
-                    <td className="muted" style={{ fontSize: 12 }}>
+                    <td className="num" style={{ fontWeight: 500 }}>{u.workspaceCount}</td>
+                    <td className="mono muted" style={{ fontSize: 12 }}>
                       {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : 'Never'}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                    <td className="num">
+                      <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                         {!u.emailVerified && (
                           <button
                             type="button"
@@ -359,7 +414,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                             <CheckCircle2 size={13} /> Verify
                           </button>
                         )}
-                        {!isSelf && (
+                        {!isSelf ? (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
@@ -369,6 +424,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                             {u.isSuperAdmin ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
                             {u.isSuperAdmin ? 'Revoke Admin' : 'Make Super Admin'}
                           </button>
+                        ) : (
+                          <span className="muted" style={{ fontSize: 12 }}>Current Owner</span>
                         )}
                       </div>
                     </td>
@@ -377,7 +434,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
               })}
               {!loading && filteredUsers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 20 }}>
+                  <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 32 }}>
                     No registered user accounts yet.
                   </td>
                 </tr>

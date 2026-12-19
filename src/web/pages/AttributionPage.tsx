@@ -27,25 +27,40 @@ interface Props {
 function renderDelta(pct: number | null | undefined, invertGood = false) {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return null;
   if (Math.abs(pct) < 0.05) {
-    return <span style={{ fontSize: 11, color: 'var(--taupe)', fontWeight: 600 }}>0% vs prior</span>;
+    return <span className="kpi-delta neutral">0.0%</span>;
   }
   const positive = pct > 0;
   const good = invertGood ? !positive : positive;
-  const color = good ? '#15803D' : '#DC2626';
   return (
-    <span style={{ fontSize: 11, color, fontWeight: 600 }}>
-      {positive ? '▲' : '▼'} {Math.abs(pct).toFixed(1)}% vs prior
+    <span className={`kpi-delta ${good ? 'up' : 'down'}`}>
+      {positive ? '▲' : '▼'} {Math.abs(pct).toFixed(1)}%
     </span>
   );
 }
 
+function getChannelColor(channel: string): string {
+  const c = channel.toLowerCase();
+  if (c.includes('meta') || c.includes('facebook') || c.includes('instagram')) return '#1877F2';
+  if (c.includes('google')) return '#1F6B5C';
+  if (c.includes('tiktok')) return '#111827';
+  if (c.includes('linkedin')) return '#0A66C2';
+  if (c.includes('microsoft') || c.includes('bing')) return '#00A4EF';
+  if (c.includes('amazon')) return '#F59E0B';
+  if (c.includes('pinterest')) return '#E60023';
+  if (c.includes('snap')) return '#CA8A04';
+  if (c.includes('reddit')) return '#FF4500';
+  return '#FA6F61';
+}
+
 const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }> = ({ data }) => {
-  const width = 880;
-  const height = 220;
-  const padL = 56;
-  const padR = 18;
-  const padT = 16;
-  const padB = 30;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const width = 940;
+  const height = 264;
+  const padL = 62;
+  const padR = 20;
+  const padT = 18;
+  const padB = 34;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
@@ -54,12 +69,12 @@ const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }
     for (const d of data) {
       m = Math.max(m, d.verifiedRevenue, d.platformReportedRevenue, d.paidSpend);
     }
-    return m * 1.1;
+    return m * 1.12;
   }, [data]);
 
   if (data.length === 0) {
     return (
-      <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--taupe)', fontSize: 13 }}>
+      <div style={{ padding: '44px 20px', textAlign: 'center', color: 'var(--taupe)', fontSize: 13.5 }}>
         No daily paid spend or commerce order telemetry in this date window yet.
       </div>
     );
@@ -68,68 +83,198 @@ const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }
   const xFor = (idx: number) =>
     data.length <= 1 ? padL + innerW / 2 : padL + (idx / (data.length - 1)) * innerW;
   const yFor = (val: number) => padT + innerH - (val / maxVal) * innerH;
+  const baseY = padT + innerH;
 
   const linePath = (getter: (d: AttributionSummaryData['byDate'][number]) => number) =>
-    data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(getter(d)).toFixed(1)}`).join(' ');
+    data
+      .map((d, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(getter(d)).toFixed(1)}`)
+      .join(' ');
+
+  const areaPath = (getter: (d: AttributionSummaryData['byDate'][number]) => number) => {
+    if (data.length === 0) return '';
+    const line = linePath(getter);
+    return `${line} L ${xFor(data.length - 1).toFixed(1)} ${baseY.toFixed(1)} L ${xFor(0).toFixed(1)} ${baseY.toFixed(1)} Z`;
+  };
 
   const gridTicks = [0, 0.25, 0.5, 0.75, 1];
   const labelStep = Math.max(1, Math.ceil(data.length / 7));
+  const hovered = hoverIdx !== null ? data[hoverIdx] : null;
+  const hoverX = hoverIdx !== null ? xFor(hoverIdx) : 0;
+  const tooltipOnRight = hoverIdx !== null ? hoverIdx < data.length * 0.62 : true;
 
   return (
-    <div style={{ width: '100%', overflowX: 'auto' }}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+    <div className="attr-chart-stage" onMouseLeave={() => setHoverIdx(null)}>
+      {hovered && (
+        <div
+          className="attr-chart-tooltip"
+          style={
+            tooltipOnRight
+              ? { left: `min(calc(${((hoverX / width) * 100).toFixed(2)}% + 14px), calc(100% - 236px))` }
+              : { right: `min(calc(${(((width - hoverX) / width) * 100).toFixed(2)}% + 14px), calc(100% - 236px))` }
+          }
+        >
+          <div className="attr-tt-date">{hovered.date}</div>
+          <div className="attr-tt-row">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+              <span className="attr-legend-dot" style={{ background: '#4FD8B8' }} /> Verified Rev
+            </span>
+            <strong>{formatCurrency(hovered.verifiedRevenue)}</strong>
+          </div>
+          <div className="attr-tt-row">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+              <span className="attr-legend-dot" style={{ background: '#FA6F61' }} /> Platform Rev
+            </span>
+            <strong>{formatCurrency(hovered.platformReportedRevenue)}</strong>
+          </div>
+          <div className="attr-tt-row">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+              <span className="attr-legend-dot" style={{ background: '#D6CCC2' }} /> Paid Spend
+            </span>
+            <strong>{formatCurrency(hovered.paidSpend)}</strong>
+          </div>
+        </div>
+      )}
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}
+      >
+        <defs>
+          <linearGradient id="unoAttrSpendFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#241C1A" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#241C1A" stopOpacity="0.01" />
+          </linearGradient>
+          <linearGradient id="unoAttrVerifiedFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#1F6B5C" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#1F6B5C" stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
+
         {gridTicks.map((t) => {
           const y = padT + innerH * (1 - t);
           const v = maxVal * t;
           return (
             <g key={t}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#E8DCD0" strokeDasharray="3 3" />
-              <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#6E625B">
+              <line
+                x1={padL}
+                y1={y}
+                x2={width - padR}
+                y2={y}
+                stroke={t === 0 ? 'rgba(36, 28, 26, 0.14)' : 'rgba(36, 28, 26, 0.075)'}
+                strokeDasharray={t === 0 ? undefined : '3 4'}
+              />
+              <text
+                x={padL - 10}
+                y={y + 3.5}
+                textAnchor="end"
+                fontSize="10.5"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#8A7B72"
+              >
                 ${v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v)}
               </text>
             </g>
           );
         })}
 
-        <path d={linePath((d) => d.verifiedRevenue)} fill="none" stroke="#15803D" strokeWidth="2.5" />
+        {/* Subtle Gradient Fills */}
+        <path d={areaPath((d) => d.paidSpend)} fill="url(#unoAttrSpendFill)" />
+        <path d={areaPath((d) => d.verifiedRevenue)} fill="url(#unoAttrVerifiedFill)" />
+
+        {/* Crisp Series Strokes */}
+        <path
+          d={linePath((d) => d.paidSpend)}
+          fill="none"
+          stroke="#241C1A"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
         <path
           d={linePath((d) => d.platformReportedRevenue)}
           fill="none"
           stroke="#FA6F61"
           strokeWidth="2"
           strokeDasharray="5 4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
-        <path d={linePath((d) => d.paidSpend)} fill="none" stroke="#1F2937" strokeWidth="2" />
+        <path
+          d={linePath((d) => d.verifiedRevenue)}
+          fill="none"
+          stroke="#1F6B5C"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
 
+        {/* Active Hover Crosshair & Nodes */}
+        {hovered && (
+          <g>
+            <line
+              x1={hoverX}
+              y1={padT}
+              x2={hoverX}
+              y2={baseY}
+              stroke="rgba(36, 28, 26, 0.25)"
+              strokeDasharray="3 3"
+            />
+            <circle cx={hoverX} cy={yFor(hovered.paidSpend)} r="4.5" fill="#241C1A" stroke="#FFFCF8" strokeWidth="2" />
+            <circle
+              cx={hoverX}
+              cy={yFor(hovered.platformReportedRevenue)}
+              r="4.5"
+              fill="#FA6F61"
+              stroke="#FFFCF8"
+              strokeWidth="2"
+            />
+            <circle
+              cx={hoverX}
+              cy={yFor(hovered.verifiedRevenue)}
+              r="4.5"
+              fill="#1F6B5C"
+              stroke="#FFFCF8"
+              strokeWidth="2"
+            />
+          </g>
+        )}
+
+        {/* X Axis Date Labels */}
         {data.map((d, i) =>
           i % labelStep === 0 || i === data.length - 1 ? (
             <text
               key={d.date}
               x={xFor(i)}
-              y={height - 8}
+              y={height - 10}
               textAnchor="middle"
-              fontSize="10"
-              fill="#6E625B"
+              fontSize="10.5"
+              fontFamily="IBM Plex Mono, monospace"
+              fill="#8A7B72"
             >
               {d.date.slice(5)}
             </text>
           ) : null
         )}
+
+        {/* Invisible Hover Hit Slices */}
+        {data.map((d, i) => {
+          const stepW = data.length > 1 ? innerW / (data.length - 1) : innerW;
+          const xStart = Math.max(padL, xFor(i) - stepW / 2);
+          const xEnd = Math.min(width - padR, xFor(i) + stepW / 2);
+          return (
+            <rect
+              key={`hit-${d.date}`}
+              x={xStart}
+              y={padT}
+              width={Math.max(4, xEnd - xStart)}
+              height={innerH}
+              fill="transparent"
+              style={{ cursor: 'crosshair' }}
+              onMouseEnter={() => setHoverIdx(i)}
+            />
+          );
+        })}
       </svg>
-      <div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 6, fontSize: 12, color: 'var(--taupe)' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 12, height: 3, background: '#15803D', display: 'inline-block' }} />
-          Verified Commerce Revenue
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 12, height: 3, background: '#FA6F61', display: 'inline-block' }} />
-          Platform-Reported Revenue
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 12, height: 3, background: '#1F2937', display: 'inline-block' }} />
-          Paid Ad Spend
-        </span>
-      </div>
     </div>
   );
 };
@@ -164,7 +309,7 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
       setFatigue(fatRes);
       setAnomalies(anomRes);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to load Attribution Lite data', 'error');
+      onToast(err instanceof Error ? err.message : 'Failed to load Attribution data', 'error');
     } finally {
       setLoading(false);
     }
@@ -230,27 +375,30 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
   const d = summary?.deltas;
   const availableClients = summary?.availableFilters?.clients || [];
 
+  const periodTotals = useMemo(() => {
+    const rows = summary?.byDate || [];
+    return rows.reduce(
+      (acc, r) => {
+        acc.verified += r.verifiedRevenue;
+        acc.platform += r.platformReportedRevenue;
+        acc.spend += r.paidSpend;
+        return acc;
+      },
+      { verified: 0, platform: 0, spend: 0 }
+    );
+  }, [summary?.byDate]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Filter Toolbar */}
-      <div
-        className="card"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          padding: '14px 18px',
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+      {/* Sleek Filter Toolbar */}
+      <div className="attr-toolbar">
+        <div className="attr-toolbar-group">
           <select
-            className="input"
+            className="attr-select"
             aria-label="Date range"
             value={datePreset}
             onChange={(e) => setDatePreset(e.target.value)}
-            style={{ width: 'auto', minWidth: 145 }}
+            style={{ minWidth: 148 }}
           >
             {DATE_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -260,11 +408,11 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
           </select>
 
           <select
-            className="input"
+            className="attr-select"
             aria-label="Client filter"
             value={selectedClient}
             onChange={(e) => setSelectedClient(e.target.value)}
-            style={{ width: 'auto', minWidth: 165 }}
+            style={{ minWidth: 168 }}
           >
             <option value="all">All Clients</option>
             {availableClients.map((c) => (
@@ -275,13 +423,13 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
           </select>
 
           <select
-            className="input"
+            className="attr-select"
             aria-label="Reporting currency"
             value={reportingCurrency}
             onChange={(e) => setReportingCurrency(e.target.value)}
-            style={{ width: 'auto', minWidth: 135 }}
+            style={{ minWidth: 146 }}
           >
-            <option value="">Auto Currency ({summary?.currency.reportingCurrency || 'USD'})</option>
+            <option value="">Auto ({summary?.currency.reportingCurrency || 'USD'})</option>
             <option value="USD">USD ($)</option>
             <option value="EUR">EUR (€)</option>
             <option value="GBP">GBP (£)</option>
@@ -290,58 +438,37 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
           </select>
 
           {summary?.revenueSource === 'commerce_orders' && (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 12,
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: 'rgba(21, 128, 61, 0.1)',
-                color: '#15803D',
-                fontWeight: 600,
-              }}
-            >
+            <span className="badge badge-ok" style={{ padding: '5px 11px' }}>
               <ShieldCheck size={13} /> First-Party Order Telemetry Active
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="attr-toolbar-group">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={handleDownloadMmmCsv}
-            title="Download wide-format weekly CSV ready for Google Meridian or Meta Robyn"
+            title="Download wide-format weekly CSV ready for MMM modeling"
           >
             <Download size={14} /> Export MMM CSV
           </button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadData()} disabled={loading}>
-            <RefreshCw size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
+            <RefreshCw size={14} /> {loading ? 'Refreshing...' : 'Refresh'}
           </button>
         </div>
       </div>
 
       {/* Empty Commerce Guidance */}
       {summary && summary.revenueSource === 'none' && (
-        <div
-          className="card"
-          style={{
-            borderColor: '#F59E0B',
-            background: '#FFFBEB',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AlertTriangle size={18} color="#B45309" />
-            <div style={{ fontSize: 13, color: '#78350F' }}>
-              <strong>Connect Shopify, WooCommerce, or Stripe</strong> (or load Sandbox Demo Mode) to unlock Verified
-              MER, nCAC, New vs. Returning splits, and Platform Over-Reporting reconciliation.
+        <div className="attr-alert-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+            <div className="panel-icon-box" style={{ background: 'rgba(217,119,6,0.14)', color: '#B45309', borderColor: 'rgba(217,119,6,0.25)' }}>
+              <AlertTriangle size={17} />
+            </div>
+            <div style={{ fontSize: 13.5, color: '#6B3E09', lineHeight: 1.45 }}>
+              <strong>Connect Shopify, WooCommerce, or Stripe</strong> to unlock Verified MER, nCAC, New vs. Returning
+              splits, and Platform Over-Reporting reconciliation.
             </div>
           </div>
           {onNavigate && (
@@ -354,191 +481,244 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
 
       {/* Executive North-Star KPI Grid */}
       <div className="kpi-grid">
-        <div className="card kpi-card">
+        <div className="kpi-card">
           <div className="kpi-label">Blended MER</div>
-          <div className="kpi-value">{k ? `${formatDecimal(k.mer, 2)}x` : '—'}</div>
-          <div className="kpi-sub">
+          <div className="kpi-value">{k ? `${formatDecimal(k.mer, 2)}x` : '-'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             {renderDelta(d?.merPct)}
-            <span style={{ marginLeft: 6, color: 'var(--taupe)', fontSize: 11 }}>
-              Verified Rev / Paid Spend
-            </span>
+            <span style={{ color: 'var(--taupe)', fontSize: 11.5 }}>Verified Rev / Spend</span>
           </div>
         </div>
 
-        <div className="card kpi-card">
-          <div className="kpi-label">aMER (New-Customer)</div>
-          <div className="kpi-value">{k ? `${formatDecimal(k.amer, 2)}x` : '—'}</div>
-          <div className="kpi-sub">
+        <div className="kpi-card">
+          <div className="kpi-label">aMER (New-Cust)</div>
+          <div className="kpi-value">{k ? `${formatDecimal(k.amer, 2)}x` : '-'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             {renderDelta(d?.amerPct)}
-            <span style={{ marginLeft: 6, color: 'var(--taupe)', fontSize: 11 }}>
-              {k ? `${formatCurrency(k.newCustomerRevenue)} new rev` : ''}
+            <span style={{ color: 'var(--taupe)', fontSize: 11.5 }}>
+              {k ? `${formatCurrency(k.newCustomerRevenue)} new` : ''}
             </span>
           </div>
         </div>
 
-        <div className="card kpi-card">
-          <div className="kpi-label">nCAC (New-Customer CAC)</div>
-          <div className="kpi-value">{k && k.ncac > 0 ? formatCurrency(k.ncac) : '—'}</div>
-          <div className="kpi-sub">
+        <div className="kpi-card">
+          <div className="kpi-label">New-Customer CAC</div>
+          <div className="kpi-value">{k && k.ncac > 0 ? formatCurrency(k.ncac) : '-'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             {renderDelta(d?.ncacPct, true)}
-            <span style={{ marginLeft: 6, color: 'var(--taupe)', fontSize: 11 }}>
+            <span style={{ color: 'var(--taupe)', fontSize: 11.5 }}>
               {k ? `${formatNumber(k.newCustomerOrders)} new (${k.newCustomerPct}%)` : ''}
             </span>
           </div>
         </div>
 
-        <div className="card kpi-card">
-          <div className="kpi-label">Verified Commerce Revenue</div>
-          <div className="kpi-value">{k ? formatCurrency(k.verifiedRevenue) : '—'}</div>
-          <div className="kpi-sub">
+        <div className="kpi-card">
+          <div className="kpi-label">Verified Revenue</div>
+          <div className="kpi-value">{k ? formatCurrency(k.verifiedRevenue) : '-'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             {renderDelta(d?.verifiedRevenuePct)}
-            <span style={{ marginLeft: 6, color: 'var(--taupe)', fontSize: 11 }}>
-              {k ? `${formatNumber(k.totalOrders)} orders · AOV ${formatCurrency(k.aov)}` : ''}
+            <span style={{ color: 'var(--taupe)', fontSize: 11.5 }}>
+              {k ? `${formatNumber(k.totalOrders)} orders` : ''}
             </span>
           </div>
         </div>
 
-        <div className="card kpi-card">
-          <div className="kpi-label">Platform Over-Reporting Gap</div>
+        <div className="kpi-card">
+          <div className="kpi-label">Over-Report Gap</div>
           <div
             className="kpi-value"
             style={{
               color:
                 k && k.overReportingPct !== null && k.overReportingPct > 15
-                  ? '#DC2626'
+                  ? '#C43B2E'
                   : 'var(--ink)',
             }}
           >
             {k && k.overReportingPct !== null
               ? `${k.overReportingPct > 0 ? '+' : ''}${k.overReportingPct.toFixed(1)}%`
-              : '—'}
+              : '-'}
           </div>
-          <div className="kpi-sub" style={{ fontSize: 11, color: 'var(--taupe)' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 8 }}>
             {k
-              ? `Platforms claim ${formatCurrency(k.platformReportedRevenue)} (${formatDecimal(k.platformRoas, 2)}x ROAS)`
+              ? `Platforms claim ${formatCurrency(k.platformReportedRevenue)} (${formatDecimal(k.platformRoas, 2)}x)`
               : ''}
           </div>
         </div>
 
-        <div className="card kpi-card">
-          <div className="kpi-label">Creative Fatigue Risk</div>
+        <div className="kpi-card">
+          <div className="kpi-label">Creative Fatigue</div>
           <div
             className="kpi-value"
-            style={{ color: (fatigue?.summary.fatiguedCount || 0) > 0 ? '#DC2626' : '#15803D' }}
+            style={{ color: (fatigue?.summary.fatiguedCount || 0) > 0 ? '#C43B2E' : 'var(--teal)' }}
           >
-            {fatigue ? `${fatigue.summary.fatiguedCount} Fatigued` : '—'}
+            {fatigue ? `${fatigue.summary.fatiguedCount} Fatigued` : '-'}
           </div>
-          <div className="kpi-sub" style={{ fontSize: 11, color: 'var(--taupe)' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 8 }}>
             {fatigue
-              ? `${fatigue.summary.watchCount} watch · ${formatCurrency(fatigue.summary.spendAtRisk)} recent spend at risk`
+              ? `${fatigue.summary.watchCount} watch · ${formatCurrency(fatigue.summary.spendAtRisk)} at risk`
               : ''}
           </div>
         </div>
       </div>
 
-      {/* Daily Trend Chart */}
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <TrendingUp size={16} /> Verified Revenue vs. Platform-Reported Revenue &amp; Paid Spend
-            </h3>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--taupe)' }}>
-              {summary?.dateRange.from} → {summary?.dateRange.to} ({summary?.currency.reportingCurrency || 'USD'}
-              {summary?.currency.fxApplied ? ' · FX Normalized' : ''})
-            </p>
+      {/* Elevated Daily Trend Chart Panel */}
+      <section className="panel-elevated">
+        <div className="panel-header-rich">
+          <div className="panel-header-left">
+            <div className="panel-icon-box">
+              <TrendingUp size={17} />
+            </div>
+            <div>
+              <h2 className="panel-title">Verified Revenue vs. Platform-Reported Revenue &amp; Paid Spend</h2>
+              <p className="panel-desc mono" style={{ fontSize: 11.5 }}>
+                {summary?.dateRange.from || '...'} → {summary?.dateRange.to || '...'} ({summary?.currency.reportingCurrency || 'USD'}
+                {summary?.currency.fxApplied ? ' · FX Normalized' : ''})
+              </p>
+            </div>
+          </div>
+
+          <div className="attr-chart-legend">
+            <div className="attr-legend-stat">
+              <span className="attr-legend-label">
+                <span className="attr-legend-dot" style={{ background: '#1F6B5C' }} />
+                Verified Commerce
+              </span>
+              <span className="attr-legend-val">{formatCurrency(periodTotals.verified)}</span>
+            </div>
+            <div className="attr-legend-stat">
+              <span className="attr-legend-label">
+                <span className="attr-legend-dot" style={{ background: '#FA6F61' }} />
+                Platform-Reported
+              </span>
+              <span className="attr-legend-val">{formatCurrency(periodTotals.platform)}</span>
+            </div>
+            <div className="attr-legend-stat">
+              <span className="attr-legend-label">
+                <span className="attr-legend-dot" style={{ background: '#241C1A' }} />
+                Paid Ad Spend
+              </span>
+              <span className="attr-legend-val">{formatCurrency(periodTotals.spend)}</span>
+            </div>
           </div>
         </div>
-        <AttributionTrendChart data={summary?.byDate || []} />
-      </div>
 
-      {/* Interactive Tabs: Channel Reconciliation | Campaign UTMs | Creative Fatigue Radar */}
-      <div className="card">
-        <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+        <AttributionTrendChart data={summary?.byDate || []} />
+      </section>
+
+      {/* Elevated Multi-Tab Attribution Breakdown Panel */}
+      <section className="panel-elevated">
+        <div className="panel-tab-bar" role="tablist">
           <button
             type="button"
-            className={`btn btn-sm ${tableTab === 'channels' ? 'btn-primary' : 'btn-secondary'}`}
+            role="tab"
+            aria-selected={tableTab === 'channels'}
+            className={`panel-tab-btn ${tableTab === 'channels' ? 'active' : ''}`}
             onClick={() => setTableTab('channels')}
           >
-            <Target size={14} /> Channel Reconciliation ({summary?.byChannel.length || 0})
+            <Target size={14} />
+            Channel Reconciliation
+            <span className="panel-tab-count">{summary?.byChannel.length || 0}</span>
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${tableTab === 'campaigns' ? 'btn-primary' : 'btn-secondary'}`}
+            role="tab"
+            aria-selected={tableTab === 'campaigns'}
+            className={`panel-tab-btn ${tableTab === 'campaigns' ? 'active' : ''}`}
             onClick={() => setTableTab('campaigns')}
           >
-            Campaign UTM Matching ({summary?.byCampaign.length || 0})
+            Campaign UTM Matching
+            <span className="panel-tab-count">{summary?.byCampaign.length || 0}</span>
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${tableTab === 'surveys' ? 'btn-primary' : 'btn-secondary'}`}
+            role="tab"
+            aria-selected={tableTab === 'surveys'}
+            className={`panel-tab-btn ${tableTab === 'surveys' ? 'active' : ''}`}
             onClick={() => setTableTab('surveys')}
           >
-            <MessageSquare size={14} /> Self-Reported HDYHAU ({summary?.surveyAttribution?.totalResponses || 0})
+            <MessageSquare size={14} />
+            Self-Reported HDYHAU
+            <span className="panel-tab-count">{summary?.surveyAttribution?.totalResponses || 0}</span>
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${tableTab === 'fatigue' ? 'btn-primary' : 'btn-secondary'}`}
+            role="tab"
+            aria-selected={tableTab === 'fatigue'}
+            className={`panel-tab-btn ${tableTab === 'fatigue' ? 'active' : ''}`}
             onClick={() => setTableTab('fatigue')}
           >
-            <Flame size={14} /> Creative Fatigue Radar ({fatigue?.summary.fatiguedCount || 0} critical)
+            <Flame size={14} />
+            Creative Fatigue Radar
+            <span className={`panel-tab-count ${(fatigue?.summary.fatiguedCount || 0) > 0 ? 'alert' : ''}`}>
+              {fatigue?.summary.fatiguedCount || 0} critical
+            </span>
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${tableTab === 'anomalies' ? 'btn-primary' : 'btn-secondary'}`}
+            role="tab"
+            aria-selected={tableTab === 'anomalies'}
+            className={`panel-tab-btn ${tableTab === 'anomalies' ? 'active' : ''}`}
             onClick={() => setTableTab('anomalies')}
           >
-            <Bell size={14} /> Anomalies &amp; Pacing ({anomalies?.summary.totalCount || 0})
+            <Bell size={14} />
+            Anomalies &amp; Pacing
+            <span className="panel-tab-count">{anomalies?.summary.totalCount || 0}</span>
           </button>
         </div>
 
         {tableTab === 'channels' && (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table">
+          <div className="table-wrap">
+            <table className="data-table-pro">
               <thead>
                 <tr>
                   <th>Channel</th>
-                  <th style={{ textAlign: 'right' }}>Paid Spend</th>
-                  <th style={{ textAlign: 'right' }}>Platform Rev</th>
-                  <th style={{ textAlign: 'right' }}>Verified UTM/Click Rev</th>
-                  <th style={{ textAlign: 'right' }}>Over-Report Gap</th>
-                  <th style={{ textAlign: 'right' }}>Platform ROAS</th>
-                  <th style={{ textAlign: 'right' }}>Verified ROAS</th>
-                  <th style={{ textAlign: 'right' }}>New Orders</th>
-                  <th style={{ textAlign: 'right' }}>nCAC</th>
+                  <th className="num">Paid Spend</th>
+                  <th className="num">Platform Rev</th>
+                  <th className="num">Verified UTM / Click Rev</th>
+                  <th className="num">Over-Report Gap</th>
+                  <th className="num">Platform ROAS</th>
+                  <th className="num">Verified ROAS</th>
+                  <th className="num">New Orders</th>
+                  <th className="num">nCAC</th>
                 </tr>
               </thead>
               <tbody>
                 {(summary?.byChannel || []).map((row) => (
                   <tr key={row.channel}>
-                    <td style={{ fontWeight: 600 }}>{row.channel}</td>
-                    <td style={{ textAlign: 'right' }}>{formatCurrency(row.paidSpend)}</td>
-                    <td style={{ textAlign: 'right' }}>{formatCurrency(row.platformReportedRevenue)}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(row.verifiedRevenue)}</td>
-                    <td
-                      style={{
-                        textAlign: 'right',
-                        color:
-                          row.roasDiscrepancyPct !== null && row.roasDiscrepancyPct > 20
-                            ? '#DC2626'
-                            : 'var(--taupe)',
-                      }}
-                    >
-                      {row.roasDiscrepancyPct !== null
-                        ? `${row.roasDiscrepancyPct > 0 ? '+' : ''}${row.roasDiscrepancyPct.toFixed(1)}%`
-                        : '—'}
+                    <td>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9, fontWeight: 600 }}>
+                        <span className="channel-dot" style={{ background: getChannelColor(row.channel) }} />
+                        {row.channel}
+                      </div>
                     </td>
-                    <td style={{ textAlign: 'right' }}>{row.paidSpend > 0 ? `${row.platformRoas.toFixed(2)}x` : '—'}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                      {row.paidSpend > 0 ? `${row.verifiedRoas.toFixed(2)}x` : '—'}
+                    <td className="num" style={{ fontWeight: 500 }}>{formatCurrency(row.paidSpend)}</td>
+                    <td className="num">{formatCurrency(row.platformReportedRevenue)}</td>
+                    <td className="num" style={{ fontWeight: 600, color: row.verifiedRevenue > 0 ? 'var(--teal)' : 'var(--ink-primary)' }}>
+                      {formatCurrency(row.verifiedRevenue)}
                     </td>
-                    <td style={{ textAlign: 'right' }}>{formatNumber(row.newCustomerOrders)}</td>
-                    <td style={{ textAlign: 'right' }}>{row.ncac > 0 ? formatCurrency(row.ncac) : '—'}</td>
+                    <td className="num">
+                      {row.roasDiscrepancyPct !== null ? (
+                        <span
+                          className={`badge ${row.roasDiscrepancyPct > 20 ? 'badge-err' : 'badge-neutral'}`}
+                        >
+                          {row.roasDiscrepancyPct > 0 ? '+' : ''}
+                          {row.roasDiscrepancyPct.toFixed(1)}%
+                        </span>
+                      ) : (
+                        <span className="metric-chip-muted">-</span>
+                      )}
+                    </td>
+                    <td className="num">{row.paidSpend > 0 ? `${row.platformRoas.toFixed(2)}x` : '-'}</td>
+                    <td className="num" style={{ fontWeight: 600 }}>
+                      {row.paidSpend > 0 ? `${row.verifiedRoas.toFixed(2)}x` : '-'}
+                    </td>
+                    <td className="num">{formatNumber(row.newCustomerOrders)}</td>
+                    <td className="num">{row.ncac > 0 ? formatCurrency(row.ncac) : <span className="metric-chip-muted">-</span>}</td>
                   </tr>
                 ))}
                 {(summary?.byChannel || []).length === 0 && (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 24 }}>
+                    <td colSpan={9} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 32 }}>
                       No channel attribution rows found for this date window.
                     </td>
                   </tr>
@@ -549,40 +729,42 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
         )}
 
         {tableTab === 'campaigns' && (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table">
+          <div className="table-wrap">
+            <table className="data-table-pro">
               <thead>
                 <tr>
                   <th>Campaign / UTM Campaign</th>
                   <th>Channel</th>
-                  <th style={{ textAlign: 'right' }}>Paid Spend</th>
-                  <th style={{ textAlign: 'right' }}>Platform Rev</th>
-                  <th style={{ textAlign: 'right' }}>Verified Rev</th>
-                  <th style={{ textAlign: 'right' }}>Orders (New)</th>
-                  <th style={{ textAlign: 'right' }}>Verified ROAS</th>
-                  <th style={{ textAlign: 'right' }}>Verified CPA</th>
+                  <th className="num">Paid Spend</th>
+                  <th className="num">Platform Rev</th>
+                  <th className="num">Verified Rev</th>
+                  <th className="num">Orders (New)</th>
+                  <th className="num">Verified ROAS</th>
+                  <th className="num">Verified CPA</th>
                 </tr>
               </thead>
               <tbody>
                 {(summary?.byCampaign || []).map((row) => (
                   <tr key={`${row.channel}-${row.campaign}`}>
                     <td style={{ fontWeight: 600 }}>{row.campaign}</td>
-                    <td>{row.channel}</td>
-                    <td style={{ textAlign: 'right' }}>{formatCurrency(row.paidSpend)}</td>
-                    <td style={{ textAlign: 'right' }}>{formatCurrency(row.platformReportedRevenue)}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(row.verifiedRevenue)}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td>
+                      <span className="badge badge-neutral">{row.channel}</span>
+                    </td>
+                    <td className="num">{formatCurrency(row.paidSpend)}</td>
+                    <td className="num">{formatCurrency(row.platformReportedRevenue)}</td>
+                    <td className="num" style={{ fontWeight: 600 }}>{formatCurrency(row.verifiedRevenue)}</td>
+                    <td className="num">
                       {formatNumber(row.verifiedOrders)} ({formatNumber(row.newCustomerOrders)})
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                      {row.paidSpend > 0 ? `${row.verifiedRoas.toFixed(2)}x` : '—'}
+                    <td className="num" style={{ fontWeight: 600 }}>
+                      {row.paidSpend > 0 ? `${row.verifiedRoas.toFixed(2)}x` : '-'}
                     </td>
-                    <td style={{ textAlign: 'right' }}>{row.verifiedCpa > 0 ? formatCurrency(row.verifiedCpa) : '—'}</td>
+                    <td className="num">{row.verifiedCpa > 0 ? formatCurrency(row.verifiedCpa) : '-'}</td>
                   </tr>
                 ))}
                 {(summary?.byCampaign || []).length === 0 && (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 24 }}>
+                    <td colSpan={8} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 32 }}>
                       No campaign-level UTM or paid rows found for this date window.
                     </td>
                   </tr>
@@ -593,119 +775,112 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
         )}
 
         {tableTab === 'fatigue' && (
-          <div style={{ overflowX: 'auto' }}>
-            <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--taupe)' }}>
+          <div>
+            <div style={{ padding: '12px 20px', fontSize: 12.5, color: 'var(--taupe)', borderBottom: '1px solid var(--border-subtle)' }}>
               Comparing recent window ({fatigue?.dateRange.recentFrom} → {fatigue?.dateRange.recentTo}) against prior
               window ({fatigue?.dateRange.priorFrom} → {fatigue?.dateRange.priorTo}) across active paid creatives.
-            </p>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Status</th>
-                  <th>Ad / Creative</th>
-                  <th>Platform</th>
-                  <th style={{ textAlign: 'right' }}>Recent Spend</th>
-                  <th style={{ textAlign: 'right' }}>Frequency</th>
-                  <th style={{ textAlign: 'right' }}>CTR Trend</th>
-                  <th style={{ textAlign: 'right' }}>CPM Trend</th>
-                  <th>Diagnostics</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(fatigue?.items || []).map((item) => {
-                  const badgeStyle =
-                    item.status === 'fatigued'
-                      ? { background: '#FEE2E2', color: '#B91C1C' }
-                      : item.status === 'watch'
-                      ? { background: '#FEF3C7', color: '#B45309' }
-                      : { background: '#DCFCE7', color: '#15803D' };
-                  return (
-                    <tr key={`${item.source}-${item.accountId}-${item.adId}`}>
-                      <td>
-                        <span
-                          style={{
-                            ...badgeStyle,
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: 999,
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          {item.status} ({item.fatigueScore})
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{item.adName}</div>
-                        <div style={{ fontSize: 11, color: 'var(--taupe)' }}>{item.campaign}</div>
-                      </td>
-                      <td>{item.source}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(item.recentSpend)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        {item.recentFrequency > 0 ? `${item.recentFrequency.toFixed(2)}x` : '—'}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {item.recentCtr.toFixed(2)}%
-                        {item.ctrChangePct !== null && (
-                          <div style={{ fontSize: 11, color: item.ctrChangePct <= -20 ? '#DC2626' : 'var(--taupe)' }}>
-                            {item.ctrChangePct > 0 ? '+' : ''}
-                            {item.ctrChangePct.toFixed(1)}%
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {formatCurrency(item.recentCpm)}
-                        {item.cpmChangePct !== null && (
-                          <div style={{ fontSize: 11, color: item.cpmChangePct >= 20 ? '#DC2626' : 'var(--taupe)' }}>
-                            {item.cpmChangePct > 0 ? '+' : ''}
-                            {item.cpmChangePct.toFixed(1)}%
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ fontSize: 12, color: 'var(--taupe)' }}>
-                        {item.reasons.length > 0 ? item.reasons.join(' · ') : 'Performing within healthy bounds'}
+            </div>
+            <div className="table-wrap">
+              <table className="data-table-pro">
+                <thead>
+                  <tr>
+                    <th>Status</th>
+                    <th>Ad / Creative</th>
+                    <th>Platform</th>
+                    <th className="num">Recent Spend</th>
+                    <th className="num">Frequency</th>
+                    <th className="num">CTR Trend</th>
+                    <th className="num">CPM Trend</th>
+                    <th>Diagnostics</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(fatigue?.items || []).map((item) => {
+                    const badgeClass =
+                      item.status === 'fatigued'
+                        ? 'badge-err'
+                        : item.status === 'watch'
+                          ? 'badge-warn'
+                          : 'badge-ok';
+                    return (
+                      <tr key={`${item.source}-${item.accountId}-${item.adId}`}>
+                        <td>
+                          <span className={`badge ${badgeClass}`} style={{ textTransform: 'uppercase' }}>
+                            {item.status} ({item.fatigueScore})
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{item.adName}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--taupe)' }}>{item.campaign}</div>
+                        </td>
+                        <td><span className="badge badge-neutral">{item.source}</span></td>
+                        <td className="num" style={{ fontWeight: 600 }}>{formatCurrency(item.recentSpend)}</td>
+                        <td className="num">
+                          {item.recentFrequency > 0 ? `${item.recentFrequency.toFixed(2)}x` : '-'}
+                        </td>
+                        <td className="num">
+                          <div>{item.recentCtr.toFixed(2)}%</div>
+                          {item.ctrChangePct !== null && (
+                            <div style={{ fontSize: 11, color: item.ctrChangePct <= -20 ? '#C43B2E' : 'var(--taupe)' }}>
+                              {item.ctrChangePct > 0 ? '+' : ''}
+                              {item.ctrChangePct.toFixed(1)}%
+                            </div>
+                          )}
+                        </td>
+                        <td className="num">
+                          <div>{formatCurrency(item.recentCpm)}</div>
+                          {item.cpmChangePct !== null && (
+                            <div style={{ fontSize: 11, color: item.cpmChangePct >= 20 ? '#C43B2E' : 'var(--taupe)' }}>
+                              {item.cpmChangePct > 0 ? '+' : ''}
+                              {item.cpmChangePct.toFixed(1)}%
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                          {item.reasons.length > 0 ? item.reasons.join(' · ') : 'Performing within healthy bounds'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {(fatigue?.items || []).length === 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 32 }}>
+                        No active paid creatives met the minimum spend threshold in this date window.
                       </td>
                     </tr>
-                  );
-                })}
-                {(fatigue?.items || []).length === 0 && (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 24 }}>
-                      No active paid creatives met the minimum spend threshold in this date window.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
         {tableTab === 'surveys' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="table">
+          <div>
+            <div className="table-wrap">
+              <table className="data-table-pro">
                 <thead>
                   <tr>
                     <th>Self-Reported Channel (HDYHAU)</th>
-                    <th style={{ textAlign: 'right' }}>Responses</th>
-                    <th style={{ textAlign: 'right' }}>Share %</th>
-                    <th style={{ textAlign: 'right' }}>New Customers</th>
-                    <th style={{ textAlign: 'right' }}>Attributed Revenue</th>
+                    <th className="num">Responses</th>
+                    <th className="num">Share %</th>
+                    <th className="num">New Customers</th>
+                    <th className="num">Attributed Revenue</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(summary?.surveyAttribution?.byChannel || []).map((row) => (
                     <tr key={row.channel}>
                       <td style={{ fontWeight: 600 }}>{row.channel}</td>
-                      <td style={{ textAlign: 'right' }}>{formatNumber(row.responses)}</td>
-                      <td style={{ textAlign: 'right' }}>{row.sharePct.toFixed(1)}%</td>
-                      <td style={{ textAlign: 'right' }}>{formatNumber(row.newCustomerResponses)}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(row.attributedRevenue)}</td>
+                      <td className="num">{formatNumber(row.responses)}</td>
+                      <td className="num">{row.sharePct.toFixed(1)}%</td>
+                      <td className="num">{formatNumber(row.newCustomerResponses)}</td>
+                      <td className="num" style={{ fontWeight: 600 }}>{formatCurrency(row.attributedRevenue)}</td>
                     </tr>
                   ))}
                   {(summary?.surveyAttribution?.byChannel || []).length === 0 && (
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 20 }}>
+                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 28 }}>
                         No post-purchase survey responses recorded yet. Point Fairing, KnoCommerce, Typeform, or Zapier
                         to <code>POST /api/v1/surveys/ingest</code> or log a test response below.
                       </td>
@@ -715,31 +890,21 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
               </table>
             </div>
 
-            <div
-              style={{
-                background: 'var(--surface-soft, #FAF5EE)',
-                border: '1px solid var(--border)',
-                borderRadius: 10,
-                padding: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ fontSize: 13, fontWeight: 600 }}>
+            <div className="panel-body-rich" style={{ borderTop: '1px solid var(--border-subtle)', background: 'rgba(251, 241, 231, 0.35)' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                 Webhook Endpoint (Fairing · KnoCommerce · Typeform · Shopify Checkout)
               </div>
-              <code style={{ fontSize: 12, wordBreak: 'break-all', color: 'var(--ink)' }}>
+              <code className="mono" style={{ display: 'block', fontSize: 11.5, wordBreak: 'break-all', color: 'var(--ink-secondary)', marginBottom: 12 }}>
                 POST {window.location.origin}/api/v1/surveys/ingest · Header: Authorization: Bearer YOUR_WRITE_KEY ·
                 Body: {`{"client_name":"Client","order_id":"1001","answer":"Heard on a podcast"}`}
               </code>
               <form
                 onSubmit={(e) => void handleTestSurveySubmit(e)}
-                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}
               >
                 <input
                   className="input"
-                  placeholder='Log response (e.g. "Saw a TikTok creator" or "Joe Rogan podcast")'
+                  placeholder='Log response (e.g. "Saw a TikTok creator" or "Podcast")'
                   value={surveyAnswer}
                   onChange={(e) => setSurveyAnswer(e.target.value)}
                   style={{ flex: 1, minWidth: 240 }}
@@ -751,10 +916,10 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
                   placeholder="Order $ (optional)"
                   value={surveyRevenue}
                   onChange={(e) => setSurveyRevenue(e.target.value)}
-                  style={{ width: 150 }}
+                  style={{ width: 155 }}
                 />
                 <button type="submit" className="btn btn-primary btn-sm" disabled={submittingSurvey}>
-                  {submittingSurvey ? 'Saving…' : 'Log Response'}
+                  {submittingSurvey ? 'Saving...' : 'Log Response'}
                 </button>
               </form>
             </div>
@@ -762,10 +927,20 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
         )}
 
         {tableTab === 'anomalies' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ fontSize: 12, color: 'var(--taupe)' }}>
-                Evaluated day: <strong>{anomalies?.evaluatedDate || '—'}</strong> vs. 14d baseline (
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+                padding: '14px 20px',
+                borderBottom: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div style={{ fontSize: 12.5, color: 'var(--taupe)' }}>
+                Evaluated day: <strong style={{ color: 'var(--ink-primary)' }}>{anomalies?.evaluatedDate || '-'}</strong> vs. 14d baseline (
                 {anomalies?.baselineRange.from} → {anomalies?.baselineRange.to})
               </div>
               <button
@@ -774,12 +949,12 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
                 onClick={() => void handleSendDigest()}
                 disabled={sendingDigest}
               >
-                <Send size={13} /> {sendingDigest ? 'Sending…' : 'Send Slack / Discord Digest'}
+                <Send size={13} /> {sendingDigest ? 'Sending...' : 'Send Slack / Discord Digest'}
               </button>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table className="table">
+            <div className="table-wrap">
+              <table className="data-table-pro">
                 <thead>
                   <tr>
                     <th>Severity</th>
@@ -790,37 +965,28 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
                 </thead>
                 <tbody>
                   {(anomalies?.anomalies || []).map((a) => {
-                    const pill =
+                    const badgeClass =
                       a.severity === 'critical'
-                        ? { background: '#FEE2E2', color: '#B91C1C' }
+                        ? 'badge-err'
                         : a.severity === 'warning'
-                        ? { background: '#FEF3C7', color: '#B45309' }
-                        : { background: '#E0F2FE', color: '#0369A1' };
+                          ? 'badge-warn'
+                          : 'badge-neutral';
                     return (
                       <tr key={a.id}>
                         <td>
-                          <span
-                            style={{
-                              ...pill,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '3px 8px',
-                              borderRadius: 999,
-                              textTransform: 'uppercase',
-                            }}
-                          >
+                          <span className={`badge ${badgeClass}`} style={{ textTransform: 'uppercase' }}>
                             {a.severity}
                           </span>
                         </td>
                         <td style={{ fontWeight: 600 }}>{a.clientName}</td>
                         <td style={{ fontWeight: 600 }}>{a.title}</td>
-                        <td style={{ fontSize: 12, color: 'var(--taupe)' }}>{a.detail}</td>
+                        <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{a.detail}</td>
                       </tr>
                     );
                   })}
                   {(anomalies?.anomalies || []).length === 0 && (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 20 }}>
+                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--taupe)', padding: 28 }}>
                         No spend, CPA, ROAS, or zero-spend anomalies detected on {anomalies?.evaluatedDate || 'the latest day'}.
                       </td>
                     </tr>
@@ -830,45 +996,49 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
             </div>
 
             {(anomalies?.pacingByClient || []).length > 0 && (
-              <div style={{ overflowX: 'auto' }}>
-                <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>Month-to-Date Spend Pacing by Client</h4>
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Client</th>
-                      <th style={{ textAlign: 'right' }}>MTD Spend</th>
-                      <th style={{ textAlign: 'right' }}>Projected Month</th>
-                      <th style={{ textAlign: 'right' }}>Prior Month</th>
-                      <th style={{ textAlign: 'right' }}>vs. Prior Month</th>
-                      <th style={{ textAlign: 'right' }}>MTD Verified Rev</th>
-                      <th style={{ textAlign: 'right' }}>MTD MER</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(anomalies?.pacingByClient || []).map((p) => (
-                      <tr key={p.clientName}>
-                        <td style={{ fontWeight: 600 }}>{p.clientName}</td>
-                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.mtdSpend)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(p.projectedMonthSpend)}</td>
-                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.priorMonthSpend)}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          {p.vsPriorMonthPct !== null
-                            ? `${p.vsPriorMonthPct > 0 ? '+' : ''}${p.vsPriorMonthPct.toFixed(1)}%`
-                            : '—'}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>{formatCurrency(p.mtdVerifiedRevenue)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                          {p.mtdMer > 0 ? `${p.mtdMer.toFixed(2)}x` : '—'}
-                        </td>
+              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ padding: '14px 20px 8px', fontSize: 13, fontWeight: 600 }}>
+                  Month-to-Date Spend Pacing by Client
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table-pro">
+                    <thead>
+                      <tr>
+                        <th>Client</th>
+                        <th className="num">MTD Spend</th>
+                        <th className="num">Projected Month</th>
+                        <th className="num">Prior Month</th>
+                        <th className="num">vs. Prior Month</th>
+                        <th className="num">MTD Verified Rev</th>
+                        <th className="num">MTD MER</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {(anomalies?.pacingByClient || []).map((p) => (
+                        <tr key={p.clientName}>
+                          <td style={{ fontWeight: 600 }}>{p.clientName}</td>
+                          <td className="num">{formatCurrency(p.mtdSpend)}</td>
+                          <td className="num" style={{ fontWeight: 600 }}>{formatCurrency(p.projectedMonthSpend)}</td>
+                          <td className="num">{formatCurrency(p.priorMonthSpend)}</td>
+                          <td className="num">
+                            {p.vsPriorMonthPct !== null
+                              ? `${p.vsPriorMonthPct > 0 ? '+' : ''}${p.vsPriorMonthPct.toFixed(1)}%`
+                              : '-'}
+                          </td>
+                          <td className="num">{formatCurrency(p.mtdVerifiedRevenue)}</td>
+                          <td className="num" style={{ fontWeight: 600 }}>
+                            {p.mtdMer > 0 ? `${p.mtdMer.toFixed(2)}x` : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };
