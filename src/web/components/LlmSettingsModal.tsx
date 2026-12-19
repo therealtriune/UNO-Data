@@ -473,7 +473,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                   fontSize: 11,
                   padding: '1px 6px',
                   borderRadius: 99,
-                  background: tab === 'connected' ? 'var(--bg-canvas)' : 'rgba(24,24,27,0.06)',
+                  background: tab === 'connected' ? 'var(--bg-canvas)' : '#18181B0F',
                   color: 'var(--ink-secondary)',
                 }}
               >
@@ -554,7 +554,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                                     fontSize: 10.5,
                                     fontWeight: 600,
                                     color: 'var(--teal)',
-                                    background: 'rgba(31,107,92,0.10)',
+                                    background: '#1F6B5C1A',
                                     padding: '2px 7px',
                                     borderRadius: 99,
                                   }}
@@ -791,7 +791,7 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
                           fontSize: 10.5,
                           fontWeight: 600,
                           color: 'var(--teal)',
-                          background: 'rgba(31,107,92,0.10)',
+                          background: '#1F6B5C1A',
                           padding: '2px 7px',
                           borderRadius: 99,
                         }}

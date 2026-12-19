@@ -365,7 +365,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
               borderRadius: 10,
               padding: '8px 14px',
               fontSize: 12.5,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+              boxShadow: '0 8px 24px #0000001F',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
@@ -413,17 +413,17 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
             gap: 6,
             padding: '5px 8px',
             borderRadius: 999,
-            background: 'rgba(20, 22, 26, 0.88)',
+            background: '#14161AE0',
             backdropFilter: 'blur(10px)',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
+            boxShadow: '0 8px 24px #00000038',
+            border: '1px solid #FFFFFF24',
           }}
         >
           {viewerEmail && viewerEmail !== 'admin' && (
             <span
               style={{
                 fontSize: 11,
-                color: 'rgba(255, 255, 255, 0.82)',
+                color: '#FFFFFFD1',
                 padding: '0 6px',
                 maxWidth: 180,
                 overflow: 'hidden',
@@ -441,9 +441,9 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
               type="button"
               className="btn btn-sm"
               style={{
-                background: 'rgba(255, 255, 255, 0.14)',
+                background: '#FFFFFF24',
                 color: '#FFFFFF',
-                border: '1px solid rgba(255, 255, 255, 0.18)',
+                border: '1px solid #FFFFFF2E',
                 borderRadius: 999,
                 padding: '5px 11px',
                 fontSize: 12,

@@ -236,8 +236,8 @@ export const DashboardCanvas: React.FC<Props> = ({
   const hdrPrimaryColor = hasBrandBanner ? theme.headerText || '#FFFFFF' : theme.textPrimary;
   const hdrMutedColor = hasBrandBanner
     ? theme.headerText === '#111827'
-      ? 'rgba(17, 24, 39, 0.72)'
-      : 'rgba(255, 255, 255, 0.78)'
+      ? '#111827B8'
+      : '#FFFFFFC7'
     : theme.textMuted;
   const hdrEyebrowColor = hasBrandBanner
     ? theme.headerText === '#111827'
@@ -283,7 +283,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                   style={
                     hasBrandBanner
                       ? {
-                          background: 'rgba(255, 255, 255, 0.94)',
+                          background: '#FFFFFFF0',
                           padding: '5px 10px',
                           borderRadius: Math.min(theme.borderRadius, 10),
                           display: 'inline-flex',
@@ -404,8 +404,8 @@ export const DashboardCanvas: React.FC<Props> = ({
                   fontWeight: 600,
                   padding: '5px 10px',
                   borderRadius: 999,
-                  background: hasBrandBanner ? 'rgba(255, 255, 255, 0.16)' : theme.cardBg,
-                  border: hasBrandBanner ? '1px solid rgba(255, 255, 255, 0.28)' : `1px solid ${theme.borderColor}`,
+                  background: hasBrandBanner ? '#FFFFFF29' : theme.cardBg,
+                  border: hasBrandBanner ? '1px solid #FFFFFF47' : `1px solid ${theme.borderColor}`,
                   color: hdrPrimaryColor,
                 }}
               >

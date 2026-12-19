@@ -266,7 +266,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
       return res.type('html').send(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><title>${escapeHtmlAttr(heading)} — UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:64px auto;padding:24px;text-align:center;background:#FBF1E7;color:#231C18}.card{background:#FFFCF8;border:1px solid #E7DACB;border-radius:16px;padding:28px;box-shadow:0 8px 24px rgba(35,28,24,.06)}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;color:#5A4F47;line-height:1.5;margin:0 0 16px}a{color:#1F6B5C;font-weight:600;text-decoration:none}</style>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:64px auto;padding:24px;text-align:center;background:#FBF1E7;color:#231C18}.card{background:#FFFCF8;border:1px solid #E7DACB;border-radius:16px;padding:28px;box-shadow:0 8px 24px #231C180F}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;color:#5A4F47;line-height:1.5;margin:0 0 16px}a{color:#1F6B5C;font-weight:600;text-decoration:none}</style>
 </head>
 <body>
 <div class="card">

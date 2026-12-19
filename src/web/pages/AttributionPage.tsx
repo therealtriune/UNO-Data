@@ -115,19 +115,19 @@ const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }
         >
           <div className="attr-tt-date">{hovered.date}</div>
           <div className="attr-tt-row">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#FFFCF8D1' }}>
               <span className="attr-legend-dot" style={{ background: '#4FD8B8' }} /> Verified Rev
             </span>
             <strong>{formatCurrency(hovered.verifiedRevenue)}</strong>
           </div>
           <div className="attr-tt-row">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#FFFCF8D1' }}>
               <span className="attr-legend-dot" style={{ background: '#FA6F61' }} /> Platform Rev
             </span>
             <strong>{formatCurrency(hovered.platformReportedRevenue)}</strong>
           </div>
           <div className="attr-tt-row">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(255,252,248,0.82)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#FFFCF8D1' }}>
               <span className="attr-legend-dot" style={{ background: '#D6CCC2' }} /> Paid Spend
             </span>
             <strong>{formatCurrency(hovered.paidSpend)}</strong>
@@ -160,7 +160,7 @@ const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke={t === 0 ? 'rgba(36, 28, 26, 0.14)' : 'rgba(36, 28, 26, 0.075)'}
+                stroke={t === 0 ? '#241C1A24' : '#241C1A13'}
                 strokeDasharray={t === 0 ? undefined : '3 4'}
               />
               <text
@@ -216,7 +216,7 @@ const AttributionTrendChart: React.FC<{ data: AttributionSummaryData['byDate'] }
               y1={padT}
               x2={hoverX}
               y2={baseY}
-              stroke="rgba(36, 28, 26, 0.25)"
+              stroke="#241C1A40"
               strokeDasharray="3 3"
             />
             <circle cx={hoverX} cy={yFor(hovered.paidSpend)} r="4.5" fill="#241C1A" stroke="#FFFCF8" strokeWidth="2" />
@@ -463,7 +463,7 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
       {summary && summary.revenueSource === 'none' && (
         <div className="attr-alert-banner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-            <div className="panel-icon-box" style={{ background: 'rgba(217,119,6,0.14)', color: '#B45309', borderColor: 'rgba(217,119,6,0.25)' }}>
+            <div className="panel-icon-box" style={{ background: '#D9770624', color: '#B45309', borderColor: '#D9770640' }}>
               <AlertTriangle size={17} />
             </div>
             <div style={{ fontSize: 13.5, color: '#6B3E09', lineHeight: 1.45 }}>
@@ -890,7 +890,7 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
               </table>
             </div>
 
-            <div className="panel-body-rich" style={{ borderTop: '1px solid var(--border-subtle)', background: 'rgba(251, 241, 231, 0.35)' }}>
+            <div className="panel-body-rich" style={{ borderTop: '1px solid var(--border-subtle)', background: '#FBF1E759' }}>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                 Webhook Endpoint (Fairing · KnoCommerce · Typeform · Shopify Checkout)
               </div>

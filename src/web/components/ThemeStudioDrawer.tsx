@@ -225,8 +225,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                 style={{
                   fontSize: 12,
                   color: '#b91c1c',
-                  background: 'rgba(220, 38, 38, 0.08)',
-                  border: '1px solid rgba(220, 38, 38, 0.22)',
+                  background: '#DC262614',
+                  border: '1px solid #DC262638',
                   borderRadius: 8,
                   padding: '6px 9px',
                 }}
@@ -297,7 +297,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                         height: 14,
                         borderRadius: 4,
                         background: scrapedMeta.headerBg,
-                        border: '1px solid rgba(128,128,128,0.35)',
+                        border: '1px solid #80808059',
                       }}
                     />
                   )}
@@ -310,7 +310,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                         height: 14,
                         borderRadius: 4,
                         background: hex,
-                        border: '1px solid rgba(128,128,128,0.28)',
+                        border: '1px solid #80808047',
                       }}
                     />
                   ))}
@@ -367,7 +367,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
                               height: 10,
                               borderRadius: 3,
                               background: c,
-                              border: '1px solid rgba(128,128,128,0.25)',
+                              border: '1px solid #80808040',
                             }}
                           />
                         )

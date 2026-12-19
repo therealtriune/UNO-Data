@@ -584,7 +584,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
                                 fontSize: 10,
                                 fontWeight: 700,
                                 color: 'var(--teal)',
-                                background: 'rgba(31, 107, 92, 0.1)',
+                                background: '#1F6B5C1A',
                                 padding: '2px 6px',
                                 borderRadius: 999,
                                 whiteSpace: 'nowrap',

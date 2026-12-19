@@ -2029,7 +2029,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                               height: 11,
                               borderRadius: 99,
                               background: brandContext.headerBg,
-                              border: '1px solid rgba(0,0,0,0.16)',
+                              border: '1px solid #00000029',
                               flexShrink: 0,
                             }}
                           />
@@ -2041,7 +2041,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                             height: 11,
                             borderRadius: 99,
                             background: brandContext.accentPrimary || '#FA6F61',
-                            border: '1px solid rgba(0,0,0,0.14)',
+                            border: '1px solid #00000024',
                             flexShrink: 0,
                           }}
                         />
@@ -2052,7 +2052,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                             height: 11,
                             borderRadius: 99,
                             background: brandContext.accentSecondary || '#1F6B5C',
-                            border: '1px solid rgba(0,0,0,0.14)',
+                            border: '1px solid #00000024',
                             flexShrink: 0,
                           }}
                         />

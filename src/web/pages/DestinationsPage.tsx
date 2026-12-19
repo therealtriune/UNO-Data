@@ -247,7 +247,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
                   border: '1px solid var(--border, #e5e7eb)',
                   borderRadius: 12,
                   padding: '14px 16px',
-                  background: 'var(--surface-soft, rgba(15, 23, 42, 0.02))',
+                  background: 'var(--surface-soft, #0F172A05)',
                 }}
               >
                 <div className="flex-row" style={{ gap: 8, marginBottom: 6 }}>
@@ -284,7 +284,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
                 border: '1px solid var(--border, #e5e7eb)',
                 borderRadius: 12,
                 padding: '14px 16px',
-                background: 'rgba(245, 158, 11, 0.05)',
+                background: '#F59E0B0D',
               }}
             >
               <div className="field-label" style={{ marginBottom: 6 }}>
@@ -541,7 +541,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
                   borderRadius: 12,
                   padding: '14px 16px',
                   marginBottom: 14,
-                  background: reader?.enabled ? 'rgba(16,185,129,0.05)' : 'rgba(245,158,11,0.06)',
+                  background: reader?.enabled ? '#10B9810D' : '#F59E0B0F',
                 }}
               >
                 <div className="flex-between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>

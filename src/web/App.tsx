@@ -881,7 +881,7 @@ const WorkspaceApp: React.FC = () => {
             <Sparkles size={16} />
             AI Dashboards
             {!isClientPortal && (
-              <span className="nav-count" style={{ background: 'rgba(250, 111, 97, 0.24)', color: '#FFB8AF' }}>
+              <span className="nav-count" style={{ background: '#FA6F613D', color: '#FFB8AF' }}>
                 NEW
               </span>
             )}

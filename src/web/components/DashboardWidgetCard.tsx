@@ -105,10 +105,10 @@ export const DashboardWidgetCard: React.FC<Props> = ({
 
   const cardShadow =
     theme.cardStyle === 'elevated'
-      ? '0 4px 18px rgba(0, 0, 0, 0.07)'
+      ? '0 4px 18px #00000012'
       : theme.cardStyle === 'minimal'
       ? 'none'
-      : '0 1px 3px rgba(0, 0, 0, 0.04)';
+      : '0 1px 3px #0000000A';
 
   const minHeight =
     widget.type === 'kpi'
@@ -191,7 +191,7 @@ export const DashboardWidgetCard: React.FC<Props> = ({
                 fontWeight: 700,
                 padding: '3px 8px',
                 borderRadius: 999,
-                background: deltaPositive ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                background: deltaPositive ? '#10B98124' : '#EF444424',
                 color: deltaPositive ? '#059669' : '#DC2626',
                 whiteSpace: 'nowrap',
               }}

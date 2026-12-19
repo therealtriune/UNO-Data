@@ -113,10 +113,10 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
       width: 100%;
       max-width: 460px;
       background: #FFFCF8;
-      border: 1px solid rgba(36,28,26,0.1);
+      border: 1px solid #241C1A1A;
       border-radius: 18px;
       padding: 28px 28px 24px;
-      box-shadow: 0 20px 44px -10px rgba(28,22,19,0.14);
+      box-shadow: 0 20px 44px -10px #1C161324;
     }
     .brand {
       display: flex;
@@ -133,7 +133,7 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
       text-transform: uppercase;
       padding: 4px 9px;
       border-radius: 999px;
-      background: rgba(31,107,92,0.12);
+      background: #1F6B5C1F;
       color: #1F6B5C;
     }
     h1 {
@@ -152,7 +152,7 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
     }
     .client-box {
       background: #F6EFE7;
-      border: 1px solid rgba(36,28,26,0.08);
+      border: 1px solid #241C1A14;
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 16px;
@@ -171,7 +171,7 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
     input[type="email"], input[type="password"], select {
       width: 100%;
       padding: 10px 12px;
-      border: 1px solid rgba(36,28,26,0.2);
+      border: 1px solid #241C1A33;
       border-radius: 10px;
       background: #FFFFFF;
       color: #241C1A;
@@ -181,11 +181,11 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
     input:focus, select:focus {
       outline: none;
       border-color: #1F6B5C;
-      box-shadow: 0 0 0 3px rgba(31,107,92,0.14);
+      box-shadow: 0 0 0 3px #1F6B5C24;
     }
     .alert-err {
-      background: rgba(250,111,97,0.14);
-      border: 1px solid rgba(196,59,46,0.25);
+      background: #FA6F6124;
+      border: 1px solid #C43B2E40;
       color: #B42E22;
       padding: 10px 12px;
       border-radius: 10px;
@@ -212,7 +212,7 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
     .btn-secondary {
       background: #FFFFFF;
       color: #241C1A;
-      border: 1px solid rgba(36,28,26,0.2);
+      border: 1px solid #241C1A33;
     }
     .btn-secondary:hover { background: #FAF5EF; }
     .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
@@ -228,12 +228,12 @@ function renderOAuthPage(title: string, bodyHtml: string): string {
       content: '';
       flex: 1;
       height: 1px;
-      background: rgba(36,28,26,0.1);
+      background: #241C1A1A;
     }
     .meta-note {
       margin-top: 14px;
       padding-top: 12px;
-      border-top: 1px solid rgba(36,28,26,0.08);
+      border-top: 1px solid #241C1A14;
       font-size: 12px;
       color: #7A6B63;
       line-height: 1.5;

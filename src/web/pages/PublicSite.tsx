@@ -675,9 +675,9 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                             <stop offset="100%" stopColor="#1F6B5C" stopOpacity="0" />
                           </linearGradient>
                         </defs>
-                        <line x1="34" y1="20" x2="452" y2="20" stroke="rgba(28,22,19,0.08)" strokeDasharray="2 3" />
-                        <line x1="34" y1="62" x2="452" y2="62" stroke="rgba(28,22,19,0.08)" strokeDasharray="2 3" />
-                        <line x1="34" y1="104" x2="452" y2="104" stroke="rgba(28,22,19,0.12)" />
+                        <line x1="34" y1="20" x2="452" y2="20" stroke="#1C161314" strokeDasharray="2 3" />
+                        <line x1="34" y1="62" x2="452" y2="62" stroke="#1C161314" strokeDasharray="2 3" />
+                        <line x1="34" y1="104" x2="452" y2="104" stroke="#1C16131F" />
                         <text x="0" y="24" fontSize="10" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$40K</text>
                         <text x="0" y="66" fontSize="10" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$20K</text>
                         <text x="12" y="108" fontSize="10" fill="#8A7B72" fontFamily="IBM Plex Mono, monospace">$0</text>
@@ -811,7 +811,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                           <strong>Individual Video, Short &amp; Post Telemetry</strong>
                           <span>Thumbnails, engagement velocity &amp; direct outbound links</span>
                         </div>
-                        <span className="ps-attr-gap mono" style={{ background: 'rgba(31,107,92,0.12)', color: '#1F6B5C' }}>LIVE SYNC</span>
+                        <span className="ps-attr-gap mono" style={{ background: '#1F6B5C1F', color: '#1F6B5C' }}>LIVE SYNC</span>
                       </div>
                       <div className="ps-hc-table">
                         <div className="ps-hc-thead">
@@ -1841,10 +1841,10 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     </defs>
 
                     {/* Subtle Architectural Blueprint Frame */}
-                    <rect x="16" y="16" width="1088" height="278" rx="14" fill="#14100E" stroke="rgba(255,252,248,0.08)" />
-                    <line x1="286" y1="16" x2="286" y2="294" stroke="rgba(255,252,248,0.05)" strokeDasharray="3 5" />
-                    <line x1="560" y1="16" x2="560" y2="294" stroke="rgba(255,252,248,0.05)" strokeDasharray="3 5" />
-                    <line x1="834" y1="16" x2="834" y2="294" stroke="rgba(255,252,248,0.05)" strokeDasharray="3 5" />
+                    <rect x="16" y="16" width="1088" height="278" rx="14" fill="#14100E" stroke="#FFFCF814" />
+                    <line x1="286" y1="16" x2="286" y2="294" stroke="#FFFCF80D" strokeDasharray="3 5" />
+                    <line x1="560" y1="16" x2="560" y2="294" stroke="#FFFCF80D" strokeDasharray="3 5" />
+                    <line x1="834" y1="16" x2="834" y2="294" stroke="#FFFCF80D" strokeDasharray="3 5" />
 
                     {/* Encrypted Conduit Lines Between Nodes */}
                     <line x1="256" y1="146" x2="314" y2="146" stroke="url(#secFlowTeal)" strokeWidth="2.5" strokeDasharray="6 4" className="ps-sec-pulse" />
@@ -1871,20 +1871,20 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         height="182"
                         rx="12"
                         fill={securityStage === 'ingest' ? '#231B17' : '#1B1512'}
-                        stroke={securityStage === 'ingest' ? '#FA6F61' : 'rgba(255,252,248,0.14)'}
+                        stroke={securityStage === 'ingest' ? '#FA6F61' : '#FFFCF824'}
                         strokeWidth={securityStage === 'ingest' ? '2' : '1'}
                       />
                       <text x="60" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">01 · EXTERNAL SOURCES</text>
                       <text x="60" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">27 Native APIs</text>
-                      <text x="60" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">Reporting-only permissions</text>
+                      <text x="60" y="126" fontSize="11" fill="#FAF6F19E">Reporting-only permissions</text>
                       {/* Read-only pill */}
-                      <rect x="60" y="144" width="176" height="28" rx="6" fill="rgba(79,216,184,0.12)" stroke="rgba(79,216,184,0.35)" />
+                      <rect x="60" y="144" width="176" height="28" rx="6" fill="#4FD8B81F" stroke="#4FD8B859" />
                       <circle cx="74" cy="158" r="3.5" fill="#4FD8B8" />
                       <text x="85" y="162" fontSize="10.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">REPORTING METRICS</text>
                       {/* Write-blocked guardrail */}
-                      <rect x="60" y="182" width="176" height="36" rx="6" fill="rgba(250,111,97,0.12)" stroke="rgba(250,111,97,0.4)" />
+                      <rect x="60" y="182" width="176" height="36" rx="6" fill="#FA6F611F" stroke="#FA6F6166" />
                       <text x="72" y="198" fontSize="9.5" fill="#FFB2A8" fontFamily="IBM Plex Mono, monospace" fontWeight="600">✕ WRITE SCOPE BLOCKED</text>
-                      <text x="72" y="211" fontSize="9.5" fill="rgba(250,246,241,0.62)">Budgets &amp; bids locked</text>
+                      <text x="72" y="211" fontSize="9.5" fill="#FAF6F19E">Budgets &amp; bids locked</text>
                     </g>
 
                     {/* NODE 02: ENCRYPTED VAULT */}
@@ -1899,19 +1899,19 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         height="182"
                         rx="12"
                         fill={securityStage === 'vault' ? 'url(#secVaultGlow)' : '#1B1512'}
-                        stroke={securityStage === 'vault' ? '#FA6F61' : 'rgba(255,252,248,0.14)'}
+                        stroke={securityStage === 'vault' ? '#FA6F61' : '#FFFCF824'}
                         strokeWidth={securityStage === 'vault' ? '2' : '1'}
                       />
                       <text x="338" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">02 · ENCRYPTION BOUNDARY</text>
                       <text x="338" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">Encrypted Vault</text>
-                      <text x="338" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">Zero-plaintext token storage</text>
+                      <text x="338" y="126" fontSize="11" fill="#FAF6F19E">Zero-plaintext token storage</text>
                       {/* Cipher visual layers */}
-                      <rect x="338" y="144" width="176" height="34" rx="6" fill="rgba(255,252,248,0.04)" stroke="rgba(255,252,248,0.12)" />
+                      <rect x="338" y="144" width="176" height="34" rx="6" fill="#FFFCF80A" stroke="#FFFCF81F" />
                       <text x="350" y="159" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">PLATFORM TOKENS</text>
-                      <text x="350" y="171" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">Encrypted At Rest</text>
-                      <rect x="338" y="186" width="176" height="34" rx="6" fill="rgba(255,252,248,0.04)" stroke="rgba(255,252,248,0.12)" />
+                      <text x="350" y="171" fontSize="9.5" fill="#FAF6F1AD" fontFamily="IBM Plex Mono, monospace">Encrypted At Rest</text>
+                      <rect x="338" y="186" width="176" height="34" rx="6" fill="#FFFCF80A" stroke="#FFFCF81F" />
                       <text x="350" y="201" fontSize="9.5" fill="#E8A33D" fontFamily="IBM Plex Mono, monospace">WORKSPACE KEYS</text>
-                      <text x="350" y="213" fontSize="9.5" fill="rgba(250,246,241,0.68)" fontFamily="IBM Plex Mono, monospace">One-Way Cryptographic Hash</text>
+                      <text x="350" y="213" fontSize="9.5" fill="#FAF6F1AD" fontFamily="IBM Plex Mono, monospace">One-Way Cryptographic Hash</text>
                     </g>
 
                     {/* NODE 03: CLIENT ISOLATION */}
@@ -1926,27 +1926,27 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         height="182"
                         rx="12"
                         fill={securityStage === 'isolation' ? '#231B17' : '#1B1512'}
-                        stroke={securityStage === 'isolation' ? '#FA6F61' : 'rgba(255,252,248,0.14)'}
+                        stroke={securityStage === 'isolation' ? '#FA6F61' : '#FFFCF824'}
                         strokeWidth={securityStage === 'isolation' ? '2' : '1'}
                       />
                       <text x="612" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">03 · WAREHOUSE ISOLATION</text>
                       <text x="612" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">Scoped Client Lanes</text>
-                      <text x="612" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">Zero cross-tenant pooling</text>
+                      <text x="612" y="126" fontSize="11" fill="#FAF6F19E">Zero cross-tenant pooling</text>
                       {/* 3 Isolated Client Swimlanes */}
-                      <rect x="612" y="144" width="54" height="76" rx="6" fill="rgba(79,216,184,0.1)" stroke="rgba(79,216,184,0.35)" />
+                      <rect x="612" y="144" width="54" height="76" rx="6" fill="#4FD8B81A" stroke="#4FD8B859" />
                       <text x="639" y="172" textAnchor="middle" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">CLIENT</text>
                       <text x="639" y="188" textAnchor="middle" fontSize="13" fill="#FAF6F1" fontWeight="700">A</text>
-                      <text x="639" y="208" textAnchor="middle" fontSize="8.5" fill="rgba(250,246,241,0.55)">ISOLATED</text>
+                      <text x="639" y="208" textAnchor="middle" fontSize="8.5" fill="#FAF6F18C">ISOLATED</text>
 
-                      <rect x="673" y="144" width="54" height="76" rx="6" fill="rgba(255,252,248,0.05)" stroke="rgba(255,252,248,0.18)" />
-                      <text x="700" y="172" textAnchor="middle" fontSize="9.5" fill="rgba(250,246,241,0.7)" fontFamily="IBM Plex Mono, monospace">CLIENT</text>
+                      <rect x="673" y="144" width="54" height="76" rx="6" fill="#FFFCF80D" stroke="#FFFCF82E" />
+                      <text x="700" y="172" textAnchor="middle" fontSize="9.5" fill="#FAF6F1B2" fontFamily="IBM Plex Mono, monospace">CLIENT</text>
                       <text x="700" y="188" textAnchor="middle" fontSize="13" fill="#FAF6F1" fontWeight="700">B</text>
-                      <text x="700" y="208" textAnchor="middle" fontSize="8.5" fill="rgba(250,246,241,0.55)">ISOLATED</text>
+                      <text x="700" y="208" textAnchor="middle" fontSize="8.5" fill="#FAF6F18C">ISOLATED</text>
 
-                      <rect x="734" y="144" width="54" height="76" rx="6" fill="rgba(255,252,248,0.05)" stroke="rgba(255,252,248,0.18)" />
-                      <text x="761" y="172" textAnchor="middle" fontSize="9.5" fill="rgba(250,246,241,0.7)" fontFamily="IBM Plex Mono, monospace">CLIENT</text>
+                      <rect x="734" y="144" width="54" height="76" rx="6" fill="#FFFCF80D" stroke="#FFFCF82E" />
+                      <text x="761" y="172" textAnchor="middle" fontSize="9.5" fill="#FAF6F1B2" fontFamily="IBM Plex Mono, monospace">CLIENT</text>
                       <text x="761" y="188" textAnchor="middle" fontSize="13" fill="#FAF6F1" fontWeight="700">C</text>
-                      <text x="761" y="208" textAnchor="middle" fontSize="8.5" fill="rgba(250,246,241,0.55)">ISOLATED</text>
+                      <text x="761" y="208" textAnchor="middle" fontSize="8.5" fill="#FAF6F18C">ISOLATED</text>
                     </g>
 
                     {/* NODE 04: EMAIL-GATED DELIVERY */}
@@ -1961,22 +1961,22 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         height="182"
                         rx="12"
                         fill={securityStage === 'delivery' ? '#231B17' : '#1B1512'}
-                        stroke={securityStage === 'delivery' ? '#FA6F61' : 'rgba(255,252,248,0.14)'}
+                        stroke={securityStage === 'delivery' ? '#FA6F61' : '#FFFCF824'}
                         strokeWidth={securityStage === 'delivery' ? '2' : '1'}
                       />
                       <text x="886" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">04 · CONTROLLED OUTPUT</text>
                       <text x="886" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">Gated Client Portals</text>
-                      <text x="886" y="126" fontSize="11" fill="rgba(250,246,241,0.62)">AI Dashboards &amp; 16:9 PDF</text>
-                      <rect x="886" y="144" width="174" height="34" rx="6" fill="rgba(79,216,184,0.1)" stroke="rgba(79,216,184,0.35)" />
+                      <text x="886" y="126" fontSize="11" fill="#FAF6F19E">AI Dashboards &amp; 16:9 PDF</text>
+                      <rect x="886" y="144" width="174" height="34" rx="6" fill="#4FD8B81A" stroke="#4FD8B859" />
                       <text x="898" y="159" fontSize="9.5" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">✓ EMAIL ALLOWLIST</text>
-                      <text x="898" y="171" fontSize="9.5" fill="rgba(250,246,241,0.68)">Verified recipients only</text>
-                      <rect x="886" y="186" width="174" height="34" rx="6" fill="rgba(255,252,248,0.04)" stroke="rgba(255,252,248,0.12)" />
+                      <text x="898" y="171" fontSize="9.5" fill="#FAF6F1AD">Verified recipients only</text>
+                      <rect x="886" y="186" width="174" height="34" rx="6" fill="#FFFCF80A" stroke="#FFFCF81F" />
                       <text x="898" y="201" fontSize="9.5" fill="#FAF6F1" fontFamily="IBM Plex Mono, monospace">INSTANT REVOCATION</text>
-                      <text x="898" y="213" fontSize="9.5" fill="rgba(250,246,241,0.62)">1-click share link kill</text>
+                      <text x="898" y="213" fontSize="9.5" fill="#FAF6F19E">1-click share link kill</text>
                     </g>
 
                     {/* Bottom Architecture Legend */}
-                    <text x="42" y="274" fontSize="10" fill="rgba(250,246,241,0.45)" fontFamily="IBM Plex Mono, monospace">
+                    <text x="42" y="274" fontSize="10" fill="#FAF6F173" fontFamily="IBM Plex Mono, monospace">
                       ZERO DATA BROKER RESALE · ZERO AD CAMPAIGN WRITE ACCESS · INSTANT OAUTH DISCONNECT
                     </text>
                     <text x="1078" y="274" textAnchor="end" fontSize="10" fill="#4FD8B8" fontFamily="IBM Plex Mono, monospace">

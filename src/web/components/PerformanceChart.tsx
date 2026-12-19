@@ -230,7 +230,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
                 y1={y}
                 x2={width - pad.right}
                 y2={y}
-                stroke="rgba(36, 28, 26, 0.09)"
+                stroke="#241C1A17"
                 strokeDasharray={t === 0 ? undefined : '3 3'}
               />
               {/* Left axis (Primary / Teal) */}
@@ -366,7 +366,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               opacity: 0.85,
               fontSize: 11.5,
               paddingTop: 4,
-              borderTop: '1px solid rgba(255,255,255,0.12)',
+              borderTop: '1px solid #FFFFFF1F',
             }}
           >
             <span>{seriesMeta.footerLabel}</span>

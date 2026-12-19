@@ -419,8 +419,8 @@ export const SettingsPage: React.FC<Props> = ({
             style={{
               padding: '12px 14px',
               borderRadius: 10,
-              background: 'rgba(31, 107, 92, 0.08)',
-              border: '1px solid rgba(31, 107, 92, 0.22)',
+              background: '#1F6B5C14',
+              border: '1px solid #1F6B5C38',
               marginBottom: 14,
               fontSize: 13,
               lineHeight: 1.5,

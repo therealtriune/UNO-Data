@@ -194,9 +194,9 @@ export function buildInstantAiReportHtml(options: {
   --font-head: "${t.headingFont}", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-body: "${t.bodyFont}", -apple-system, BlinkMacSystemFont, sans-serif;
   --good: #10B981;
-  --good-bg: ${t.isDark ? 'rgba(16,185,129,0.14)' : 'rgba(16,185,129,0.12)'};
+  --good-bg: ${t.isDark ? '#10B98124' : '#10B9811F'};
   --bad: #EF4444;
-  --bad-bg: ${t.isDark ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.10)'};
+  --bad-bg: ${t.isDark ? '#EF444429' : '#EF44441A'};
   --warn: #F59E0B;
 }
 /* UNO_BRAND_TOKENS_END */
@@ -231,7 +231,7 @@ a { color: inherit; text-decoration: none; }
   padding: 0;
   border-radius: 6px;
 }
-.header-divider { width: 1px; height: 34px; background: rgba(255,255,255,0.18); flex-shrink: 0; }
+.header-divider { width: 1px; height: 34px; background: #FFFFFF2E; flex-shrink: 0; }
 .report-title { margin: 0; font-family: var(--font-head); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .report-sub { margin: 3px 0 0; font-size: 12.5px; opacity: 0.72; }
 .header-right { display: flex; align-items: center; gap: 12px; font-size: 12px; }
@@ -239,12 +239,12 @@ a { color: inherit; text-decoration: none; }
 .live-dot { width: 7px; height: 7px; border-radius: 99px; background: #10B981; }
 .hdr-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  background: rgba(255,255,255,0.08); color: var(--header-ink);
-  border: 1px solid rgba(255,255,255,0.18); border-radius: 8px;
+  background: #FFFFFF14; color: var(--header-ink);
+  border: 1px solid #FFFFFF2E; border-radius: 8px;
   padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
   transition: background 0.15s;
 }
-.hdr-btn:hover { background: rgba(255,255,255,0.16); }
+.hdr-btn:hover { background: #FFFFFF29; }
 
 /* Sleek Single-Row SaaS Control & Comparison Bar */
 .control-bar {
@@ -301,7 +301,7 @@ a { color: inherit; text-decoration: none; }
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 60;
   width: 340px; padding: 14px;
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,0.16);
+  border-radius: 12px; box-shadow: 0 16px 40px #00000029;
 }
 .date-popover.open { display: block; }
 .preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
@@ -378,7 +378,7 @@ a { color: inherit; text-decoration: none; }
   position: absolute; pointer-events: none; display: none; z-index: 20;
   background: var(--header-bg); color: var(--header-ink);
   padding: 9px 12px; border-radius: 9px; font-size: 11.5px; line-height: 1.5;
-  box-shadow: 0 10px 26px rgba(0,0,0,0.24); min-width: 170px;
+  box-shadow: 0 10px 26px #0000003D; min-width: 170px;
 }
 
 /* Donut + Mix */
