@@ -130,7 +130,7 @@ All methods return Promises. Client and account scoping are enforced automatical
 
 #### 1. \`await UNO.reportData(options?)\`  *(PRIMARY — Single-Call Executive Report Dataset)*
 Use \`UNO.reportData(...)\` as your primary data call! One fast request returns everything needed for a full interactive agency report:
-- \`options\`: \`{ datePreset?: 'last_7d' | 'last_14d' | 'last_30d' | 'last_90d' | 'this_month' | 'last_month' | 'this_year', dateFrom?: 'YYYY-MM-DD', dateTo?: 'YYYY-MM-DD', compareMode?: 'previous_period' | 'weekdays_matched' | 'none', campaign?: string, sources?: string[] }\`
+- \`options\`: \`{ datePreset?: 'last_7d' | 'last_14d' | 'last_30d' | 'last_90d' | 'this_month' | 'last_month' | 'this_year' | 'last_12m' | 'last_year' | 'all_time', dateFrom?: 'YYYY-MM-DD', dateTo?: 'YYYY-MM-DD', compareMode?: 'previous_period' | 'weekdays_matched' | 'none', campaign?: string, sources?: string[] }\`
 - Returns:
   - \`meta\`: \`{ title, description, layoutMode, datePreset, compareMode, dateRange: { from, to, previousFrom, previousTo, days }, dataThrough, campaign, clientScope, accountScope, availableSources: string[], availableAccounts: [{ source, accountId, accountName }], availableCampaigns: string[] }\`
   - \`kpis\`: \`{ spend, revenue, roas, impressions, reach, clicks, conversions, ctr, cpc, cpm, cpa, cpl, conversionRate, sessions, users, pageviews, leads, engagements, reactions, comments, shares, follows, videoViews, engagementRate }\`

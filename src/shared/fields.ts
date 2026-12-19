@@ -170,7 +170,13 @@ export const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
   { id: 'this_month', label: 'This month' },
   { id: 'last_month', label: 'Last month' },
   { id: 'this_year', label: 'Year to date' },
+  { id: 'last_12m', label: 'Last 12 months' },
+  { id: 'last_year', label: 'Last year' },
+  { id: 'all_time', label: 'All time' },
 ];
+
+/** Earliest date used for the "All time" preset (predates any synced platform data). */
+export const ALL_TIME_START_DATE = '2010-01-01';
 
 export function formatIsoDate(d: Date): string {
   const year = d.getUTCFullYear();
@@ -225,6 +231,16 @@ export function resolveDateRange(
       break;
     case 'this_year':
       from = new Date(Date.UTC(utcToday.getUTCFullYear(), 0, 1));
+      break;
+    case 'last_12m':
+      from = addDays(new Date(Date.UTC(utcToday.getUTCFullYear() - 1, utcToday.getUTCMonth(), utcToday.getUTCDate())), 1);
+      break;
+    case 'last_year':
+      from = new Date(Date.UTC(utcToday.getUTCFullYear() - 1, 0, 1));
+      to = new Date(Date.UTC(utcToday.getUTCFullYear() - 1, 11, 31));
+      break;
+    case 'all_time':
+      from = new Date(`${ALL_TIME_START_DATE}T00:00:00Z`);
       break;
     case 'last_30d':
     default:

@@ -412,6 +412,10 @@ export const api = {
     request<{ enabled: boolean; user: string; views: string[]; reason?: string; pickableViews?: string[] }>(
       '/api/destinations/looker-studio/reader'
     ),
+  getLookerConnector: () =>
+    request<{ configured: boolean; deploymentId: string | null; connectUrl: string | null }>(
+      '/api/destinations/looker-studio/connector'
+    ),
 
   listSchedules: () => request<{ schedules: ScheduleRecord[]; activeCronCount: number }>('/api/schedules'),
   listSyncRuns: (limit = 50) => request<{ runs: SyncRunRecord[] }>(`/api/schedules/runs?limit=${limit}`),

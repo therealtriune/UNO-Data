@@ -2,7 +2,7 @@ import express, { Router, type Request, type Response } from 'express';
 import type { AppConfig } from '../config.js';
 import { signSessionToken, timingSafeStringEqual } from '../crypto.js';
 import { DEFAULT_WORKSPACE_ID } from '../db/auth-repository.js';
-import { verifyPkceS256 } from '../db/mcp-oauth-repository.js';
+import { isBuiltInLookerClient, verifyPkceS256 } from '../db/mcp-oauth-repository.js';
 import type { Repository } from '../db/repository.js';
 import { requireAdminOrOwner, resolveRequestAuth } from './auth.js';
 
@@ -404,7 +404,7 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
       }
 
       const client = await repo.mcpOAuth.getClient(clientId);
-      if (!client || !client.redirectUris.includes(redirectUri)) {
+      if (!client || !repo.mcpOAuth.isRedirectUriAllowed(client, redirectUri)) {
         return res.status(400).type('html').send(
           renderOAuthPage(
             'Unregistered Client',
@@ -506,7 +506,8 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
           clientScope: auth.clientScope,
         };
 
-      const requestedWrite = /\b(mcp:write|dashboards:write|sync:write|admin|\*)\b/i.test(scope);
+      const isLooker = isBuiltInLookerClient(client.clientId);
+      const requestedWrite = !isLooker && /\b(mcp:write|dashboards:write|sync:write|admin|\*)\b/i.test(scope);
       const canGrantWrite =
         auth.isSuperAdmin ||
         (activeWs.role !== 'viewer' && activeWs.role !== 'client');
@@ -524,7 +525,11 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
           `Authorize ${client.clientName}`,
           `
             <h1>Authorize access</h1>
-            <p class="sub"><strong>${escapeHtml(client.clientName)}</strong> is requesting access to your UNO Data MCP server.</p>
+            <p class="sub">${
+              isLooker
+                ? 'Looker Studio is asking to read your marketing data so your reports can refresh automatically.'
+                : `<strong>${escapeHtml(client.clientName)}</strong> is requesting access to your UNO Data MCP server.`
+            }</p>
             <div class="client-box">
               <strong>${escapeHtml(client.clientName)}</strong>
               <span>Redirect: ${escapeHtml(redirectHost)}</span>
@@ -544,7 +549,10 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
                 </select>
               </div>
 
-              <div class="field">
+              ${
+                isLooker
+                  ? '<input type="hidden" name="scope" value="mcp:read" />'
+                  : `<div class="field">
                 <label for="uno-oauth-scope">Permission Level</label>
                 <select id="uno-oauth-scope" name="scope">
                   <option value="mcp:read"${!requestedWrite || !canGrantWrite ? ' selected' : ''}>Read-Only (Query metrics, breakdowns, attribution &amp; dashboards)</option>
@@ -554,9 +562,11 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
                       : ''
                   }
                 </select>
-              </div>
+              </div>`
+              }
 
               <ul class="scope-list">
+                ${isLooker ? '<li>Read-only: Looker Studio can view metrics but can never change your data or settings.</li>' : ''}
                 <li>Strict workspace isolation: only data inside the selected workspace is accessible.</li>
                 <li>Revoke this connection anytime inside UNO Data &rarr; API Keys &amp; Settings.</li>
               </ul>
@@ -659,7 +669,7 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
       const requestedScope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim() : 'mcp:read';
 
       const client = await repo.mcpOAuth.getClient(clientId);
-      if (!client || !client.redirectUris.includes(redirectUri)) {
+      if (!client || !repo.mcpOAuth.isRedirectUriAllowed(client, redirectUri)) {
         return res.status(400).type('html').send(
           renderOAuthPage(
             'Invalid Client',
@@ -708,7 +718,7 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
 
       const allowWrite =
         auth.isSuperAdmin || (effectiveRole !== 'viewer' && effectiveRole !== 'client');
-      const wantsWrite = /\bmcp:write\b/i.test(requestedScope);
+      const wantsWrite = !isBuiltInLookerClient(client.clientId) && /\bmcp:write\b/i.test(requestedScope);
       const grantedScope = allowWrite && wantsWrite ? 'mcp:read mcp:write' : 'mcp:read';
       const allowedClients =
         effectiveRole === 'client' && !auth.isSuperAdmin && effectiveClientScope

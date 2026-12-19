@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type Express } from 'express';
 import cors from 'cors';
@@ -141,6 +142,17 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     keyPrefix: 'windsor_v1',
     windowMs: 60 * 1000,
     max: 300,
+    keyGenerator: (req) => {
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const credential =
+        (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '') ||
+        (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '') ||
+        (typeof req.query.api_key === 'string' ? req.query.api_key.trim() : '');
+      if (credential) {
+        return `cred:${crypto.createHash('sha256').update(credential).digest('hex').slice(0, 32)}`;
+      }
+      return req.ip || req.socket?.remoteAddress || 'unknown';
+    },
   });
   const mcpLimiter = createRateLimiter({
     keyPrefix: 'mcp',

@@ -64,8 +64,45 @@ export function verifyPkceS256(codeVerifier: string, expectedChallenge: string):
   return crypto.timingSafeEqual(a, b);
 }
 
+/** Built-in public OAuth client used by the UNO Data Looker Studio community connector. */
+export const LOOKER_STUDIO_CLIENT_ID = 'uno-looker-studio';
+export const LOOKER_STUDIO_CLIENT_NAME = 'UNO Data for Looker Studio';
+/** Apps Script OAuth2 callback URL: https://script.google.com/macros/d/{SCRIPT_ID}/usercallback */
+const APPS_SCRIPT_CALLBACK_RE = /^https:\/\/script\.google\.com\/macros\/d\/[A-Za-z0-9_-]{10,200}\/usercallback$/;
+/** Looker Studio reports run unattended for months, so its refresh tokens live much longer. */
+const LOOKER_REFRESH_TTL_DAYS = 365;
+const DEFAULT_REFRESH_TTL_DAYS = 30;
+
+export function isBuiltInLookerClient(clientId: string | null | undefined): boolean {
+  return clientId === LOOKER_STUDIO_CLIENT_ID;
+}
+
+export function refreshTtlDaysForClient(clientId: string): number {
+  return isBuiltInLookerClient(clientId) ? LOOKER_REFRESH_TTL_DAYS : DEFAULT_REFRESH_TTL_DAYS;
+}
+
 export class McpOAuthRepository {
   constructor(private readonly db: Database) {}
+
+  /** Idempotently registers built-in first-party clients (safe to call on every startup). */
+  async ensureBuiltInClients(): Promise<void> {
+    await this.db.query(
+      `INSERT INTO mcp_oauth_clients (
+        client_id, client_secret_hash, client_name, redirect_uris,
+        grant_types, response_types, token_endpoint_auth_method
+      ) VALUES ($1, NULL, $2, '[]'::jsonb, '["authorization_code","refresh_token"]'::jsonb, '["code"]'::jsonb, 'none')
+      ON CONFLICT (client_id) DO UPDATE SET client_name = EXCLUDED.client_name`,
+      [LOOKER_STUDIO_CLIENT_ID, LOOKER_STUDIO_CLIENT_NAME]
+    );
+  }
+
+  /** True when the redirect URI is registered for this client (or matches a built-in client's pattern). */
+  isRedirectUriAllowed(client: McpOAuthClientRecord, redirectUri: string): boolean {
+    if (!redirectUri) return false;
+    if (client.redirectUris.includes(redirectUri)) return true;
+    if (isBuiltInLookerClient(client.clientId)) return APPS_SCRIPT_CALLBACK_RE.test(redirectUri);
+    return false;
+  }
 
   async registerClient(input: {
     clientName: string;
@@ -231,7 +268,7 @@ export class McpOAuthRepository {
   }> {
     const id = createId('mcptok');
     const accessTtlSeconds = input.accessTtlSeconds ?? 3600;
-    const refreshTtlDays = input.refreshTtlDays ?? 30;
+    const refreshTtlDays = input.refreshTtlDays ?? refreshTtlDaysForClient(input.clientId);
     const accessToken = generateSecureToken('uno_oat');
     const refreshToken = generateSecureToken('uno_ort');
     const accessHash = hashApiKey(accessToken);
@@ -275,9 +312,11 @@ export class McpOAuthRepository {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT id, workspace_id, user_id, scope, allowed_clients
        FROM mcp_oauth_tokens
-       WHERE access_token_hash = $1
-         AND revoked_at IS NULL
-         AND access_expires_at > NOW()
+       WHERE revoked_at IS NULL
+         AND (
+           (access_token_hash = $1 AND access_expires_at > NOW())
+           OR (prev_access_token_hash = $1 AND prev_access_expires_at > NOW())
+         )
        LIMIT 1`,
       [tokenHash]
     );
@@ -332,15 +371,18 @@ export class McpOAuthRepository {
     if (!r) return null;
 
     const accessTtlSeconds = 3600;
-    const refreshTtlDays = 30;
+    const refreshTtlDays = refreshTtlDaysForClient(String(r.client_id));
     const newAccessToken = generateSecureToken('uno_oat');
     const newRefreshToken = generateSecureToken('uno_ort');
     const accessExpiresAt = new Date(Date.now() + accessTtlSeconds * 1000);
     const refreshExpiresAt = new Date(Date.now() + refreshTtlDays * 86400 * 1000);
 
+    const isLooker = isBuiltInLookerClient(String(r.client_id));
     await this.db.query(
       `UPDATE mcp_oauth_tokens
-       SET access_token_hash = $2,
+       SET prev_access_token_hash = CASE WHEN $6 THEN access_token_hash ELSE NULL END,
+           prev_access_expires_at = CASE WHEN $6 THEN LEAST(access_expires_at, NOW() + INTERVAL '2 minutes') ELSE NULL END,
+           access_token_hash = $2,
            refresh_token_hash = $3,
            access_expires_at = $4,
            refresh_expires_at = $5,
@@ -352,6 +394,7 @@ export class McpOAuthRepository {
         hashApiKey(newRefreshToken),
         accessExpiresAt,
         refreshExpiresAt,
+        isLooker,
       ]
     );
 

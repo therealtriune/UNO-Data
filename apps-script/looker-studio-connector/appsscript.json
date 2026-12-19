@@ -1,15 +1,35 @@
 {
   "timeZone": "Etc/UTC",
-  "dependencies": {},
+  "dependencies": {
+    "libraries": [
+      {
+        "userSymbol": "OAuth2",
+        "libraryId": "1B7FSrk5Zi6L1rSxxTDgDEUsPzlukDsi4KGuTMorsTQHhGBzBkMun4iDF",
+        "version": "43"
+      }
+    ]
+  },
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
+  "urlFetchWhitelist": [
+    "https://data.unomarketing.net/"
+  ],
   "dataStudio": {
-    "name": "UNO Data — All Your Data In One Place",
+    "name": "UNO Data",
     "logoUrl": "https://data.unomarketing.net/uno-data-logo.png",
     "company": "UNO Marketing Creative",
     "companyUrl": "https://unomarketing.net",
     "addonUrl": "https://data.unomarketing.net",
     "supportUrl": "https://data.unomarketing.net",
-    "description": "All Your Data In One Place — connect Meta Ads, Google Ads, GA4, TikTok, LinkedIn, Shopify, Stripe, HubSpot, and Salesforce directly into Looker Studio."
+    "privacyPolicyUrl": "https://data.unomarketing.net/privacy",
+    "termsOfServiceUrl": "https://data.unomarketing.net/terms",
+    "shortDescription": "Meta, Google, LinkedIn, TikTok and more in one connector.",
+    "description": "All your marketing data in one place. Sign in, pick platforms and accounts from dropdowns, and report on Meta Ads, Google Ads, LinkedIn, TikTok, GA4 and more, including every paid channel blended in one data source.",
+    "authType": [
+      "OAUTH2"
+    ],
+    "feeType": [
+      "FREE"
+    ]
   }
 }

@@ -1,6 +1,7 @@
 import type { Database } from './index.js';
 import { ensureReportingReader } from './reporting-reader.js';
 import { refreshAutoReportingViews } from './reporting-views.js';
+import { McpOAuthRepository } from './mcp-oauth-repository.js';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS connections (
@@ -687,6 +688,11 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
 
 CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_ws ON mcp_oauth_tokens (workspace_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_user ON mcp_oauth_tokens (user_id, created_at DESC);
+-- Grace window: the access token replaced by a refresh stays valid until its own expiry,
+-- so requests already in flight (e.g. parallel Looker Studio chart queries) don't fail mid-rotation.
+ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_token_hash TEXT;
+ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_expires_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_prev_access ON mcp_oauth_tokens (prev_access_token_hash);
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [
@@ -730,6 +736,9 @@ export async function runMigrations(db: Database): Promise<void> {
     );
     await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [bdMigId]);
   }
+
+  // Built-in OAuth clients (e.g. the Looker Studio connector) must exist before tokens reference them.
+  await new McpOAuthRepository(db).ensureBuiltInClients();
 
   // Reporting views are dropped/recreated above (which wipes grants), so re-provision the
   // read-only BI login (LOOKER_READER_PASSWORD) after every migration run.

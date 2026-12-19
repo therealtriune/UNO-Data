@@ -16,7 +16,7 @@ const createDestSchema = z.object({
   secretConfig: z.record(z.unknown()).default({}),
   sourceFilter: z.array(z.string()).default([]),
   datePreset: z
-    .enum(['today', 'yesterday', 'last_7d', 'last_14d', 'last_30d', 'last_90d', 'this_month', 'last_month', 'this_year'])
+    .enum(['today', 'yesterday', 'last_7d', 'last_14d', 'last_30d', 'last_90d', 'this_month', 'last_month', 'this_year', 'last_12m', 'last_year', 'all_time'])
     .default('last_30d'),
   syncMode: z.enum(['replace', 'upsert', 'append']).default('replace'),
 });
@@ -45,6 +45,18 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
 
   router.get('/looker-studio/reader', (_req, res) => {
     res.json({ ...getReportingReaderStatus(), pickableViews: getAutoReportingViews() });
+  });
+
+  router.get('/looker-studio/connector', (_req, res) => {
+    const deploymentId = (process.env.LOOKER_CONNECTOR_DEPLOYMENT_ID || '').trim();
+    const valid = /^[A-Za-z0-9_-]{10,200}$/.test(deploymentId);
+    res.json({
+      configured: valid,
+      deploymentId: valid ? deploymentId : null,
+      connectUrl: valid
+        ? `https://lookerstudio.google.com/datasources/create?connectorId=${encodeURIComponent(deploymentId)}`
+        : null,
+    });
   });
 
   router.post('/', requireWriteAccess(), async (req, res) => {

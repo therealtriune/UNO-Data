@@ -240,7 +240,10 @@ export type DatePreset =
   | 'last_90d'
   | 'this_month'
   | 'last_month'
-  | 'this_year';
+  | 'this_year'
+  | 'last_12m'
+  | 'last_year'
+  | 'all_time';
 
 export interface OverviewKpis {
   spend: number;

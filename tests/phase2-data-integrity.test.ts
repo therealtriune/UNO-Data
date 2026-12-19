@@ -591,12 +591,17 @@ describe('UNO Data Phase 2: Data Accuracy, FX, Rollups, Warehouse Parity & HA Sc
     scheduler.stopAll();
   });
 
-  it('includes client_name, breakdowns dataset support, and Bearer header auth in Looker Studio Code.gs', () => {
+  it('uses OAuth2, Bearer auth, server-driven schema (with client_name), and multi-channel config in Looker Studio Code.gs', async () => {
     const gsPath = path.resolve(process.cwd(), 'apps-script/looker-studio-connector/Code.gs');
     const source = fs.readFileSync(gsPath, 'utf8');
-    expect(source).toContain('client_name');
+    expect(source).toContain('AuthType.OAUTH2');
     expect(source).toContain('Authorization');
-    expect(source).toContain('/api/v1/breakdowns');
-    expect(source).toContain('breakdown_type');
+    expect(source).toContain('/api/v1/connector/schema');
+    expect(source).toContain('/api/v1/connector/options');
+    expect(source).toContain('/api/v1/connector/data');
+    expect(source).toContain('PLATFORM_ALL_PAID');
+    expect(source).toContain('setDateRangeRequired(true)');
+    const { LOOKER_CONNECTOR_FIELDS } = await import('../src/shared/looker-fields.js');
+    expect(LOOKER_CONNECTOR_FIELDS.some((f) => f.id === 'client_name')).toBe(true);
   });
 });

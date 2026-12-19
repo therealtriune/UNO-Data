@@ -11,6 +11,15 @@ import { AnomalyAndMmmService } from '../services/anomaly-service.js';
 import { AttributionService } from '../services/attribution-service.js';
 import { QueryService, serializeToCsv, serializeToNdjson } from '../services/query-service.js';
 import { extractSurveyPayloads, SurveyService } from '../services/survey-service.js';
+import {
+  buildConnectorOptions,
+  LOOKER_MAX_ROWS,
+  resolveAccountSelection,
+  resolveClientSelection,
+  resolvePlatformSelection,
+  runConnectorQuery,
+} from '../services/looker-connector-service.js';
+import { LOOKER_CONNECTOR_FIELDS } from '../../shared/looker-fields.js';
 import { isRequestAuthenticated } from './auth.js';
 
 function extractApiKey(req: Request): string | null {
@@ -50,10 +59,16 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
   > {
     const rawKey = extractApiKey(req);
     if (rawKey) {
-      const verified = await repo.verifyApiKey(rawKey);
+      // OAuth access tokens (uno_oat_*) come from connected apps such as the Looker Studio connector.
+      const isOAuthToken = rawKey.startsWith('uno_oat_');
+      const verified = isOAuthToken
+        ? await repo.mcpOAuth.verifyAccessToken(rawKey)
+        : await repo.verifyApiKey(rawKey);
       if (!verified) {
         res.status(401).json({
-          error: 'Invalid or revoked API key. Pass Authorization: Bearer YOUR_KEY or ?api_key=YOUR_KEY.',
+          error: isOAuthToken
+            ? 'Your UNO Data sign-in has expired or was revoked. Reconnect to continue.'
+            : 'Invalid or revoked API key. Pass Authorization: Bearer YOUR_KEY or ?api_key=YOUR_KEY.',
         });
         return null;
       }
@@ -459,6 +474,93 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Looker Studio connector endpoints (used by apps-script/looker-studio-connector)
+  // ---------------------------------------------------------------------------
+  router.get('/connector/schema', async (req, res) => {
+    const caller = await resolveCaller(req, res);
+    if (!caller) return;
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.json({ fields: LOOKER_CONNECTOR_FIELDS });
+  });
+
+  router.get('/connector/options', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+      const allowedClients =
+        caller.mode === 'api_key' ? caller.key.allowedClients : caller.clientScope ? [caller.clientScope] : [];
+      return res.json(await buildConnectorOptions(repo, caller.workspaceId, allowedClients));
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // GET (query string) or POST (JSON body; Apps Script uses POST to avoid URL length limits)
+  const handleConnectorData = async (req: Request, res: Response) => {
+    try {
+      const caller = await resolveCaller(req, res);
+      if (!caller) return;
+
+      const body = req.method === 'POST' && req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const param = (key: string): string[] | undefined => {
+        const v = body[key] !== undefined ? body[key] : req.query[key];
+        if (Array.isArray(v)) {
+          const list = v.map((x) => String(x).trim()).filter(Boolean);
+          return list.length > 0 ? list : undefined;
+        }
+        return splitCsvParam(v);
+      };
+      const scalar = (key: string): string | undefined => {
+        const v = body[key] !== undefined ? body[key] : req.query[key];
+        return typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : undefined;
+      };
+
+      const fieldIds = param('fields') || [];
+      if (fieldIds.length === 0) {
+        return res.status(400).json({ error: 'Pass at least one field in ?fields=' });
+      }
+
+      let accounts = resolveAccountSelection(param('accounts'));
+      let clients = resolveClientSelection(param('clients'));
+      if (caller.mode === 'api_key') {
+        const scoped = enforceApiKeyDataScope(caller.key, { clients, accounts });
+        if (!scoped.ok) return res.status(403).json({ error: scoped.error });
+        clients = scoped.clients;
+        accounts = scoped.accounts;
+      } else if (caller.clientScope) {
+        clients = [caller.clientScope];
+      }
+
+      const result = await runConnectorQuery(queryService, {
+        workspaceId: caller.workspaceId,
+        fieldIds,
+        platforms: resolvePlatformSelection(param('platforms')),
+        accounts,
+        clients,
+        dateFrom: scalar('date_from'),
+        dateTo: scalar('date_to'),
+        maxRows: scalar('max_rows') ? Number(scalar('max_rows')) : LOOKER_MAX_ROWS,
+      });
+
+      return res.json({
+        fields: result.fields,
+        rows: result.rows,
+        meta: {
+          date_from: result.dateFrom,
+          date_to: result.dateTo,
+          row_count: result.rows.length,
+          truncated: result.truncated,
+          unknown_fields: result.unknownFields,
+        },
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  router.get('/connector/data', (req, res) => void handleConnectorData(req, res));
+  router.post('/connector/data', (req, res) => void handleConnectorData(req, res));
 
   router.get('/all', (req, res) => void handleQuery(req, res, 'all'));
   router.get('/breakdowns', (req, res) => void handleBreakdowns(req, res));
