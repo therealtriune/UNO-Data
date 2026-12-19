@@ -7,6 +7,7 @@ import type { ConnectorId, DatePreset, DestinationType, SyncMode } from '../../s
 import type { Repository } from '../db/repository.js';
 import type { SyncEngine } from '../services/sync-engine.js';
 import { getReportingReaderStatus } from '../db/reporting-reader.js';
+import { getAutoReportingViews } from '../db/reporting-views.js';
 
 const createDestSchema = z.object({
   type: z.enum(['google_sheets', 'postgres', 'bigquery', 'looker_studio']),
@@ -43,7 +44,7 @@ export function createDestinationsRouter(repo: Repository, syncEngine: SyncEngin
   });
 
   router.get('/looker-studio/reader', (_req, res) => {
-    res.json(getReportingReaderStatus());
+    res.json({ ...getReportingReaderStatus(), pickableViews: getAutoReportingViews() });
   });
 
   router.post('/', requireWriteAccess(), async (req, res) => {

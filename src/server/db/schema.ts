@@ -1,5 +1,6 @@
 import type { Database } from './index.js';
 import { ensureReportingReader } from './reporting-reader.js';
+import { refreshAutoReportingViews } from './reporting-views.js';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS connections (
@@ -132,7 +133,9 @@ CREATE INDEX IF NOT EXISTS idx_metrics_daily_source_date ON metrics_daily (sourc
 CREATE INDEX IF NOT EXISTS idx_metrics_daily_account_date ON metrics_daily (account_name, date);
 CREATE INDEX IF NOT EXISTS idx_metrics_daily_conn_date ON metrics_daily (connection_id, date);
 
-DROP VIEW IF EXISTS uno_looker_metrics;
+-- CASCADE drops the auto-generated per-client/per-platform views (reporting-views.ts), which are
+-- recreated by refreshAutoReportingViews() at the end of runMigrations().
+DROP VIEW IF EXISTS uno_looker_metrics CASCADE;
 CREATE VIEW uno_looker_metrics AS
 SELECT
   m.date::date AS date,
@@ -731,4 +734,6 @@ export async function runMigrations(db: Database): Promise<void> {
   // Reporting views are dropped/recreated above (which wipes grants), so re-provision the
   // read-only BI login (LOOKER_READER_PASSWORD) after every migration run.
   await ensureReportingReader(db);
+  // Pickable per-client / per-platform views for BI tools (grants the reader SELECT on each).
+  await refreshAutoReportingViews(db);
 }

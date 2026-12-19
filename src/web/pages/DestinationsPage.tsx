@@ -55,7 +55,7 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
   const [lookerBundle, setLookerBundle] = useState<{ codeGs: string; manifestJson: string } | null>(null);
   const [lookerTab, setLookerTab] = useState<'code' | 'manifest'>('code');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [reader, setReader] = useState<{ enabled: boolean; user: string; views: string[]; reason?: string } | null>(
+  const [reader, setReader] = useState<{ enabled: boolean; user: string; views: string[]; reason?: string; pickableViews?: string[] } | null>(
     null
   );
 
@@ -327,6 +327,33 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
               </p>
             )}
           </div>
+          {reader?.pickableViews && reader.pickableViews.length > 0 ? (
+            <div style={{ marginBottom: 16 }}>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                Ready-Made Tables ({reader.pickableViews.length}): pick one in Looker Studio, no query needed
+              </div>
+              <p className="panel-desc" style={{ marginTop: 0, marginBottom: 8 }}>
+                <span className="mono">uno_&lt;client&gt;__&lt;platform&gt;</span> for one client on one platform,{' '}
+                <span className="mono">uno_&lt;client&gt;__all_platforms</span> for everything a client runs, and{' '}
+                <span className="mono">uno_&lt;platform&gt;</span> for every client. New clients appear within 10 minutes.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                {reader.pickableViews.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className="btn btn-ghost btn-sm mono"
+                    style={{ fontSize: 12 }}
+                    title="Copy table name"
+                    onClick={() => void copySnippet(`view-${v}`, v, 'table name')}
+                  >
+                    {copiedId === `view-${v}` ? <Check size={12} /> : <Copy size={12} />}
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="grid-2" style={{ gap: 12 }}>
             <div>
               <div className="field-label" style={{ marginBottom: 6 }}>

@@ -409,7 +409,7 @@ export const api = {
   deleteDestination: (id: string) => request<{ ok: boolean }>(`/api/destinations/${id}`, { method: 'DELETE' }),
   getLookerBundle: () => request<{ codeGs: string; manifestJson: string }>('/api/destinations/looker-studio/bundle'),
   getLookerReader: () =>
-    request<{ enabled: boolean; user: string; views: string[]; reason?: string }>(
+    request<{ enabled: boolean; user: string; views: string[]; reason?: string; pickableViews?: string[] }>(
       '/api/destinations/looker-studio/reader'
     ),
 

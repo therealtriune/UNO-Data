@@ -1,6 +1,7 @@
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/index.js';
 import { runMigrations } from './db/schema.js';
+import { refreshAutoReportingViews } from './db/reporting-views.js';
 import { Repository } from './db/repository.js';
 import { createApp } from './app.js';
 
@@ -24,6 +25,10 @@ async function main() {
   if (config.enableEmbeddedWorker) {
     await scheduler.start();
   }
+
+  // Keep the pickable Looker Studio views (uno_<client>__<platform>) in sync with new clients/platforms.
+  const viewRefreshTimer = setInterval(() => void refreshAutoReportingViews(db), 10 * 60 * 1000);
+  viewRefreshTimer.unref();
 
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`[uno-data] Server running on http://0.0.0.0:${config.port} (db=${db.driver})`);
