@@ -8847,3 +8847,131 @@ a:hover {
   }
 }
 
+/* Signed-in Workspace Help & Guides Tab */
+.app-help-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.app-help-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 24px 26px;
+}
+
+.app-help-hero-title {
+  margin: 6px 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  color: #171210;
+  letter-spacing: -0.02em;
+}
+
+.app-help-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 300px;
+  flex: 1;
+  max-width: 440px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #241C1A24;
+  background: #FFFFFF;
+  color: #6B5F58;
+}
+
+.app-help-search input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #171210;
+  font-size: 13.5px;
+}
+
+.app-help-cat-card,
+.app-help-guide-btn,
+.app-help-pager-btn,
+.app-help-sidebar-btn {
+  font-family: inherit;
+}
+
+.app-help-guide-btn {
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-help-sidebar-btn {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+
+.app-help-reader-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.app-help-layout {
+  gap: 24px;
+}
+
+.app-help-sidebar {
+  top: 20px;
+  max-height: calc(100vh - 48px);
+}
+
+.app-help-article {
+  padding: 28px 32px;
+}
+
+.app-help-article-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: #6B5F58;
+  margin-bottom: 10px;
+}
+
+.app-help-article-h1 {
+  margin: 0 0 10px;
+  font-size: 28px;
+  font-weight: 600;
+  color: #171210;
+  letter-spacing: -0.02em;
+}
+
+.app-help-article-lead {
+  margin: 0 0 24px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: #5C514B;
+}
+
+.app-help-pager-btn {
+  cursor: pointer;
+  text-align: left;
+}
+
+.app-help-footer-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 20px 24px;
+}
+
+

@@ -27,20 +27,33 @@ import {
   type GuideBlock,
   type HelpCategoryId,
 } from '../content/helpGuides';
-import type { PublicPageId } from './PublicSite';
 
-interface HelpCenterViewProps {
+interface HelpGuidesPageProps {
   slug: string | null;
-  onNavigate: (page: PublicPageId, customPath?: string) => void;
+  onSelectSlug: (slug: string | null) => void;
+  onOpenTab: (tab: string) => void;
 }
 
+const GUIDE_QUICK_TABS: Record<string, { label: string; tab: string }> = {
+  'welcome-and-access': { label: 'Open Team & Access', tab: 'team' },
+  'workspaces-and-clients': { label: 'Open Data Sources', tab: 'sources' },
+  'connecting-ad-analytics': { label: 'Open Data Sources', tab: 'sources' },
+  'sync-schedules-and-backfills': { label: 'Open Schedules', tab: 'schedules' },
+  'looker-studio-guide': { label: 'Open Destinations', tab: 'destinations' },
+  'dashboards-and-sharing': { label: 'Open AI Dashboards', tab: 'ai_dashboards' },
+  'attribution-and-mer': { label: 'Open Attribution', tab: 'attribution' },
+  'creative-fatigue-and-anomalies': { label: 'Open Attribution', tab: 'attribution' },
+  'access-and-revocation': { label: 'Open API Keys & Settings', tab: 'settings' },
+  'common-issues': { label: 'Open Data Sources', tab: 'sources' },
+};
+
 const CATEGORY_ICONS: Record<HelpCategoryId, React.ReactNode> = {
-  'getting-started': <Sparkles size={18} />,
-  sources: <Layers size={18} />,
-  reporting: <BookOpen size={18} />,
-  attribution: <Code2 size={18} />,
-  security: <ShieldCheck size={18} />,
-  troubleshooting: <LifeBuoy size={18} />,
+  'getting-started': <Sparkles size={16} />,
+  sources: <Layers size={16} />,
+  reporting: <BookOpen size={16} />,
+  attribution: <Code2 size={16} />,
+  security: <ShieldCheck size={16} />,
+  troubleshooting: <LifeBuoy size={16} />,
 };
 
 function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
@@ -146,7 +159,11 @@ function renderGuideBlock(block: GuideBlock, idx: number) {
   }
 }
 
-export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ slug, onNavigate }) => {
+export const HelpGuidesPage: React.FC<HelpGuidesPageProps> = ({
+  slug,
+  onSelectSlug,
+  onOpenTab,
+}) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | HelpCategoryId>('all');
 
@@ -171,385 +188,283 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ slug, onNavigate
     });
   }, [searchQuery, activeCategory]);
 
-  const popularGuides = useMemo(() => HELP_GUIDES.filter((g) => g.popular), []);
-
-  // Article Detail View (/help/:slug)
+  // Signed-in Article Reader View
   if (slug && activeGuide) {
     const category = getHelpCategory(activeGuide.category);
+    const quickTab = GUIDE_QUICK_TABS[activeGuide.slug];
     return (
-      <main>
-        <section className="ps-subhero hc-subhero-compact">
-          <div className="ps-container">
+      <div className="app-help-wrap">
+        <div className="app-help-reader-bar">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onSelectSlug(null)}
+          >
+            <ArrowLeft size={14} /> All Help Guides
+          </button>
+          {quickTab && (
             <button
               type="button"
-              className="hc-back-link mono"
-              onClick={() => onNavigate('help', '/help')}
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenTab(quickTab.tab)}
             >
-              <ArrowLeft size={13} />
-              HELP CENTER / {category ? category.kicker : 'GUIDES'}
+              {quickTab.label} <ArrowRight size={14} />
             </button>
-            <h1 className="ps-h1-sub hc-article-title">{activeGuide.title}</h1>
-            <p className="ps-hero-sub">{activeGuide.summary}</p>
-            <div className="ps-subhero-stats mono">
+          )}
+        </div>
+
+        <div className="hc-layout app-help-layout">
+          <aside className="hc-sidebar app-help-sidebar" aria-label="Help guides navigation">
+            <div className="hc-sidebar-group-title mono">GUIDE LIBRARY</div>
+            {HELP_CATEGORIES.map((cat) => {
+              const guides = HELP_GUIDES.filter((g) => g.category === cat.id);
+              return (
+                <div key={cat.id} className="hc-sidebar-cat">
+                  <div className="hc-sidebar-cat-label">{cat.title}</div>
+                  {guides.map((g) => (
+                    <button
+                      key={g.slug}
+                      type="button"
+                      className={`hc-sidebar-link app-help-sidebar-btn ${
+                        g.slug === activeGuide.slug ? 'active' : ''
+                      }`}
+                      onClick={() => onSelectSlug(g.slug)}
+                    >
+                      {g.title}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </aside>
+
+          <article className="panel app-help-article">
+            <div className="app-help-article-meta mono">
               <span>{category?.title.toUpperCase()}</span>
-              <i />
+              <span>&middot;</span>
               <span>{activeGuide.readTime.toUpperCase()}</span>
-              <i />
+              <span>&middot;</span>
               <span>UPDATED {activeGuide.updatedAt.toUpperCase()}</span>
             </div>
-          </div>
-        </section>
+            <h2 className="app-help-article-h1">{activeGuide.title}</h2>
+            <p className="app-help-article-lead">{activeGuide.summary}</p>
 
-        <section className="ps-section-white hc-reader-section">
-          <div className="ps-container hc-layout">
-            <aside className="hc-sidebar" aria-label="Help guides navigation">
-              <div className="hc-sidebar-group-title mono">ALL GUIDES</div>
-              {HELP_CATEGORIES.map((cat) => {
-                const guides = HELP_GUIDES.filter((g) => g.category === cat.id);
-                return (
-                  <div key={cat.id} className="hc-sidebar-cat">
-                    <div className="hc-sidebar-cat-label">{cat.title}</div>
-                    {guides.map((g) => (
-                      <a
-                        key={g.slug}
-                        href={`/help/${g.slug}`}
-                        className={`hc-sidebar-link ${g.slug === activeGuide.slug ? 'active' : ''}`}
-                        onClick={(e) => {
-                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                            e.preventDefault();
-                            onNavigate('help', `/help/${g.slug}`);
-                          }
-                        }}
-                      >
-                        {g.title}
-                      </a>
-                    ))}
-                  </div>
-                );
-              })}
-            </aside>
-
-            <article className="hc-article">
-              {activeGuide.sections.length > 1 && (
-                <div className="hc-toc">
-                  <div className="hc-toc-title mono">ON THIS PAGE</div>
-                  <div className="hc-toc-links">
-                    {activeGuide.sections.map((sec) => (
-                      <a key={sec.id} href={`#${sec.id}`}>
-                        {sec.heading}
-                      </a>
-                    ))}
-                  </div>
+            {activeGuide.sections.length > 1 && (
+              <div className="hc-toc">
+                <div className="hc-toc-title mono">ON THIS PAGE</div>
+                <div className="hc-toc-links">
+                  {activeGuide.sections.map((sec) => (
+                    <a key={sec.id} href={`#${sec.id}`}>
+                      {sec.heading}
+                    </a>
+                  ))}
                 </div>
+              </div>
+            )}
+
+            {activeGuide.sections.map((sec) => (
+              <section key={sec.id} id={sec.id} className="hc-article-section">
+                <h2>{sec.heading}</h2>
+                {sec.blocks.map((block, i) => renderGuideBlock(block, i))}
+              </section>
+            ))}
+
+            <div className="hc-pager">
+              {prevGuide ? (
+                <button
+                  type="button"
+                  className="hc-pager-card app-help-pager-btn"
+                  onClick={() => onSelectSlug(prevGuide.slug)}
+                >
+                  <span className="mono">PREVIOUS</span>
+                  <strong>
+                    <ArrowLeft size={14} /> {prevGuide.title}
+                  </strong>
+                </button>
+              ) : (
+                <div />
               )}
+              {nextGuide ? (
+                <button
+                  type="button"
+                  className="hc-pager-card right app-help-pager-btn"
+                  onClick={() => onSelectSlug(nextGuide.slug)}
+                >
+                  <span className="mono">NEXT</span>
+                  <strong>
+                    {nextGuide.title} <ArrowRight size={14} />
+                  </strong>
+                </button>
+              ) : (
+                <div />
+              )}
+            </div>
 
-              {activeGuide.sections.map((sec) => (
-                <section key={sec.id} id={sec.id} className="hc-article-section">
-                  <h2>{sec.heading}</h2>
-                  {sec.blocks.map((block, i) => renderGuideBlock(block, i))}
-                </section>
-              ))}
-
-              <div className="hc-pager">
-                {prevGuide ? (
-                  <a
-                    href={`/help/${prevGuide.slug}`}
-                    className="hc-pager-card"
-                    onClick={(e) => {
-                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                        e.preventDefault();
-                        onNavigate('help', `/help/${prevGuide.slug}`);
-                      }
-                    }}
-                  >
-                    <span className="mono">PREVIOUS</span>
-                    <strong>
-                      <ArrowLeft size={14} /> {prevGuide.title}
-                    </strong>
-                  </a>
-                ) : (
-                  <div />
-                )}
-                {nextGuide ? (
-                  <a
-                    href={`/help/${nextGuide.slug}`}
-                    className="hc-pager-card right"
-                    onClick={(e) => {
-                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                        e.preventDefault();
-                        onNavigate('help', `/help/${nextGuide.slug}`);
-                      }
-                    }}
-                  >
-                    <span className="mono">NEXT</span>
-                    <strong>
-                      {nextGuide.title} <ArrowRight size={14} />
-                    </strong>
-                  </a>
-                ) : (
-                  <div />
-                )}
+            <div className="hc-callout hc-callout-note" style={{ marginTop: 24 }}>
+              <div className="hc-callout-icon">
+                <Mail size={16} />
               </div>
-
-              <div className="ps-ls-note hc-support-box">
-                <div>
-                  <strong>Still need help?</strong> Email{' '}
-                  <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> with your
-                  workspace name and a quick screenshot. Support responds within 1 business day.
-                </div>
+              <div>
+                <strong>Still stuck?</strong>
+                <p>
+                  Email{' '}
+                  <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
+                    orlando@unomarketing.net
+                  </a>{' '}
+                  with your workspace name and a quick screenshot. Support responds within 1 business day.
+                </p>
               </div>
-            </article>
-          </div>
-        </section>
-      </main>
+            </div>
+          </article>
+        </div>
+      </div>
     );
   }
 
-  // Hub View (/help or /guides)
+  // Signed-in Help Hub View
   return (
-    <main>
-      <section className="ps-subhero">
-        <div className="ps-container">
-          <div className="ps-kicker light">
-            <i />
-            <span>HELP CENTER &amp; GUIDES</span>
-          </div>
-          <h1 className="ps-h1-sub">
-            Guides for every <em>workflow inside UNO Data.</em>
-          </h1>
-          <p className="ps-hero-sub">
-            Step-by-step setup guides for connecting your {CONNECTOR_LIST.length} marketing sources,
-            building Looker Studio reports, sharing AI Dashboards, and managing workspace access.
+    <div className="app-help-wrap">
+      <div className="panel app-help-hero">
+        <div className="app-help-hero-copy">
+          <div className="hc-cat-kicker mono">WORKSPACE HELP &amp; GUIDES</div>
+          <h2 className="app-help-hero-title">Find answers fast inside UNO Data.</h2>
+          <p className="muted" style={{ margin: 0, maxWidth: 640, fontSize: 14 }}>
+            Step-by-step instructions for connecting your {CONNECTOR_LIST.length} sources, setting up Looker Studio, sharing AI Dashboards, understanding attribution, and troubleshooting issues.
           </p>
-
-          <div className="hc-search-bar">
-            <Search size={18} />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search guides, connectors, Looker Studio, attribution, roles..."
-              aria-label="Search help guides"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="hc-search-clear mono"
-                onClick={() => setSearchQuery('')}
-              >
-                CLEAR
-              </button>
-            )}
-          </div>
-
-          <div className="ps-subhero-stats mono">
-            <span>{HELP_GUIDES.length} GUIDES</span>
-            <i />
-            <span>{HELP_CATEGORIES.length} CATEGORIES</span>
-            <i />
-            <span>{CONNECTOR_LIST.length} CONNECTORS</span>
-            <i />
-            <span>1-BUSINESS-DAY SUPPORT</span>
-          </div>
         </div>
-      </section>
-
-      <section className="ps-section-stone" id="categories">
-        <div className="ps-container">
-          <div className="hc-filter-row">
+        <div className="app-help-search">
+          <Search size={16} />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search guides, Looker Studio, sync errors, roles..."
+            aria-label="Search help guides"
+          />
+          {searchQuery && (
             <button
               type="button"
-              className={`hc-pill mono ${activeCategory === 'all' ? 'active' : ''}`}
-              onClick={() => setActiveCategory('all')}
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSearchQuery('')}
             >
-              ALL ({HELP_GUIDES.length})
+              Clear
             </button>
-            {HELP_CATEGORIES.map((cat) => {
-              const count = HELP_GUIDES.filter((g) => g.category === cat.id).length;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`hc-pill mono ${activeCategory === cat.id ? 'active' : ''}`}
-                  onClick={() => setActiveCategory(cat.id)}
-                >
-                  {cat.title.toUpperCase()} ({count})
-                </button>
-              );
-            })}
-          </div>
-
-          {!searchQuery && activeCategory === 'all' && (
-            <div className="hc-cat-grid">
-              {HELP_CATEGORIES.map((cat) => {
-                const count = HELP_GUIDES.filter((g) => g.category === cat.id).length;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className="hc-cat-card"
-                    onClick={() => setActiveCategory(cat.id)}
-                  >
-                    <div className="hc-cat-icon">{CATEGORY_ICONS[cat.id]}</div>
-                    <span className="mono hc-cat-kicker">
-                      {cat.kicker} &middot; {count} {count === 1 ? 'GUIDE' : 'GUIDES'}
-                    </span>
-                    <h3>{cat.title}</h3>
-                    <p>{cat.description}</p>
-                    <span className="hc-cat-cta">
-                      Browse guides <ArrowRight size={14} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           )}
-
-          <div className="hc-results-block">
-            <div className="ps-kicker dark">
-              <i />
-              <span>
-                {searchQuery
-                  ? `SEARCH RESULTS (${filteredGuides.length})`
-                  : activeCategory === 'all'
-                  ? 'ALL HELP GUIDES'
-                  : getHelpCategory(activeCategory)?.kicker || 'GUIDES'}
-              </span>
-            </div>
-            <h2 className="ps-h2">
-              {searchQuery
-                ? `Matches for "${searchQuery}"`
-                : activeCategory === 'all'
-                ? 'Browse every guide.'
-                : getHelpCategory(activeCategory)?.title}
-            </h2>
-
-            {filteredGuides.length === 0 ? (
-              <div className="hc-empty">
-                <p>No guides matched your search. Try another term or reach out directly below.</p>
-                <button
-                  type="button"
-                  className="ps-btn-coral-pill"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveCategory('all');
-                  }}
-                >
-                  Reset Filters
-                </button>
-              </div>
-            ) : (
-              <div className="hc-guide-grid">
-                {filteredGuides.map((g) => {
-                  const cat = getHelpCategory(g.category);
-                  return (
-                    <a
-                      key={g.slug}
-                      href={`/help/${g.slug}`}
-                      className="hc-guide-card"
-                      onClick={(e) => {
-                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                          e.preventDefault();
-                          onNavigate('help', `/help/${g.slug}`);
-                        }
-                      }}
-                    >
-                      <div className="hc-guide-card-top mono">
-                        <span>{cat?.title.toUpperCase()}</span>
-                        <span>{g.readTime.toUpperCase()}</span>
-                      </div>
-                      <h3>{g.title}</h3>
-                      <p>{g.summary}</p>
-                      <span className="hc-cat-cta">
-                        Read guide <ArrowRight size={14} />
-                      </span>
-                    </a>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
-      </section>
+      </div>
 
-      <section className="ps-section-white" id="support">
-        <div className="ps-container">
-          <div className="ps-kicker dark">
-            <i />
-            <span>QUICK START &amp; SUPPORT</span>
-          </div>
-          <h2 className="ps-h2">Popular starting points.</h2>
-          <div className="ps-spec-table">
-            <div className="ps-st-row head mono">
-              <span>TOPIC</span>
-              <span>DESTINATION</span>
-              <span>SUMMARY</span>
-            </div>
-            {popularGuides.map((g) => (
-              <div key={g.slug} className="ps-st-row">
-                <strong>
-                  <a
-                    href={`/help/${g.slug}`}
-                    className="hc-table-link"
-                    onClick={(e) => {
-                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                        e.preventDefault();
-                        onNavigate('help', `/help/${g.slug}`);
-                      }
-                    }}
-                  >
-                    {g.title}
-                  </a>
-                </strong>
-                <span className="mono" style={{ fontSize: 12 }}>
-                  /help/{g.slug}
+      <div className="hc-filter-row" style={{ marginBottom: 18 }}>
+        <button
+          type="button"
+          className={`hc-pill mono ${activeCategory === 'all' ? 'active' : ''}`}
+          onClick={() => setActiveCategory('all')}
+        >
+          ALL ({HELP_GUIDES.length})
+        </button>
+        {HELP_CATEGORIES.map((cat) => {
+          const count = HELP_GUIDES.filter((g) => g.category === cat.id).length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              className={`hc-pill mono ${activeCategory === cat.id ? 'active' : ''}`}
+              onClick={() => setActiveCategory(cat.id)}
+            >
+              {cat.title.toUpperCase()} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {!searchQuery && activeCategory === 'all' && (
+        <div className="hc-cat-grid" style={{ marginBottom: 28 }}>
+          {HELP_CATEGORIES.map((cat) => {
+            const count = HELP_GUIDES.filter((g) => g.category === cat.id).length;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                className="hc-cat-card app-help-cat-card"
+                onClick={() => setActiveCategory(cat.id)}
+              >
+                <div className="hc-cat-icon">{CATEGORY_ICONS[cat.id]}</div>
+                <span className="mono hc-cat-kicker">
+                  {cat.kicker} &middot; {count} {count === 1 ? 'GUIDE' : 'GUIDES'}
                 </span>
-                <span>{g.summary}</span>
-              </div>
-            ))}
-            <div className="ps-st-row">
-              <strong>
-                <a
-                  href="/looker-studio"
-                  className="hc-table-link"
-                  onClick={(e) => {
-                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                      e.preventDefault();
-                      onNavigate('looker_studio');
-                    }
-                  }}
-                >
-                  Looker Studio Connector Page
-                </a>
-              </strong>
-              <span className="mono" style={{ fontSize: 12 }}>
-                /looker-studio
-              </span>
-              <span>Direct launch link, supported platform directory, and troubleshooting.</span>
-            </div>
-            <div className="ps-st-row">
-              <strong>Direct Support</strong>
-              <span>1-Business-Day Response</span>
-              <span>
-                Email{' '}
-                <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
-                  orlando@unomarketing.net
-                </a>{' '}
-                or review our{' '}
-                <a href="/privacy" className="hc-table-link">
-                  Privacy Policy
-                </a>{' '}
-                and{' '}
-                <a href="/terms" className="hc-table-link">
-                  Terms of Service
-                </a>
-                .
-              </span>
-            </div>
-          </div>
+                <h3>{cat.title}</h3>
+                <p>{cat.description}</p>
+                <span className="hc-cat-cta">
+                  Browse guides <ArrowRight size={14} />
+                </span>
+              </button>
+            );
+          })}
         </div>
-      </section>
-    </main>
+      )}
+
+      {filteredGuides.length === 0 ? (
+        <div className="panel hc-empty">
+          <p style={{ marginTop: 0 }}>
+            No guides matched &ldquo;{searchQuery}&rdquo;. Try another keyword or email support below.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setSearchQuery('');
+              setActiveCategory('all');
+            }}
+          >
+            Reset Filters
+          </button>
+        </div>
+      ) : (
+        <div className="hc-guide-grid" style={{ marginTop: 0 }}>
+          {filteredGuides.map((g) => {
+            const cat = getHelpCategory(g.category);
+            return (
+              <button
+                key={g.slug}
+                type="button"
+                className="hc-guide-card app-help-guide-btn"
+                onClick={() => onSelectSlug(g.slug)}
+              >
+                <div className="hc-guide-card-top mono">
+                  <span>{cat?.title.toUpperCase()}</span>
+                  <span>{g.readTime.toUpperCase()}</span>
+                </div>
+                <h3>{g.title}</h3>
+                <p>{g.summary}</p>
+                <span className="hc-cat-cta">
+                  Open guide <ArrowRight size={14} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="panel app-help-footer-box">
+        <div>
+          <strong>Need direct help?</strong>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
+            Email{' '}
+            <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
+              orlando@unomarketing.net
+            </a>{' '}
+            with your workspace name and a screenshot (1-business-day response).
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenTab('sources')}>
+            Data Sources
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenTab('destinations')}>
+            Destinations
+          </button>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -742,9 +657,7 @@ curl -sS -X POST ${BASE_ORIGIN}/mcp \\
 curl -sS "${BASE_ORIGIN}/api/v1/all?date_preset=last_30d" \\
   -H "Authorization: Bearer YOUR_UNO_DATA_API_KEY"`;
 
-export const McpDocsView: React.FC<{ onNavigate: (page: PublicPageId, customPath?: string) => void }> = ({
-  onNavigate,
-}) => {
+export const McpDocsView: React.FC = () => {
   const [setupTab, setSetupTab] = useState<'composio_oauth' | 'composio_key' | 'client_json' | 'curl'>(
     'composio_oauth'
   );
@@ -1150,19 +1063,7 @@ export const McpDocsView: React.FC<{ onNavigate: (page: PublicPageId, customPath
                   <strong>Policies</strong>
                   <span>
                     <a href="/privacy" className="hc-table-link">Privacy Policy</a> &middot;{' '}
-                    <a href="/terms" className="hc-table-link">Terms of Service</a> &middot;{' '}
-                    <a
-                      href="/help"
-                      className="hc-table-link"
-                      onClick={(e) => {
-                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                          e.preventDefault();
-                          onNavigate('help', '/help');
-                        }
-                      }}
-                    >
-                      Help Center
-                    </a>
+                    <a href="/terms" className="hc-table-link">Terms of Service</a>
                   </span>
                 </div>
               </div>

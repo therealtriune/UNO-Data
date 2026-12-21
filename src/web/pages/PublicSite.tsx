@@ -18,7 +18,7 @@ import { CONNECTOR_LIST } from '../../shared/connectors';
 import type { AuthStatusResponse, ConnectorCategory, ConnectorId } from '../../shared/types';
 import { AuthViews, type AuthViewMode } from '../components/AuthViews';
 import { PlatformIcon } from '../components/PlatformIcon';
-import { HelpCenterView, McpDocsView } from './HelpCenter';
+import { McpDocsView } from './HelpCenter';
 
 export type PublicPageId =
   | 'home'
@@ -28,7 +28,6 @@ export type PublicPageId =
   | 'attribution'
   | 'security'
   | 'looker_studio'
-  | 'help'
   | 'mcp_docs'
   | 'login'
   | 'signup'
@@ -45,7 +44,6 @@ const PUBLIC_PATHS: Record<PublicPageId, string> = {
   attribution: '/attribution-overview',
   security: '/security',
   looker_studio: '/looker-studio',
-  help: '/help',
   mcp_docs: '/docs/mcp',
   login: '/login',
   signup: '/signup',
@@ -72,7 +70,6 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/attribution-overview') return 'attribution';
   if (path === '/security') return 'security';
   if (path === '/looker-studio') return 'looker_studio';
-  if (path === '/help' || path === '/guides' || path.startsWith('/help/')) return 'help';
   if (path === '/docs/mcp' || path === '/mcp-docs') return 'mcp_docs';
   if (path === '/login' || path === '/signin') return 'login';
   if (path === '/signup' || path === '/register') return 'signup';
@@ -81,11 +78,6 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/verify-email') return 'verify';
   if (path.startsWith('/invite/')) return 'invite';
   return 'home';
-}
-
-function resolveHelpSlugFromPath(): string | null {
-  const m = window.location.pathname.match(/^\/help\/([^/]+)\/?$/i);
-  return m ? decodeURIComponent(m[1]).toLowerCase() : null;
 }
 
 function resolveInviteTokenFromPath(): string | null {
@@ -411,7 +403,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const [connCategory, setConnCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnectorId, setSelectedConnectorId] = useState<ConnectorId>('google_ads');
   const [lookerConnectUrl, setLookerConnectUrl] = useState<string | null>(null);
-  const [helpSlug, setHelpSlug] = useState<string | null>(resolveHelpSlugFromPath);
 
   const navigate = (next: PublicPageId, customPath?: string) => {
     setPage(next);
@@ -422,7 +413,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
     }
     setInviteToken(resolveInviteTokenFromPath());
     setActionToken(resolveActionTokenFromQuery());
-    setHelpSlug(resolveHelpSlugFromPath());
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -449,7 +439,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       setPage(resolvePublicPageFromPath());
       setInviteToken(resolveInviteTokenFromPath());
       setActionToken(resolveActionTokenFromQuery());
-      setHelpSlug(resolveHelpSlugFromPath());
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -2324,12 +2313,8 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
         </main>
       )}
 
-      {page === 'help' && (
-        <HelpCenterView slug={helpSlug} onNavigate={navigate} />
-      )}
-
       {page === 'mcp_docs' && (
-        <McpDocsView onNavigate={navigate} />
+        <McpDocsView />
       )}
 
       <footer className="ps-footer">
@@ -2384,7 +2369,6 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
             <div className="ps-footer-col">
               <div className="ps-footer-title mono">GOVERNANCE</div>
-              <button type="button" onClick={() => navigate('help', '/help')}>Help &amp; Guides</button>
               <button type="button" onClick={() => navigate('security')}>Trust Center</button>
               <button type="button" onClick={() => navigate('security')}>Data Governance</button>
               <a href="/privacy">Privacy Policy</a>

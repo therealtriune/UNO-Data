@@ -11,6 +11,7 @@ import {
   Database,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Mail,
   Plus,
@@ -46,6 +47,7 @@ import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeamPage } from './pages/TeamPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
+import { HelpGuidesPage } from './pages/HelpCenter';
 
 type TabId =
   | 'overview'
@@ -57,6 +59,7 @@ type TabId =
   | 'destinations'
   | 'schedules'
   | 'team'
+  | 'help'
   | 'settings'
   | 'super_admin';
 
@@ -120,6 +123,10 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
     title: 'Team & Access',
     subtitle: 'Manage workspace members, Client Portal invitations, roles, and your account security',
   },
+  help: {
+    title: 'Help & Guides',
+    subtitle: 'Step-by-step instructions for connecting sources, building reports, and troubleshooting UNO Data',
+  },
   settings: {
     title: 'API Keys & Settings',
     subtitle: 'Manage UNO Data API keys, MCP access, OAuth callbacks, and workspace health',
@@ -140,6 +147,7 @@ const TAB_PATHS: Record<TabId, string> = {
   destinations: '/destinations',
   schedules: '/schedules',
   team: '/team',
+  help: '/help',
   settings: '/settings',
   super_admin: '/super-admin',
 };
@@ -180,6 +188,11 @@ function resolveInviteTokenFromLocation(): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+function resolveHelpSlugFromLocation(): string | null {
+  const m = window.location.pathname.match(/^\/help\/([^/]+)\/?$/i);
+  return m ? decodeURIComponent(m[1]).toLowerCase() : null;
+}
+
 function resolveTabFromLocation(): TabId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (path === '/attribution' || path.startsWith('/attribution/')) return 'attribution';
@@ -192,6 +205,7 @@ function resolveTabFromLocation(): TabId {
   if (path === '/destinations') return 'destinations';
   if (path === '/schedules') return 'schedules';
   if (path === '/team' || path === '/account') return 'team';
+  if (path === '/help' || path === '/guides' || path.startsWith('/help/')) return 'help';
   if (path === '/settings') return 'settings';
   if (path === '/super-admin') return 'super_admin';
   const q = new URLSearchParams(window.location.search).get('tab');
@@ -212,6 +226,7 @@ const WorkspaceApp: React.FC = () => {
   const [authState, setAuthState] = useState<AuthStatusResponse & { checked: boolean }>(DEFAULT_AUTH_STATE);
   const [initialAuthError, setInitialAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveTabFromLocation());
+  const [helpSlug, setHelpSlug] = useState<string | null>(() => resolveHelpSlugFromLocation());
 
   // Workspace switcher & modals
   const [wsMenuOpen, setWsMenuOpen] = useState(false);
@@ -264,6 +279,9 @@ const WorkspaceApp: React.FC = () => {
 
   const navigateToTab = useCallback((tab: TabId) => {
     setActiveTab(tab);
+    if (tab === 'help') {
+      setHelpSlug(null);
+    }
     const targetPath = TAB_PATHS[tab] || '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
@@ -271,9 +289,20 @@ const WorkspaceApp: React.FC = () => {
     }
   }, []);
 
+  const selectHelpSlug = useCallback((nextSlug: string | null) => {
+    setActiveTab('help');
+    setHelpSlug(nextSlug);
+    const targetPath = nextSlug ? `/help/${encodeURIComponent(nextSlug)}` : '/help';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       setActiveTab(resolveTabFromLocation());
+      setHelpSlug(resolveHelpSlugFromLocation());
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -743,9 +772,6 @@ const WorkspaceApp: React.FC = () => {
   const currentCleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   const isSharedPublicRoute =
     currentCleanPath === '/looker-studio' ||
-    currentCleanPath === '/help' ||
-    currentCleanPath === '/guides' ||
-    currentCleanPath.startsWith('/help/') ||
     currentCleanPath === '/docs/mcp' ||
     currentCleanPath === '/mcp-docs';
   if (!authState.authenticated || isSharedPublicRoute) {
@@ -957,6 +983,16 @@ const WorkspaceApp: React.FC = () => {
           >
             {isClientPortal ? <UserCheck size={16} /> : <Users size={16} />}
             {isClientPortal ? 'My Account' : 'Team & Access'}
+          </button>
+
+          <button
+            type="button"
+            id="nav-help"
+            className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+            onClick={() => navigateToTab('help')}
+          >
+            <LifeBuoy size={16} />
+            Help &amp; Guides
           </button>
 
           {!isClientPortal && isAdminOrOwner && (
@@ -1180,6 +1216,14 @@ const WorkspaceApp: React.FC = () => {
               onAuthRefresh={refreshAuthStatus}
               onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
               onToast={pushToast}
+            />
+          )}
+
+          {activeTab === 'help' && (
+            <HelpGuidesPage
+              slug={helpSlug}
+              onSelectSlug={selectHelpSlug}
+              onOpenTab={(tab) => navigateToTab(tab as TabId)}
             />
           )}
 
