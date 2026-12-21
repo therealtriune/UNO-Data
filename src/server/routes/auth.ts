@@ -364,6 +364,39 @@ const profileUpdateSchema = z.object({
   name: z.string().trim().min(1).max(120),
 });
 
+const OVERVIEW_KPI_METRIC_IDS = [
+  'spend',
+  'revenue',
+  'roas',
+  'impressions',
+  'reach',
+  'clicks',
+  'conversions',
+  'ctr',
+  'cpc',
+  'cpa',
+  'cpm',
+  'cpl',
+  'cvr',
+  'sessions',
+  'users',
+  'pageviews',
+  'pages_per_session',
+  'leads',
+  'engagements',
+  'reactions',
+  'comments',
+  'shares',
+  'reactions_shares',
+  'follows',
+  'engagement_rate',
+  'stored_rows',
+] as const;
+
+const preferencesUpdateSchema = z.object({
+  overviewKpiCards: z.array(z.enum(OVERVIEW_KPI_METRIC_IDS)).min(1).max(12).nullable().optional(),
+});
+
 const changePasswordSchema = z.object({
   currentPassword: z.string().optional(),
   newPassword: z.string().min(8, 'New password must be at least 8 characters').max(200),
@@ -641,6 +674,19 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile name' });
     }
     const updated = await repo.auth.updateUserProfile(req.auth.userId, { name: parsed.data.name });
+    if (!updated) return res.status(404).json({ error: 'User not found' });
+    return res.json({ ok: true, user: repo.auth.toPublicUser(updated) });
+  });
+
+  router.patch('/preferences', requireAuth(repo, config), async (req, res) => {
+    if (!req.auth?.userId) {
+      return res.status(400).json({ error: 'Saving preferences requires a user account.' });
+    }
+    const parsed = preferencesUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid preferences payload' });
+    }
+    const updated = await repo.auth.updateUserPreferences(req.auth.userId, parsed.data);
     if (!updated) return res.status(404).json({ error: 'User not found' });
     return res.json({ ok: true, user: repo.auth.toPublicUser(updated) });
   });

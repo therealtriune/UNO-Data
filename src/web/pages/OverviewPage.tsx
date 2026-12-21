@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Calendar, Database, Filter, PlayCircle, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, Calendar, ChevronDown, Database, Filter, PlayCircle, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
-import type { OverviewData } from '../../shared/types';
+import type { OverviewData, OverviewKpiMetricId, OverviewKpis } from '../../shared/types';
 import { formatCurrency, formatDecimal, formatNumber, formatRelativeTime } from '../api';
 import { PerformanceChart, type ChartMode } from '../components/PerformanceChart';
 import { PlatformIcon } from '../components/PlatformIcon';
@@ -15,6 +15,8 @@ interface Props {
   selectedClient: string;
   selectedSource: string;
   selectedAccount: string;
+  savedKpiCards?: OverviewKpiMetricId[];
+  onSaveKpiCards?: (cards: OverviewKpiMetricId[] | null) => Promise<void>;
   onDatePresetChange: (preset: string) => void;
   onCustomDateChange: (from: string, to: string) => void;
   onClientChange: (client: string) => void;
@@ -48,6 +50,370 @@ function calcDelta(current: number, previous: number | undefined, invertGood = f
   };
 }
 
+interface KpiMetricContext {
+  kpis?: OverviewKpis;
+  prev?: OverviewKpis;
+  hasActiveFilter: boolean;
+  displayedRowCount: number;
+  connectionCount: number;
+}
+
+interface KpiMetricOption {
+  id: OverviewKpiMetricId;
+  label: string;
+  group: 'Paid Media & Revenue' | 'Efficiency & Ratios' | 'Traffic & Web' | 'Social & Organic' | 'Workspace';
+  compute: (ctx: KpiMetricContext) => { label: string; value: string; meta: string; delta: DeltaInfo | null };
+}
+
+const safeDiv = (a: number, b: number) => (b > 0 ? a / b : 0);
+
+const KPI_METRIC_OPTIONS: KpiMetricOption[] = [
+  {
+    id: 'spend',
+    label: 'Ad Spend',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Ad Spend',
+      value: formatCurrency(kpis?.spend || 0),
+      meta: `CPC ${formatCurrency(kpis?.cpc || 0)}`,
+      delta: calcDelta(kpis?.spend || 0, prev?.spend),
+    }),
+  },
+  {
+    id: 'revenue',
+    label: 'Revenue',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Revenue',
+      value: formatCurrency(kpis?.revenue || 0),
+      meta: `${formatNumber(kpis?.conversions || 0)} conversions`,
+      delta: calcDelta(kpis?.revenue || 0, prev?.revenue),
+    }),
+  },
+  {
+    id: 'conversions',
+    label: 'Conversions',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Conversions',
+      value: formatNumber(kpis?.conversions || 0),
+      meta: `CPA ${formatCurrency(kpis?.cpa || 0)}`,
+      delta: calcDelta(kpis?.conversions || 0, prev?.conversions),
+    }),
+  },
+  {
+    id: 'leads',
+    label: 'Leads',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev, connectionCount }) => ({
+      label: 'Leads',
+      value: formatNumber(kpis?.leads || 0),
+      meta: `${connectionCount} active sources`,
+      delta: calcDelta(kpis?.leads || 0, prev?.leads),
+    }),
+  },
+  {
+    id: 'impressions',
+    label: 'Impressions',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Impressions',
+      value: formatNumber(kpis?.impressions || 0),
+      meta: `${formatNumber(kpis?.reach || 0)} unique reach`,
+      delta: calcDelta(kpis?.impressions || 0, prev?.impressions),
+    }),
+  },
+  {
+    id: 'reach',
+    label: 'Reach',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Reach',
+      value: formatNumber(kpis?.reach || 0),
+      meta: `${formatNumber(kpis?.impressions || 0)} impressions`,
+      delta: calcDelta(kpis?.reach || 0, prev?.reach),
+    }),
+  },
+  {
+    id: 'clicks',
+    label: 'Clicks',
+    group: 'Paid Media & Revenue',
+    compute: ({ kpis, prev }) => ({
+      label: 'Clicks',
+      value: formatNumber(kpis?.clicks || 0),
+      meta: `CTR ${formatDecimal(kpis?.ctr || 0, 2)}%`,
+      delta: calcDelta(kpis?.clicks || 0, prev?.clicks),
+    }),
+  },
+  {
+    id: 'roas',
+    label: 'ROAS',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev, hasActiveFilter }) => ({
+      label: hasActiveFilter ? 'ROAS' : 'Blended ROAS',
+      value: `${formatDecimal(kpis?.roas || 0, 2)}x`,
+      meta: `CPA ${formatCurrency(kpis?.cpa || 0)}`,
+      delta: calcDelta(kpis?.roas || 0, prev?.roas),
+    }),
+  },
+  {
+    id: 'ctr',
+    label: 'CTR',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => ({
+      label: 'CTR',
+      value: `${formatDecimal(kpis?.ctr || 0, 2)}%`,
+      meta: 'Clicks / Impressions',
+      delta: calcDelta(kpis?.ctr || 0, prev?.ctr),
+    }),
+  },
+  {
+    id: 'cpc',
+    label: 'CPC',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => ({
+      label: 'CPC',
+      value: formatCurrency(kpis?.cpc || 0),
+      meta: 'Cost per click',
+      delta: calcDelta(kpis?.cpc || 0, prev?.cpc, true),
+    }),
+  },
+  {
+    id: 'cpa',
+    label: 'CPA',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => ({
+      label: 'CPA',
+      value: formatCurrency(kpis?.cpa || 0),
+      meta: 'Cost per conversion',
+      delta: calcDelta(kpis?.cpa || 0, prev?.cpa, true),
+    }),
+  },
+  {
+    id: 'cpm',
+    label: 'CPM',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => {
+      const curr = safeDiv((kpis?.spend || 0) * 1000, kpis?.impressions || 0);
+      const old = prev ? safeDiv(prev.spend * 1000, prev.impressions) : undefined;
+      return {
+        label: 'CPM',
+        value: formatCurrency(curr),
+        meta: 'Cost per 1,000 impressions',
+        delta: calcDelta(curr, old, true),
+      };
+    },
+  },
+  {
+    id: 'cpl',
+    label: 'CPL',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => {
+      const curr = safeDiv(kpis?.spend || 0, kpis?.leads || 0);
+      const old = prev ? safeDiv(prev.spend, prev.leads) : undefined;
+      return {
+        label: 'CPL',
+        value: formatCurrency(curr),
+        meta: 'Cost per lead',
+        delta: calcDelta(curr, old, true),
+      };
+    },
+  },
+  {
+    id: 'cvr',
+    label: 'Conversion Rate',
+    group: 'Efficiency & Ratios',
+    compute: ({ kpis, prev }) => {
+      const curr = safeDiv((kpis?.conversions || 0) * 100, kpis?.clicks || 0);
+      const old = prev ? safeDiv(prev.conversions * 100, prev.clicks) : undefined;
+      return {
+        label: 'Conv. Rate',
+        value: `${formatDecimal(curr, 2)}%`,
+        meta: 'Conversions / Clicks',
+        delta: calcDelta(curr, old),
+      };
+    },
+  },
+  {
+    id: 'sessions',
+    label: 'Sessions',
+    group: 'Traffic & Web',
+    compute: ({ kpis, prev }) => ({
+      label: 'Sessions',
+      value: formatNumber(kpis?.sessions || 0),
+      meta: `${formatNumber(kpis?.users || 0)} users`,
+      delta: calcDelta(kpis?.sessions || 0, prev?.sessions),
+    }),
+  },
+  {
+    id: 'users',
+    label: 'Users',
+    group: 'Traffic & Web',
+    compute: ({ kpis, prev }) => ({
+      label: 'Users',
+      value: formatNumber(kpis?.users || 0),
+      meta: 'Active users',
+      delta: calcDelta(kpis?.users || 0, prev?.users),
+    }),
+  },
+  {
+    id: 'pageviews',
+    label: 'Pageviews',
+    group: 'Traffic & Web',
+    compute: ({ kpis, prev }) => ({
+      label: 'Pageviews',
+      value: formatNumber(kpis?.pageviews || 0),
+      meta: `${formatDecimal(safeDiv(kpis?.pageviews || 0, kpis?.sessions || 0), 2)} pages/session`,
+      delta: calcDelta(kpis?.pageviews || 0, prev?.pageviews),
+    }),
+  },
+  {
+    id: 'pages_per_session',
+    label: 'Pages / Session',
+    group: 'Traffic & Web',
+    compute: ({ kpis, prev }) => {
+      const curr = safeDiv(kpis?.pageviews || 0, kpis?.sessions || 0);
+      const old = prev ? safeDiv(prev.pageviews, prev.sessions) : undefined;
+      return {
+        label: 'Pages / Session',
+        value: formatDecimal(curr, 2),
+        meta: `${formatNumber(kpis?.pageviews || 0)} pageviews`,
+        delta: calcDelta(curr, old),
+      };
+    },
+  },
+  {
+    id: 'engagements',
+    label: 'Engagements',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Engagements',
+      value: formatNumber(kpis?.engagements || 0),
+      meta: `${formatDecimal(kpis?.engagementRate || 0, 2)}% eng. rate`,
+      delta: calcDelta(kpis?.engagements || 0, prev?.engagements),
+    }),
+  },
+  {
+    id: 'engagement_rate',
+    label: 'Engagement Rate',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Eng. Rate',
+      value: `${formatDecimal(kpis?.engagementRate || 0, 2)}%`,
+      meta: `${formatNumber(kpis?.engagements || 0)} engagements`,
+      delta: calcDelta(kpis?.engagementRate || 0, prev?.engagementRate),
+    }),
+  },
+  {
+    id: 'reactions_shares',
+    label: 'Reactions & Shares',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Reactions & Shares',
+      value: formatNumber((kpis?.reactions || 0) + (kpis?.shares || 0)),
+      meta: `${formatNumber(kpis?.comments || 0)} comments`,
+      delta: calcDelta(
+        (kpis?.reactions || 0) + (kpis?.shares || 0),
+        prev ? prev.reactions + prev.shares : undefined
+      ),
+    }),
+  },
+  {
+    id: 'reactions',
+    label: 'Reactions',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Reactions',
+      value: formatNumber(kpis?.reactions || 0),
+      meta: 'Likes & reactions',
+      delta: calcDelta(kpis?.reactions || 0, prev?.reactions),
+    }),
+  },
+  {
+    id: 'comments',
+    label: 'Comments',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Comments',
+      value: formatNumber(kpis?.comments || 0),
+      meta: 'Post comments',
+      delta: calcDelta(kpis?.comments || 0, prev?.comments),
+    }),
+  },
+  {
+    id: 'shares',
+    label: 'Shares',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Shares',
+      value: formatNumber(kpis?.shares || 0),
+      meta: 'Reposts & shares',
+      delta: calcDelta(kpis?.shares || 0, prev?.shares),
+    }),
+  },
+  {
+    id: 'follows',
+    label: 'Follower Gains',
+    group: 'Social & Organic',
+    compute: ({ kpis, prev }) => ({
+      label: 'Follower Gains',
+      value: formatNumber(kpis?.follows || 0),
+      meta: 'Organic + paid new followers',
+      delta: calcDelta(kpis?.follows || 0, prev?.follows),
+    }),
+  },
+  {
+    id: 'stored_rows',
+    label: 'Stored Rows',
+    group: 'Workspace',
+    compute: ({ displayedRowCount, connectionCount }) => ({
+      label: 'Stored Rows',
+      value: formatNumber(displayedRowCount),
+      meta: `${connectionCount} active sources`,
+      delta: null,
+    }),
+  },
+];
+
+const KPI_OPTION_MAP = new Map<OverviewKpiMetricId, KpiMetricOption>(
+  KPI_METRIC_OPTIONS.map((o) => [o.id, o])
+);
+
+const KPI_GROUPS = Array.from(new Set(KPI_METRIC_OPTIONS.map((o) => o.group)));
+
+const DEFAULT_GENERAL_CARDS: OverviewKpiMetricId[] = [
+  'spend',
+  'revenue',
+  'roas',
+  'clicks',
+  'sessions',
+  'leads',
+];
+const DEFAULT_ANALYTICS_CARDS: OverviewKpiMetricId[] = [
+  'sessions',
+  'pageviews',
+  'users',
+  'conversions',
+  'revenue',
+  'stored_rows',
+];
+const DEFAULT_ORGANIC_CARDS: OverviewKpiMetricId[] = [
+  'impressions',
+  'engagements',
+  'clicks',
+  'reactions_shares',
+  'follows',
+  'pageviews',
+];
+const DEFAULT_GSC_CARDS: OverviewKpiMetricId[] = [
+  'clicks',
+  'impressions',
+  'ctr',
+  'stored_rows',
+  'sessions',
+  'users',
+];
+
 export const OverviewPage: React.FC<Props> = ({
   overview,
   datePreset,
@@ -56,6 +422,8 @@ export const OverviewPage: React.FC<Props> = ({
   selectedClient,
   selectedSource,
   selectedAccount,
+  savedKpiCards,
+  onSaveKpiCards,
   onDatePresetChange,
   onCustomDateChange,
   onClientChange,
@@ -131,182 +499,51 @@ export const OverviewPage: React.FC<Props> = ({
     ? `vs prior ${overview.dateRange.days}d (${overview.dateRange.previousFrom} → ${overview.dateRange.previousTo})`
     : 'vs prior period';
 
+  const defaultCardIds = useMemo<OverviewKpiMetricId[]>(() => {
+    if (isSearchConsoleScope) return DEFAULT_GSC_CARDS;
+    if (isOrganicScope) return DEFAULT_ORGANIC_CARDS;
+    if (isAnalyticsScope) return DEFAULT_ANALYTICS_CARDS;
+    return DEFAULT_GENERAL_CARDS;
+  }, [isSearchConsoleScope, isOrganicScope, isAnalyticsScope]);
+
+  const hasCustomCards = Boolean(savedKpiCards && savedKpiCards.length > 0);
+
+  const activeCardIds = useMemo<OverviewKpiMetricId[]>(() => {
+    if (savedKpiCards && savedKpiCards.length > 0) {
+      const cleaned = savedKpiCards.filter((id) => KPI_OPTION_MAP.has(id)).slice(0, 6);
+      while (cleaned.length < 6) {
+        cleaned.push(defaultCardIds[cleaned.length] || 'spend');
+      }
+      return cleaned;
+    }
+    return defaultCardIds;
+  }, [savedKpiCards, defaultCardIds]);
+
+  const handleCardMetricChange = (slotIdx: number, nextMetricId: OverviewKpiMetricId) => {
+    const next = [...activeCardIds];
+    next[slotIdx] = nextMetricId;
+    if (onSaveKpiCards) {
+      void onSaveKpiCards(next);
+    }
+  };
+
   const kpiCards = useMemo(() => {
-    if (isSearchConsoleScope) {
-      return [
-        {
-          label: 'Organic Clicks',
-          value: formatNumber(kpis?.clicks || 0),
-          meta: 'Google Search clicks',
-          delta: calcDelta(kpis?.clicks || 0, prev?.clicks),
-        },
-        {
-          label: 'Search Impressions',
-          value: formatNumber(kpis?.impressions || 0),
-          meta: 'Total SERP impressions',
-          delta: calcDelta(kpis?.impressions || 0, prev?.impressions),
-        },
-        {
-          label: 'Average CTR',
-          value: `${formatDecimal(kpis?.ctr || 0, 2)}%`,
-          meta: 'Clicks / Impressions',
-          delta: calcDelta(kpis?.ctr || 0, prev?.ctr),
-        },
-        {
-          label: 'Stored Page Rows',
-          value: formatNumber(displayedRowCount),
-          meta: 'Daily landing page grain',
-          delta: null,
-        },
-        {
-          label: 'Active Properties',
-          value: formatNumber(filteredAccountOptions.length || overview?.counts.connections || 0),
-          meta: 'Verified Search Console sites',
-          delta: null,
-        },
-        {
-          label: 'Query Breakdowns',
-          value: 'Enabled',
-          meta: 'Inspect in API Explorer → Breakdowns',
-          delta: null,
-        },
-      ];
-    }
-
-    if (isOrganicScope) {
-      return [
-        {
-          label: 'Impressions',
-          value: formatNumber(kpis?.impressions || 0),
-          meta: `${formatNumber(kpis?.reach || 0)} unique reach`,
-          delta: calcDelta(kpis?.impressions || 0, prev?.impressions),
-        },
-        {
-          label: 'Engagements',
-          value: formatNumber(kpis?.engagements || 0),
-          meta: `${formatDecimal(kpis?.engagementRate || 0, 2)}% eng. rate`,
-          delta: calcDelta(kpis?.engagements || 0, prev?.engagements),
-        },
-        {
-          label: 'Clicks',
-          value: formatNumber(kpis?.clicks || 0),
-          meta: `CTR ${formatDecimal(kpis?.ctr || 0, 2)}%`,
-          delta: calcDelta(kpis?.clicks || 0, prev?.clicks),
-        },
-        {
-          label: 'Reactions & Shares',
-          value: formatNumber((kpis?.reactions || 0) + (kpis?.shares || 0)),
-          meta: `${formatNumber(kpis?.comments || 0)} comments`,
-          delta: calcDelta(
-            (kpis?.reactions || 0) + (kpis?.shares || 0),
-            prev ? prev.reactions + prev.shares : undefined
-          ),
-        },
-        {
-          label: 'Follower Gains',
-          value: formatNumber(kpis?.follows || 0),
-          meta: 'Organic + paid new followers',
-          delta: calcDelta(kpis?.follows || 0, prev?.follows),
-        },
-        {
-          label: 'Company Page Views',
-          value: formatNumber(kpis?.pageviews || 0),
-          meta: `${formatNumber(kpis?.users || 0)} unique visitors`,
-          delta: calcDelta(kpis?.pageviews || 0, prev?.pageviews),
-        },
-      ];
-    }
-
-    if (isAnalyticsScope) {
-      return [
-        {
-          label: 'Sessions',
-          value: formatNumber(kpis?.sessions || 0),
-          meta: `${formatNumber(kpis?.users || 0)} users`,
-          delta: calcDelta(kpis?.sessions || 0, prev?.sessions),
-        },
-        {
-          label: 'Pageviews',
-          value: formatNumber(kpis?.pageviews || 0),
-          meta: `${formatDecimal((kpis?.sessions || 0) > 0 ? (kpis?.pageviews || 0) / (kpis?.sessions || 1) : 0, 2)} pages/session`,
-          delta: calcDelta(kpis?.pageviews || 0, prev?.pageviews),
-        },
-        {
-          label: 'Users',
-          value: formatNumber(kpis?.users || 0),
-          meta: 'Active GA4 users',
-          delta: calcDelta(kpis?.users || 0, prev?.users),
-        },
-        {
-          label: 'Conversions',
-          value: formatNumber(kpis?.conversions || 0),
-          meta: `${formatDecimal((kpis?.sessions || 0) > 0 ? ((kpis?.conversions || 0) / (kpis?.sessions || 1)) * 100 : 0, 2)}% conv. rate`,
-          delta: calcDelta(kpis?.conversions || 0, prev?.conversions),
-        },
-        {
-          label: 'Revenue',
-          value: formatCurrency(kpis?.revenue || 0),
-          meta: 'Attributed GA4 revenue',
-          delta: calcDelta(kpis?.revenue || 0, prev?.revenue),
-        },
-        {
-          label: 'Stored Rows',
-          value: formatNumber(displayedRowCount),
-          meta: `${overview?.counts.connections || 0} active sources`,
-          delta: null,
-        },
-      ];
-    }
-
-    return [
-      {
-        label: 'Ad Spend',
-        value: formatCurrency(kpis?.spend || 0),
-        meta: `CPC ${formatCurrency(kpis?.cpc || 0)}`,
-        delta: calcDelta(kpis?.spend || 0, prev?.spend),
-      },
-      {
-        label: 'Revenue',
-        value: formatCurrency(kpis?.revenue || 0),
-        meta: `${formatNumber(kpis?.conversions || 0)} conversions`,
-        delta: calcDelta(kpis?.revenue || 0, prev?.revenue),
-      },
-      {
-        label: hasActiveFilter ? 'ROAS' : 'Blended ROAS',
-        value: `${formatDecimal(kpis?.roas || 0, 2)}x`,
-        meta: `CPA ${formatCurrency(kpis?.cpa || 0)}`,
-        delta: calcDelta(kpis?.roas || 0, prev?.roas),
-      },
-      {
-        label: 'Clicks',
-        value: formatNumber(kpis?.clicks || 0),
-        meta: `CTR ${formatDecimal(kpis?.ctr || 0, 2)}%`,
-        delta: calcDelta(kpis?.clicks || 0, prev?.clicks),
-      },
-      {
-        label: 'Sessions (GA4)',
-        value: formatNumber(kpis?.sessions || 0),
-        meta: `${formatNumber(kpis?.impressions || 0)} impr.`,
-        delta: calcDelta(kpis?.sessions || 0, prev?.sessions),
-      },
-      {
-        label: 'Leads',
-        value: formatNumber(kpis?.leads || 0),
-        meta: `${overview?.counts.connections || 0} active sources`,
-        delta: calcDelta(kpis?.leads || 0, prev?.leads),
-      },
-    ];
-  }, [
-    isSearchConsoleScope,
-    isOrganicScope,
-    isAnalyticsScope,
-    kpis,
-    prev,
-    hasActiveFilter,
-    displayedRowCount,
-    filteredAccountOptions.length,
-    overview?.counts.connections,
-  ]);
+    const ctx: KpiMetricContext = {
+      kpis,
+      prev,
+      hasActiveFilter,
+      displayedRowCount,
+      connectionCount: overview?.counts.connections || 0,
+    };
+    return activeCardIds.map((id, idx) => {
+      const def = KPI_OPTION_MAP.get(id) || KPI_METRIC_OPTIONS[0];
+      return {
+        slotIdx: idx,
+        metricId: def.id,
+        ...def.compute(ctx),
+      };
+    });
+  }, [activeCardIds, kpis, prev, hasActiveFilter, displayedRowCount, overview?.counts.connections]);
 
   const legendLabels = useMemo(() => {
     if (chartMode === 'finance') return { primary: 'Revenue', secondary: 'Ad Spend' };
@@ -470,12 +707,46 @@ export const OverviewPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Context-Aware KPI Strip with Period-over-Period Deltas */}
+      {/* Context-Aware KPI Strip with Customizable Metrics & Period-over-Period Deltas */}
+      {hasCustomCards && onSaveKpiCards && (
+        <div className="kpi-toolbar-row">
+          <button
+            type="button"
+            id="btn-overview-reset-kpis"
+            className="btn btn-ghost btn-sm"
+            onClick={() => void onSaveKpiCards(null)}
+            title="Restore default Overview KPI cards"
+            style={{ gap: 5, fontSize: 12 }}
+          >
+            <RotateCcw size={12} /> Reset cards
+          </button>
+        </div>
+      )}
       <section className="kpi-grid" aria-label="Blended performance metrics">
         {kpiCards.map((card) => (
-          <div className="kpi-card" key={card.label}>
+          <div className="kpi-card" key={`slot-${card.slotIdx}`}>
             <div className="kpi-head-row">
-              <div className="kpi-label">{card.label}</div>
+              <div className="kpi-metric-select-wrap">
+                <select
+                  id={`overview-kpi-select-${card.slotIdx}`}
+                  className="kpi-metric-select"
+                  value={card.metricId}
+                  onChange={(e) => handleCardMetricChange(card.slotIdx, e.target.value as OverviewKpiMetricId)}
+                  aria-label={`Choose metric for card ${card.slotIdx + 1}`}
+                  title="Click to change this card's metric"
+                >
+                  {KPI_GROUPS.map((group) => (
+                    <optgroup key={group} label={group}>
+                      {KPI_METRIC_OPTIONS.filter((o) => o.group === group).map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="kpi-metric-chevron" aria-hidden="true" />
+              </div>
               {card.delta && (
                 <span className={`delta-pill delta-${card.delta.tone}`} title={compareTitle}>
                   {card.delta.label}

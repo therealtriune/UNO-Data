@@ -113,6 +113,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
+  updatePreferences: (preferences: {
+    overviewKpiCards?: import('../shared/types').OverviewKpiMetricId[] | null;
+  }) =>
+    request<{ ok: boolean; user: UserSummary }>('/api/auth/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(preferences),
+    }),
   changePassword: (currentPassword: string | undefined, newPassword: string) =>
     request<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',

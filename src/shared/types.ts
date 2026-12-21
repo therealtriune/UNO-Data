@@ -653,6 +653,38 @@ export const WORKSPACE_ROLES: readonly WorkspaceRole[] = [
   'client',
 ] as const;
 
+export type OverviewKpiMetricId =
+  | 'spend'
+  | 'revenue'
+  | 'roas'
+  | 'impressions'
+  | 'reach'
+  | 'clicks'
+  | 'conversions'
+  | 'ctr'
+  | 'cpc'
+  | 'cpa'
+  | 'cpm'
+  | 'cpl'
+  | 'cvr'
+  | 'sessions'
+  | 'users'
+  | 'pageviews'
+  | 'pages_per_session'
+  | 'leads'
+  | 'engagements'
+  | 'reactions'
+  | 'comments'
+  | 'shares'
+  | 'reactions_shares'
+  | 'follows'
+  | 'engagement_rate'
+  | 'stored_rows';
+
+export interface UserPreferences {
+  overviewKpiCards?: OverviewKpiMetricId[];
+}
+
 export interface UserSummary {
   id: string;
   email: string;
@@ -662,6 +694,7 @@ export interface UserSummary {
   isSuperAdmin: boolean;
   hasPassword: boolean;
   hasGoogle: boolean;
+  preferences?: UserPreferences;
   createdAt: string;
   lastLoginAt: string | null;
 }

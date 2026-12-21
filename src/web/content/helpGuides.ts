@@ -118,7 +118,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             type: 'callout',
             tone: 'note',
             title: 'Need an invitation?',
-            body: 'Email orlando@unomarketing.net with your name, company, and team email to request access.',
+            body: 'Email support@unomarketing.net with your name, company, and team email to request access.',
           },
         ],
       },
@@ -578,7 +578,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Email orlando@unomarketing.net with your workspace name, the platform or report involved, and a brief description or screenshot. Support responds within 1 business day.',
+            text: 'Email support@unomarketing.net with your workspace name, the platform or report involved, and a brief description or screenshot. Support responds within 1 business day.',
           },
         ],
       },

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type {
   SuperAdminOverviewData,
+  UserPreferences,
   UserSummary,
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
@@ -57,6 +58,19 @@ export class AuthRepository {
   constructor(private readonly db: Database) {}
 
   private mapUser(r: Record<string, unknown>): StoredUserRecord {
+    let preferences: UserPreferences = {};
+    if (typeof r.preferences_json === 'string' && r.preferences_json.trim()) {
+      try {
+        const parsed = JSON.parse(r.preferences_json) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          preferences = parsed as UserPreferences;
+        }
+      } catch {
+        preferences = {};
+      }
+    } else if (r.preferences_json && typeof r.preferences_json === 'object' && !Array.isArray(r.preferences_json)) {
+      preferences = r.preferences_json as UserPreferences;
+    }
     return {
       id: String(r.id),
       email: String(r.email),
@@ -66,6 +80,7 @@ export class AuthRepository {
       isSuperAdmin: Boolean(r.is_super_admin),
       hasPassword: Boolean(r.password_hash),
       hasGoogle: Boolean(r.google_sub),
+      preferences,
       createdAt: toIso(r.created_at) || new Date().toISOString(),
       lastLoginAt: toIso(r.last_login_at),
       passwordHash: r.password_hash ? String(r.password_hash) : null,
@@ -185,6 +200,25 @@ export class AuthRepository {
       sets.push(`avatar_url = $${params.length}`);
     }
     await this.db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $1`, params);
+    return this.findUserById(userId);
+  }
+
+  async updateUserPreferences(
+    userId: string,
+    patch: { overviewKpiCards?: UserPreferences['overviewKpiCards'] | null }
+  ): Promise<StoredUserRecord | null> {
+    const existing = await this.findUserById(userId);
+    if (!existing) return null;
+    const next: UserPreferences = { ...(existing.preferences || {}) };
+    if (patch.overviewKpiCards === null) {
+      delete next.overviewKpiCards;
+    } else if (patch.overviewKpiCards !== undefined) {
+      next.overviewKpiCards = patch.overviewKpiCards;
+    }
+    await this.db.query(
+      'UPDATE users SET preferences_json = $2, updated_at = NOW() WHERE id = $1',
+      [userId, JSON.stringify(next)]
+    );
     return this.findUserById(userId);
   }
 

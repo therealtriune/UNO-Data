@@ -308,8 +308,8 @@ export const HelpGuidesPage: React.FC<HelpGuidesPageProps> = ({
                 <strong>Still stuck?</strong>
                 <p>
                   Email{' '}
-                  <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
-                    orlando@unomarketing.net
+                  <a href="mailto:support@unomarketing.net" className="hc-table-link">
+                    support@unomarketing.net
                   </a>{' '}
                   with your workspace name and a quick screenshot. Support responds within 1 business day.
                 </p>
@@ -449,8 +449,8 @@ export const HelpGuidesPage: React.FC<HelpGuidesPageProps> = ({
           <strong>Need direct help?</strong>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
             Email{' '}
-            <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
-              orlando@unomarketing.net
+            <a href="mailto:support@unomarketing.net" className="hc-table-link">
+              support@unomarketing.net
             </a>{' '}
             with your workspace name and a screenshot (1-business-day response).
           </p>
@@ -1044,9 +1044,9 @@ export const McpDocsView: React.FC = () => {
                 <div className="ps-st-row" style={{ gridTemplateColumns: '0.8fr 1.8fr' }}>
                   <strong>Technical contact</strong>
                   <span>
-                    <a href="mailto:orlando@unomarketing.net" className="hc-table-link">
+                    <a href="mailto:support@unomarketing.net" className="hc-table-link">
                       <Mail size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                      orlando@unomarketing.net
+                      support@unomarketing.net
                     </a>{' '}
                     (1-business-day response)
                   </span>

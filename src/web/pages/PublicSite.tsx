@@ -2233,7 +2233,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div>
                   <strong>Account access (invite-only):</strong> UNO Data is currently invite-only for authorized agency teams and clients. Already invited? Sign in at{' '}
                   <a href="/login">data.unomarketing.net</a>. Need access? Email{' '}
-                  <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> to request an invitation.
+                  <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> to request an invitation.
                 </div>
               </div>
             </div>
@@ -2296,7 +2296,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <strong>Direct support</strong>
                   <span>1-Business-Day Response</span>
                   <span>
-                    Email <a href="mailto:orlando@unomarketing.net" style={{ color: '#1F6B5C', fontWeight: 600 }}>orlando@unomarketing.net</a> with your workspace name and a brief description of the issue.
+                    Email <a href="mailto:support@unomarketing.net" style={{ color: '#1F6B5C', fontWeight: 600 }}>support@unomarketing.net</a> with your workspace name and a brief description of the issue.
                   </span>
                 </div>
                 <div className="ps-st-row">

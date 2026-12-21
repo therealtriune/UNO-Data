@@ -693,6 +693,7 @@ CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_user ON mcp_oauth_tokens (user_i
 ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_token_hash TEXT;
 ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_prev_access ON mcp_oauth_tokens (prev_access_token_hash);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences_json TEXT NOT NULL DEFAULT '{}';
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [

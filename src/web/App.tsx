@@ -30,6 +30,7 @@ import type {
   ConnectionSummary,
   DestinationSummary,
   OverviewData,
+  OverviewKpiMetricId,
   ScheduleRecord,
   SyncRunRecord,
 } from '../shared/types';
@@ -954,6 +955,15 @@ const WorkspaceApp: React.FC = () => {
               </button>
               <button
                 type="button"
+                id="nav-help"
+                className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+                onClick={() => navigateToTab('help')}
+              >
+                <LifeBuoy size={16} />
+                Help &amp; Guides
+              </button>
+              <button
+                type="button"
                 id="nav-destinations"
                 className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
                 onClick={() => navigateToTab('destinations')}
@@ -985,15 +995,17 @@ const WorkspaceApp: React.FC = () => {
             {isClientPortal ? 'My Account' : 'Team & Access'}
           </button>
 
-          <button
-            type="button"
-            id="nav-help"
-            className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
-            onClick={() => navigateToTab('help')}
-          >
-            <LifeBuoy size={16} />
-            Help &amp; Guides
-          </button>
+          {isClientPortal && (
+            <button
+              type="button"
+              id="nav-help"
+              className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+              onClick={() => navigateToTab('help')}
+            >
+              <LifeBuoy size={16} />
+              Help &amp; Guides
+            </button>
+          )}
 
           {!isClientPortal && isAdminOrOwner && (
             <button
@@ -1155,6 +1167,40 @@ const WorkspaceApp: React.FC = () => {
               selectedClient={isClientPortal && authState.clientScope ? authState.clientScope : overviewClient}
               selectedSource={overviewSource}
               selectedAccount={overviewAccount}
+              savedKpiCards={authState.user?.preferences?.overviewKpiCards}
+              onSaveKpiCards={async (cards) => {
+                if (!authState.user) {
+                  pushToast('Sign in with a user account to save card preferences.', 'error');
+                  return;
+                }
+                const prevPrefs = authState.user.preferences;
+                setAuthState((curr) =>
+                  curr.user
+                    ? {
+                        ...curr,
+                        user: {
+                          ...curr.user,
+                          preferences: {
+                            ...(curr.user.preferences || {}),
+                            overviewKpiCards: cards ?? undefined,
+                          },
+                        },
+                      }
+                    : curr
+                );
+                try {
+                  const res = await api.updatePreferences({ overviewKpiCards: cards });
+                  setAuthState((curr) => (curr.user ? { ...curr, user: res.user } : curr));
+                } catch (err) {
+                  setAuthState((curr) =>
+                    curr.user ? { ...curr, user: { ...curr.user, preferences: prevPrefs } } : curr
+                  );
+                  pushToast(
+                    err instanceof Error ? err.message : 'Unable to save KPI card preference',
+                    'error'
+                  );
+                }
+              }}
               onDatePresetChange={handleDatePresetChange}
               onCustomDateChange={handleCustomDateChange}
               onClientChange={handleOverviewClientChange}

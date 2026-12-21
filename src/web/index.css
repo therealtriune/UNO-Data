@@ -8974,4 +8974,56 @@ a:hover {
   padding: 20px 24px;
 }
 
+/* Customizable Overview KPI Card Metric Pickers */
+.kpi-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: -8px;
+}
+
+.kpi-metric-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(100% - 62px);
+}
+
+.kpi-metric-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 2px 18px 2px 4px;
+  margin-left: -4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6B5F58;
+  cursor: pointer;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.kpi-metric-select:hover,
+.kpi-metric-select:focus {
+  border-color: #241C1A24;
+  background: #F7F5F2;
+  color: #171210;
+  outline: none;
+}
+
+.kpi-metric-chevron {
+  position: absolute;
+  right: 4px;
+  pointer-events: none;
+  color: #8C7F78;
+}
+
+
 
