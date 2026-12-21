@@ -955,15 +955,6 @@ const WorkspaceApp: React.FC = () => {
               </button>
               <button
                 type="button"
-                id="nav-help"
-                className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
-                onClick={() => navigateToTab('help')}
-              >
-                <LifeBuoy size={16} />
-                Help &amp; Guides
-              </button>
-              <button
-                type="button"
                 id="nav-destinations"
                 className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
                 onClick={() => navigateToTab('destinations')}
@@ -995,18 +986,6 @@ const WorkspaceApp: React.FC = () => {
             {isClientPortal ? 'My Account' : 'Team & Access'}
           </button>
 
-          {isClientPortal && (
-            <button
-              type="button"
-              id="nav-help"
-              className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
-              onClick={() => navigateToTab('help')}
-            >
-              <LifeBuoy size={16} />
-              Help &amp; Guides
-            </button>
-          )}
-
           {!isClientPortal && isAdminOrOwner && (
             <button
               type="button"
@@ -1018,6 +997,16 @@ const WorkspaceApp: React.FC = () => {
               API Keys &amp; Settings
             </button>
           )}
+
+          <button
+            type="button"
+            id="nav-help"
+            className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+            onClick={() => navigateToTab('help')}
+          >
+            <LifeBuoy size={16} />
+            Help &amp; Guides
+          </button>
 
           {authState.isSuperAdmin && (
             <button
