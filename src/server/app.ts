@@ -275,6 +275,51 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     return res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>UNO Data for Looker Studio</title></head><body>${fallbackHtml}</body></html>`);
   });
 
+  function sendSpaWithFallback(
+    res: express.Response,
+    opts: { title: string; fallbackHtml: string; noindex?: boolean }
+  ) {
+    const indexHtmlPath = path.resolve(process.cwd(), 'dist/web/index.html');
+    if (fs.existsSync(indexHtmlPath)) {
+      let html = fs.readFileSync(indexHtmlPath, 'utf8');
+      html = html.replace(/<title>[^<]*<\/title>/i, `<title>${opts.title}</title>`);
+      if (opts.noindex) {
+        html = html.replace(
+          /<\/head>/i,
+          `<meta name="robots" content="noindex,nofollow" /></head>`
+        );
+      }
+      html = html.replace(/<\/body>/i, `<noscript>${opts.fallbackHtml}</noscript></body>`);
+      return res.type('html').send(html);
+    }
+    const robotsMeta = opts.noindex ? '<meta name="robots" content="noindex,nofollow" />' : '';
+    return res
+      .type('html')
+      .send(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />${robotsMeta}<title>${opts.title}</title></head><body>${opts.fallbackHtml}</body></html>`
+      );
+  }
+
+  const helpFallback =
+    '<main id="help-center"><h1>UNO Data Help Center &amp; Guides</h1><p>Step-by-step guides for invite-only access, workspace roles, connecting data sources, Looker Studio reporting, AI Dashboards, attribution, security, and troubleshooting.</p><ul><li><a href="/help/welcome-and-access">Signing In, Roles &amp; Invite-Only Access</a></li><li><a href="/help/workspaces-and-clients">Organizing Workspaces &amp; Client Tags</a></li><li><a href="/help/connecting-ad-analytics">Connecting Paid Media, Analytics &amp; CRM Sources</a></li><li><a href="/help/sync-schedules-and-backfills">Sync Schedules, Lookback Windows &amp; Currency Normalization</a></li><li><a href="/help/looker-studio-guide">Connecting UNO Data to Looker Studio</a></li><li><a href="/help/dashboards-and-sharing">AI Dashboards, Studio Widgets &amp; Client Sharing</a></li><li><a href="/help/attribution-and-mer">Understanding Attribution, MER, aMER &amp; Verified Revenue</a></li><li><a href="/help/creative-fatigue-and-anomalies">Creative Fatigue Radar, Anomalies &amp; Spend Pacing</a></li><li><a href="/help/access-and-revocation">API Keys, Scopes &amp; Revoking Access</a></li><li><a href="/help/common-issues">Troubleshooting Common Issues</a></li></ul><p>Need help? Email <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a> (1 business day response).</p></main>';
+
+  app.get(['/help', '/guides', '/help/:slug'], (_req, res) =>
+    sendSpaWithFallback(res, {
+      title: 'UNO Data Help Center & Guides',
+      fallbackHtml: helpFallback,
+    })
+  );
+
+  app.get(['/docs/mcp', '/mcp-docs'], (_req, res) => {
+    const baseUrl = config.appUrl.replace(/\/+$/, '');
+    const mcpFallback = `<main id="mcp-developer-docs"><h1>UNO Data Remote MCP Server &amp; API Reference</h1><p>Connect AI assistants, workflow orchestrators, and internal tools to UNO Data via Streamable HTTP MCP or REST API v1.</p><h2>Endpoints</h2><ul><li>Primary MCP URL: <code>${baseUrl}/mcp</code> (no redirects)</li><li>OAuth Authorization Server Metadata (RFC 8414): <code>${baseUrl}/.well-known/oauth-authorization-server</code></li><li>Protected Resource Metadata (RFC 9728): <code>${baseUrl}/.well-known/oauth-protected-resource</code></li><li>Dynamic Client Registration (RFC 7591): <code>${baseUrl}/oauth/register</code></li><li>Authorization / Token / Revoke: <code>${baseUrl}/oauth/authorize</code>, <code>${baseUrl}/oauth/token</code>, <code>${baseUrl}/oauth/revoke</code></li></ul><h2>Authentication</h2><p>Supports OAuth 2.1 (Authorization Code + PKCE S256 + RFC 7591 DCR) and scoped API keys via <code>Authorization: Bearer YOUR_KEY</code> or <code>x-api-key</code>.</p><h2>MCP Tools (13)</h2><ul><li>list_accounts</li><li>get_overview</li><li>query_metrics</li><li>query_breakdowns</li><li>list_supported_connectors</li><li>get_attribution_summary</li><li>get_creative_fatigue</li><li>get_anomalies_and_pacing</li><li>export_mmm_dataset</li><li>list_dashboards</li><li>get_dashboard_summary</li><li>upsert_ai_dashboard</li><li>trigger_sync</li></ul><h2>MCP Resources (2)</h2><ul><li>uno://accounts</li><li>uno://schema</li></ul><h2>REST API v1</h2><ul><li>GET /api/v1/all</li><li>GET /api/v1/:connector</li><li>GET /api/v1/breakdowns</li><li>GET /api/v1/attribution</li><li>GET /api/v1/creative-fatigue</li><li>GET /api/v1/anomalies</li><li>GET /api/v1/mmm-export</li><li>POST /api/v1/surveys/ingest</li></ul><p>Access is invite-only. Technical contact: <a href="mailto:orlando@unomarketing.net">orlando@unomarketing.net</a>.</p></main>`;
+    return sendSpaWithFallback(res, {
+      title: 'UNO Data MCP & API Reference',
+      fallbackHtml: mcpFallback,
+      noindex: true,
+    });
+  });
+
   // Auth routes (public, with brute-force rate limits on login, signup, and password reset)
   app.use('/api/auth/login', authLoginLimiter);
   app.use('/api/auth/signup', authSignupLimiter);

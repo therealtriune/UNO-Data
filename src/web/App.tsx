@@ -740,8 +740,15 @@ const WorkspaceApp: React.FC = () => {
     return null;
   }
 
-  const isLookerStudioRoute = window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/looker-studio';
-  if (!authState.authenticated || isLookerStudioRoute) {
+  const currentCleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const isSharedPublicRoute =
+    currentCleanPath === '/looker-studio' ||
+    currentCleanPath === '/help' ||
+    currentCleanPath === '/guides' ||
+    currentCleanPath.startsWith('/help/') ||
+    currentCleanPath === '/docs/mcp' ||
+    currentCleanPath === '/mcp-docs';
+  if (!authState.authenticated || isSharedPublicRoute) {
     return (
       <PublicSite
         googleAuthEnabled={authState.googleAuthEnabled}
