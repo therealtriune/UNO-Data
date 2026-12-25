@@ -303,11 +303,32 @@ export const api = {
 
   getOverview: (
     datePreset: string,
-    filters?: { source?: string; account?: string; client?: string; dateFrom?: string; dateTo?: string }
+    filters?: {
+      source?: string;
+      sources?: string[];
+      account?: string;
+      accounts?: string[];
+      client?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }
   ) => {
     const params = new URLSearchParams({ date_preset: datePreset });
-    if (filters?.source && filters.source !== 'all') params.set('source', filters.source);
-    if (filters?.account && filters.account !== 'all') params.set('account', filters.account);
+    if (filters?.sources && filters.sources.length > 0) {
+      for (const s of filters.sources) {
+        if (s && s !== 'all') params.append('source', s);
+      }
+    } else if (filters?.source && filters.source !== 'all') {
+      params.set('source', filters.source);
+    }
+    if (filters?.accounts && filters.accounts.length > 0) {
+      params.set('accounts_exact', '1');
+      for (const a of filters.accounts) {
+        if (a && a !== 'all') params.append('account', a);
+      }
+    } else if (filters?.account && filters.account !== 'all') {
+      params.set('account', filters.account);
+    }
     if (filters?.client && filters.client !== 'all') params.set('client', filters.client);
     if (filters?.dateFrom && filters?.dateTo) {
       params.set('date_from', filters.dateFrom);

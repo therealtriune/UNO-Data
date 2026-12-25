@@ -4,6 +4,7 @@ import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
 import type { OverviewData, OverviewKpiMetricId, OverviewKpis } from '../../shared/types';
 import { formatCurrency, formatDecimal, formatNumber, formatRelativeTime } from '../api';
+import { MultiSelectDropdown } from '../components/MultiSelectDropdown';
 import { PerformanceChart, type ChartMode } from '../components/PerformanceChart';
 import { PlatformIcon } from '../components/PlatformIcon';
 
@@ -13,15 +14,15 @@ interface Props {
   customDateFrom: string;
   customDateTo: string;
   selectedClient: string;
-  selectedSource: string;
-  selectedAccount: string;
+  selectedSources: string[];
+  selectedAccounts: string[];
   savedKpiCards?: OverviewKpiMetricId[];
   onSaveKpiCards?: (cards: OverviewKpiMetricId[] | null) => Promise<void>;
   onDatePresetChange: (preset: string) => void;
   onCustomDateChange: (from: string, to: string) => void;
   onClientChange: (client: string) => void;
-  onSourceChange: (source: string) => void;
-  onAccountChange: (account: string) => void;
+  onSourcesChange: (sources: string[]) => void;
+  onAccountsChange: (accounts: string[]) => void;
   onResetFilters: () => void;
   onLoadDemoSuite: () => Promise<void>;
   onSyncAll: () => Promise<void>;
@@ -420,15 +421,15 @@ export const OverviewPage: React.FC<Props> = ({
   customDateFrom,
   customDateTo,
   selectedClient,
-  selectedSource,
-  selectedAccount,
+  selectedSources,
+  selectedAccounts,
   savedKpiCards,
   onSaveKpiCards,
   onDatePresetChange,
   onCustomDateChange,
   onClientChange,
-  onSourceChange,
-  onAccountChange,
+  onSourcesChange,
+  onAccountsChange,
   onResetFilters,
   onLoadDemoSuite,
   onSyncAll,
@@ -440,56 +441,83 @@ export const OverviewPage: React.FC<Props> = ({
   const kpis = overview?.kpis;
   const prev = overview?.previousKpis;
   const hasData = (overview?.counts.totalRows || 0) > 0;
-  const hasActiveFilter = selectedClient !== 'all' || selectedSource !== 'all' || selectedAccount !== 'all';
+  const hasActiveFilter = selectedClient !== 'all' || selectedSources.length > 0 || selectedAccounts.length > 0;
 
-  const isOrganicScope = selectedSource === 'linkedin_organic';
-  const isAnalyticsScope = selectedSource === 'ga4';
-  const isSearchConsoleScope = selectedSource === 'google_search_console';
+  const isOrganicScope = selectedSources.length === 1 && selectedSources[0] === 'linkedin_organic';
+  const isAnalyticsScope = selectedSources.length === 1 && selectedSources[0] === 'ga4';
+  const isSearchConsoleScope = selectedSources.length === 1 && selectedSources[0] === 'google_search_console';
 
-  // Auto-select the most useful chart mode when switching to an organic or analytics platform
+  // Auto-select the most useful chart mode when switching to organic or analytics platforms
   useEffect(() => {
-    if (selectedSource === 'linkedin_organic') {
+    if (selectedSources.length === 1 && selectedSources[0] === 'linkedin_organic') {
       setChartMode('engagement');
-    } else if (selectedSource === 'ga4' || selectedSource === 'google_search_console') {
+    } else if (
+      selectedSources.length > 0 &&
+      selectedSources.every((s) => s === 'ga4' || s === 'google_search_console')
+    ) {
       setChartMode('traffic');
     }
-  }, [selectedSource]);
+  }, [selectedSources]);
 
   const availableClients = overview?.availableFilters?.clients || [];
   const availableSources = overview?.availableFilters?.sources || [];
 
+  const platformDropdownOptions = useMemo(
+    () =>
+      availableSources.map((src) => ({
+        value: src,
+        label: CONNECTOR_DEFINITIONS[src]?.name || src,
+        icon: <PlatformIcon connectorId={src} size={18} />,
+      })),
+    [availableSources]
+  );
+
   const filteredAccountOptions = useMemo(() => {
     const all = overview?.availableFilters?.accounts || [];
+    const sourceSet = new Set(selectedSources);
     const scoped = all.filter((a) => {
-      if (selectedSource !== 'all' && a.source !== selectedSource) return false;
+      if (sourceSet.size > 0 && !sourceSet.has(a.source)) return false;
       if (selectedClient !== 'all' && a.clientName !== selectedClient) return false;
       return true;
     });
-    const seen = new Map<string, { value: string; label: string; source: string }>();
+    const showPlatformSub = selectedSources.length !== 1;
+    const seen = new Map<string, { value: string; label: string; sublabel?: string; source: string }>();
     for (const item of scoped) {
       const value = item.accountName || item.accountId;
       const key = `${item.source}|${value}`;
       if (!seen.has(key)) {
         const plat = CONNECTOR_DEFINITIONS[item.source]?.shortName || item.source;
-        const label = selectedSource === 'all' ? `${value} (${plat})` : value;
-        seen.set(key, { value, label, source: item.source });
+        const sublabelParts: string[] = [];
+        if (showPlatformSub) sublabelParts.push(plat);
+        if (selectedClient === 'all' && item.clientName) sublabelParts.push(item.clientName);
+        seen.set(key, {
+          value,
+          label: value,
+          sublabel: sublabelParts.length > 0 ? sublabelParts.join(' · ') : undefined,
+          source: item.source,
+        });
       }
     }
     return Array.from(seen.values());
-  }, [overview?.availableFilters?.accounts, selectedSource, selectedClient]);
+  }, [overview?.availableFilters?.accounts, selectedSources, selectedClient]);
 
   const activeScopeLabel = useMemo(() => {
     const parts: string[] = [];
     if (selectedClient !== 'all') parts.push(selectedClient);
-    if (selectedSource !== 'all') {
-      const def = CONNECTOR_DEFINITIONS[selectedSource as keyof typeof CONNECTOR_DEFINITIONS];
-      parts.push(def?.name || selectedSource);
+    if (selectedSources.length === 1) {
+      const src = selectedSources[0];
+      const def = CONNECTOR_DEFINITIONS[src as keyof typeof CONNECTOR_DEFINITIONS];
+      parts.push(def?.name || src);
+    } else if (selectedSources.length > 1) {
+      parts.push(`${selectedSources.length} platforms`);
     }
-    if (selectedAccount !== 'all') {
-      parts.push(selectedAccount);
+    if (selectedAccounts.length === 1) {
+      parts.push(selectedAccounts[0]);
+    } else if (selectedAccounts.length > 1) {
+      parts.push(`${selectedAccounts.length} accounts`);
     }
     return parts.length > 0 ? parts.join(' · ') : null;
-  }, [selectedClient, selectedSource, selectedAccount]);
+  }, [selectedClient, selectedSources, selectedAccounts]);
 
   const displayedRowCount = hasActiveFilter
     ? overview?.counts.filteredRows ?? 0
@@ -641,37 +669,31 @@ export const OverviewPage: React.FC<Props> = ({
             </select>
           )}
 
-          <select
+          <MultiSelectDropdown
             id="overview-platform-picker"
-            className="select select-inline"
-            value={selectedSource}
-            onChange={(e) => onSourceChange(e.target.value)}
-            aria-label="Filter by platform"
-            style={{ minWidth: 160 }}
-          >
-            <option value="all">All Platforms ({availableSources.length})</option>
-            {availableSources.map((src) => (
-              <option key={src} value={src}>
-                {CONNECTOR_DEFINITIONS[src]?.name || src}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Filter by platforms"
+            allLabel={`All Platforms (${availableSources.length})`}
+            selectedUnitLabel="platforms"
+            options={platformDropdownOptions}
+            selectedValues={selectedSources}
+            onChange={onSourcesChange}
+            minWidth={170}
+            maxWidth={250}
+            searchPlaceholder="Search platforms..."
+          />
 
-          <select
+          <MultiSelectDropdown
             id="overview-account-picker"
-            className="select select-inline"
-            value={selectedAccount}
-            onChange={(e) => onAccountChange(e.target.value)}
-            aria-label="Filter by account"
-            style={{ minWidth: 195, maxWidth: 290 }}
-          >
-            <option value="all">All Accounts ({filteredAccountOptions.length})</option>
-            {filteredAccountOptions.map((opt) => (
-              <option key={`${opt.source}-${opt.value}`} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Filter by accounts"
+            allLabel={`All Accounts (${filteredAccountOptions.length})`}
+            selectedUnitLabel="accounts"
+            options={filteredAccountOptions}
+            selectedValues={selectedAccounts}
+            onChange={onAccountsChange}
+            minWidth={195}
+            maxWidth={290}
+            searchPlaceholder="Search accounts..."
+          />
 
           {hasActiveFilter && (
             <button
@@ -878,14 +900,20 @@ export const OverviewPage: React.FC<Props> = ({
                   <tbody>
                     {overview.bySource.map((row) => {
                       const def = CONNECTOR_DEFINITIONS[row.source];
-                      const isActive = selectedSource === row.source;
+                      const isActive = selectedSources.includes(row.source);
                       return (
                         <tr
                           key={row.source}
                           className={isActive ? 'table-row-active' : undefined}
-                          onClick={() => onSourceChange(isActive ? 'all' : row.source)}
+                          onClick={() =>
+                            onSourcesChange(
+                              isActive
+                                ? selectedSources.filter((s) => s !== row.source)
+                                : [...selectedSources, row.source]
+                            )
+                          }
                           style={{ cursor: 'pointer' }}
-                          title="Click to filter by this platform"
+                          title="Click to toggle this platform in the filter"
                         >
                           <td style={{ whiteSpace: 'nowrap' }}>
                             <span className="flex-row" style={{ gap: 8 }}>
@@ -946,14 +974,20 @@ export const OverviewPage: React.FC<Props> = ({
                   {(overview.byAccount || []).map((row) => {
                     const def = CONNECTOR_DEFINITIONS[row.source];
                     const acctValue = row.accountName || row.accountId;
-                    const isActive = selectedAccount === acctValue;
+                    const isActive = selectedAccounts.includes(acctValue);
                     return (
                       <tr
                         key={`${row.source}-${row.accountId}-${row.accountName}`}
                         className={isActive ? 'table-row-active' : undefined}
-                        onClick={() => onAccountChange(isActive ? 'all' : acctValue)}
+                        onClick={() =>
+                          onAccountsChange(
+                            isActive
+                              ? selectedAccounts.filter((a) => a !== acctValue)
+                              : [...selectedAccounts, acctValue]
+                          )
+                        }
                         style={{ cursor: 'pointer' }}
-                        title="Click to filter by this account"
+                        title="Click to toggle this account in the filter"
                       >
                         <td>
                           <div className="flex-row" style={{ gap: 8 }}>

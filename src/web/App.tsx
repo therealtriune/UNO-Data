@@ -254,8 +254,8 @@ const WorkspaceApp: React.FC = () => {
   const [customDateFrom, setCustomDateFrom] = useState('');
   const [customDateTo, setCustomDateTo] = useState('');
   const [overviewClient, setOverviewClient] = useState('all');
-  const [overviewSource, setOverviewSource] = useState('all');
-  const [overviewAccount, setOverviewAccount] = useState('all');
+  const [overviewSources, setOverviewSources] = useState<string[]>([]);
+  const [overviewAccounts, setOverviewAccounts] = useState<string[]>([]);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [connections, setConnections] = useState<ConnectionSummary[]>([]);
   const [destinations, setDestinations] = useState<DestinationSummary[]>([]);
@@ -325,8 +325,8 @@ const WorkspaceApp: React.FC = () => {
     async (
       statusOverride?: AuthStatusResponse,
       preset = datePreset,
-      source = overviewSource,
-      account = overviewAccount,
+      sources = overviewSources,
+      accounts = overviewAccounts,
       client = overviewClient,
       from = customDateFrom,
       to = customDateTo
@@ -338,8 +338,8 @@ const WorkspaceApp: React.FC = () => {
 
       try {
         const overviewPromise = api.getOverview(preset === 'custom' ? 'last_30d' : preset, {
-          source,
-          account,
+          sources,
+          accounts,
           client: clientPortalMode && effectiveAuth.clientScope ? effectiveAuth.clientScope : client,
           dateFrom: preset === 'custom' && from && to ? from : undefined,
           dateTo: preset === 'custom' && from && to ? to : undefined,
@@ -381,7 +381,7 @@ const WorkspaceApp: React.FC = () => {
         }
       }
     },
-    [authState, datePreset, overviewSource, overviewAccount, overviewClient, customDateFrom, customDateTo]
+    [authState, datePreset, overviewSources, overviewAccounts, overviewClient, customDateFrom, customDateTo]
   );
 
   const refreshAuthStatus = useCallback(async () => {
@@ -499,8 +499,8 @@ const WorkspaceApp: React.FC = () => {
       setAuthState({ checked: true, ...status });
       setInitialAuthError(null);
       setOverviewClient('all');
-      setOverviewSource('all');
-      setOverviewAccount('all');
+      setOverviewSources([]);
+      setOverviewAccounts([]);
       if (status.activeWorkspace?.name) {
         setClaimWorkspaceName(status.activeWorkspace.name);
       }
@@ -509,9 +509,9 @@ const WorkspaceApp: React.FC = () => {
         window.history.replaceState({}, '', '/');
         setActiveTab('overview');
       }
-      await loadAll(status);
+      await loadAll(status, datePreset, [], [], 'all');
     },
-    [loadAll]
+    [loadAll, datePreset]
   );
 
   const handleLogout = async () => {
@@ -533,10 +533,10 @@ const WorkspaceApp: React.FC = () => {
       const res = await api.switchWorkspace(workspaceId);
       setAuthState({ checked: true, ...res.auth });
       setOverviewClient('all');
-      setOverviewSource('all');
-      setOverviewAccount('all');
+      setOverviewSources([]);
+      setOverviewAccounts([]);
       setLatestRawKey(null);
-      await loadAll(res.auth);
+      await loadAll(res.auth, datePreset, [], [], 'all');
       pushToast(`Switched to ${res.auth.activeWorkspace?.name || 'workspace'}.`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to switch workspace', 'error');
@@ -546,11 +546,11 @@ const WorkspaceApp: React.FC = () => {
   const handleSuperAdminWorkspaceSwitch = async (nextAuth: AuthStatusResponse) => {
     setAuthState({ checked: true, ...nextAuth });
     setOverviewClient('all');
-    setOverviewSource('all');
-    setOverviewAccount('all');
+    setOverviewSources([]);
+    setOverviewAccounts([]);
     setLatestRawKey(null);
     navigateToTab('overview');
-    await loadAll(nextAuth);
+    await loadAll(nextAuth, datePreset, [], [], 'all');
   };
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
@@ -563,10 +563,10 @@ const WorkspaceApp: React.FC = () => {
       setNewWsName('');
       setNewWsModalOpen(false);
       setOverviewClient('all');
-      setOverviewSource('all');
-      setOverviewAccount('all');
+      setOverviewSources([]);
+      setOverviewAccounts([]);
       navigateToTab('overview');
-      await loadAll(res.auth);
+      await loadAll(res.auth, datePreset, [], [], 'all');
       pushToast(`Created workspace "${res.workspace.name}".`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to create workspace', 'error');
@@ -638,23 +638,23 @@ const WorkspaceApp: React.FC = () => {
 
   const fetchOverviewWith = (next: {
     preset?: string;
-    source?: string;
-    account?: string;
+    sources?: string[];
+    accounts?: string[];
     client?: string;
     from?: string;
     to?: string;
   }) => {
     const p = next.preset ?? datePreset;
-    const s = next.source ?? overviewSource;
-    const a = next.account ?? overviewAccount;
+    const s = next.sources ?? overviewSources;
+    const a = next.accounts ?? overviewAccounts;
     const c = isClientPortal && authState.clientScope ? authState.clientScope : next.client ?? overviewClient;
     const f = next.from ?? customDateFrom;
     const t = next.to ?? customDateTo;
     if (p === 'custom' && (!f || !t || f > t)) return;
     void api
       .getOverview(p === 'custom' ? 'last_30d' : p, {
-        source: s,
-        account: a,
+        sources: s,
+        accounts: a,
         client: c,
         dateFrom: p === 'custom' ? f : undefined,
         dateTo: p === 'custom' ? t : undefined,
@@ -687,44 +687,49 @@ const WorkspaceApp: React.FC = () => {
   const handleOverviewClientChange = (nextClient: string) => {
     if (isClientPortal) return;
     setOverviewClient(nextClient);
-    let nextAccount = overviewAccount;
-    if (nextClient !== 'all' && nextAccount !== 'all') {
-      const stillMatches = (overview?.availableFilters?.accounts || []).some(
-        (a) => a.clientName === nextClient && (a.accountName === nextAccount || a.accountId === nextAccount)
+    let nextAccounts = overviewAccounts;
+    if (nextClient !== 'all' && nextAccounts.length > 0) {
+      const available = overview?.availableFilters?.accounts || [];
+      nextAccounts = nextAccounts.filter((sel) =>
+        available.some(
+          (a) => a.clientName === nextClient && (a.accountName === sel || a.accountId === sel)
+        )
       );
-      if (!stillMatches) {
-        nextAccount = 'all';
-        setOverviewAccount('all');
+      if (nextAccounts.length !== overviewAccounts.length) {
+        setOverviewAccounts(nextAccounts);
       }
     }
-    fetchOverviewWith({ client: nextClient, account: nextAccount });
+    fetchOverviewWith({ client: nextClient, accounts: nextAccounts });
   };
 
-  const handleOverviewSourceChange = (nextSource: string) => {
-    setOverviewSource(nextSource);
-    let nextAccount = overviewAccount;
-    if (nextSource !== 'all' && nextAccount !== 'all') {
-      const stillMatches = (overview?.availableFilters?.accounts || []).some(
-        (a) => a.source === nextSource && (a.accountName === nextAccount || a.accountId === nextAccount)
+  const handleOverviewSourcesChange = (nextSources: string[]) => {
+    setOverviewSources(nextSources);
+    let nextAccounts = overviewAccounts;
+    if (nextSources.length > 0 && nextAccounts.length > 0) {
+      const sourceSet = new Set(nextSources);
+      const available = overview?.availableFilters?.accounts || [];
+      nextAccounts = nextAccounts.filter((sel) =>
+        available.some(
+          (a) => sourceSet.has(a.source) && (a.accountName === sel || a.accountId === sel)
+        )
       );
-      if (!stillMatches) {
-        nextAccount = 'all';
-        setOverviewAccount('all');
+      if (nextAccounts.length !== overviewAccounts.length) {
+        setOverviewAccounts(nextAccounts);
       }
     }
-    fetchOverviewWith({ source: nextSource, account: nextAccount });
+    fetchOverviewWith({ sources: nextSources, accounts: nextAccounts });
   };
 
-  const handleOverviewAccountChange = (nextAccount: string) => {
-    setOverviewAccount(nextAccount);
-    fetchOverviewWith({ account: nextAccount });
+  const handleOverviewAccountsChange = (nextAccounts: string[]) => {
+    setOverviewAccounts(nextAccounts);
+    fetchOverviewWith({ accounts: nextAccounts });
   };
 
   const handleResetOverviewFilters = () => {
     setOverviewClient('all');
-    setOverviewSource('all');
-    setOverviewAccount('all');
-    fetchOverviewWith({ client: 'all', source: 'all', account: 'all' });
+    setOverviewSources([]);
+    setOverviewAccounts([]);
+    fetchOverviewWith({ client: 'all', sources: [], accounts: [] });
   };
 
   const handleLoadDemoSuite = async () => {
@@ -1154,8 +1159,8 @@ const WorkspaceApp: React.FC = () => {
               customDateFrom={customDateFrom}
               customDateTo={customDateTo}
               selectedClient={isClientPortal && authState.clientScope ? authState.clientScope : overviewClient}
-              selectedSource={overviewSource}
-              selectedAccount={overviewAccount}
+              selectedSources={overviewSources}
+              selectedAccounts={overviewAccounts}
               savedKpiCards={authState.user?.preferences?.overviewKpiCards}
               onSaveKpiCards={async (cards) => {
                 if (!authState.user) {
@@ -1193,8 +1198,8 @@ const WorkspaceApp: React.FC = () => {
               onDatePresetChange={handleDatePresetChange}
               onCustomDateChange={handleCustomDateChange}
               onClientChange={handleOverviewClientChange}
-              onSourceChange={handleOverviewSourceChange}
-              onAccountChange={handleOverviewAccountChange}
+              onSourcesChange={handleOverviewSourcesChange}
+              onAccountsChange={handleOverviewAccountsChange}
               onResetFilters={handleResetOverviewFilters}
               onLoadDemoSuite={handleLoadDemoSuite}
               onSyncAll={handleSyncAll}

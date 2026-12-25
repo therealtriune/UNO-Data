@@ -20,12 +20,28 @@ export function createOverviewRouter(
       const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_30d';
       const dateFrom = typeof req.query.date_from === 'string' && req.query.date_from.trim() ? req.query.date_from.trim() : undefined;
       const dateTo = typeof req.query.date_to === 'string' && req.query.date_to.trim() ? req.query.date_to.trim() : undefined;
-      const sourceParam = typeof req.query.source === 'string' ? req.query.source : '';
-      const accountParam = typeof req.query.account === 'string' ? req.query.account : '';
-      const clientParam = typeof req.query.client === 'string' ? req.query.client : '';
-      const sources = sourceParam ? sourceParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
-      const accounts = accountParam ? accountParam.split(',').map((a) => a.trim()).filter(Boolean) : undefined;
-      const requestedClients = clientParam ? clientParam.split(',').map((c) => c.trim()).filter(Boolean) : undefined;
+      const parseListParam = (raw: unknown, splitCommas: boolean): string[] | undefined => {
+        const items: string[] = [];
+        if (Array.isArray(raw)) {
+          for (const entry of raw) {
+            if (typeof entry === 'string') {
+              const trimmed = entry.trim();
+              if (trimmed && trimmed !== 'all') items.push(trimmed);
+            }
+          }
+        } else if (typeof raw === 'string' && raw.trim()) {
+          const rawParts = splitCommas ? raw.split(',') : [raw];
+          for (const part of rawParts) {
+            const trimmed = part.trim();
+            if (trimmed && trimmed !== 'all') items.push(trimmed);
+          }
+        }
+        return items.length > 0 ? Array.from(new Set(items)) : undefined;
+      };
+      const sources = parseListParam(req.query.source, true);
+      const exactAccounts = req.query.accounts_exact === '1';
+      const accounts = parseListParam(req.query.account, !exactAccounts && !Array.isArray(req.query.account));
+      const requestedClients = parseListParam(req.query.client, !Array.isArray(req.query.client));
       const clients = isClientPortal
         ? [req.auth?.clientScope?.trim() || '__no_client_assigned__']
         : requestedClients;
