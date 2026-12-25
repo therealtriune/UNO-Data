@@ -494,6 +494,27 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
               >
                 Go to Workspace Sign In <ArrowRight size={14} />
               </button>
+              <a
+                href="/waitlist"
+                className="ps-btn-secondary"
+                style={{
+                  width: '100%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: '12px 20px',
+                  borderRadius: 10,
+                  border: '1px solid #E2D5C8',
+                  background: '#FFFCF8',
+                  color: '#1C1613',
+                  fontWeight: 600,
+                  fontSize: 14,
+                  textDecoration: 'none',
+                }}
+              >
+                Join the Waitlist
+              </a>
             </div>
           )}
 

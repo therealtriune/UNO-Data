@@ -3,6 +3,8 @@ import type {
   SuperAdminOverviewData,
   UserPreferences,
   UserSummary,
+  WaitlistEntry,
+  WaitlistStatus,
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
@@ -737,13 +739,15 @@ export class AuthRepository {
         connections: string;
         dashboards: string;
         active_sessions: string;
+        waitlist_pending: string;
       }>(`
         SELECT
           (SELECT COUNT(*)::text FROM users) AS users,
           (SELECT COUNT(*)::text FROM workspaces) AS workspaces,
           (SELECT COUNT(*)::text FROM connections) AS connections,
           (SELECT COUNT(*)::text FROM dashboards) AS dashboards,
-          (SELECT COUNT(*)::text FROM user_sessions WHERE expires_at > NOW()) AS active_sessions
+          (SELECT COUNT(*)::text FROM user_sessions WHERE expires_at > NOW()) AS active_sessions,
+          (SELECT COUNT(*)::text FROM waitlist_entries WHERE status = 'pending') AS waitlist_pending
       `),
       this.db.query<Record<string, unknown>>(`
         SELECT
@@ -777,6 +781,7 @@ export class AuthRepository {
         connections: Number(t?.connections || 0),
         dashboards: Number(t?.dashboards || 0),
         activeSessions: Number(t?.active_sessions || 0),
+        waitlistPending: Number(t?.waitlist_pending || 0),
       },
       workspaces: wsRes.rows.map((r) => ({
         id: String(r.id),
@@ -802,5 +807,139 @@ export class AuthRepository {
         lastLoginAt: toIso(r.last_login_at),
       })),
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Waitlist
+  // ---------------------------------------------------------------------------
+
+  private mapWaitlistRow(r: Record<string, unknown>): WaitlistEntry {
+    const rawStatus = String(r.status || 'pending');
+    const status: WaitlistStatus =
+      rawStatus === 'invited' || rawStatus === 'declined' ? rawStatus : 'pending';
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name || ''),
+      company: String(r.company || ''),
+      useCase: String(r.use_case || ''),
+      source: String(r.source || 'web'),
+      notes: String(r.notes || ''),
+      status,
+      invitedWorkspaceId: r.invited_workspace_id ? String(r.invited_workspace_id) : null,
+      invitedWorkspaceName: r.invited_workspace_name ? String(r.invited_workspace_name) : null,
+      invitedAt: toIso(r.invited_at),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  async submitWaitlistEntry(input: {
+    email: string;
+    name?: string;
+    company?: string;
+    useCase?: string;
+    source?: string;
+    notes?: string;
+  }): Promise<{ entry: WaitlistEntry; alreadyRegistered: boolean }> {
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanName = (input.name || '').trim().slice(0, 120);
+    const cleanCompany = (input.company || '').trim().slice(0, 160);
+    const cleanUseCase = (input.useCase || '').trim().slice(0, 120);
+    const cleanSource = (input.source || 'web').trim().slice(0, 64) || 'web';
+    const cleanNotes = (input.notes || '').trim().slice(0, 1000);
+
+    const existing = await this.db.query<Record<string, unknown>>(
+      `SELECT we.*, w.name AS invited_workspace_name
+       FROM waitlist_entries we
+       LEFT JOIN workspaces w ON w.id = we.invited_workspace_id
+       WHERE LOWER(we.email) = $1
+       LIMIT 1`,
+      [cleanEmail]
+    );
+
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      await this.db.query(
+        `UPDATE waitlist_entries
+         SET name = CASE WHEN name = '' AND $2 <> '' THEN $2 ELSE name END,
+             company = CASE WHEN company = '' AND $3 <> '' THEN $3 ELSE company END,
+             use_case = CASE WHEN use_case = '' AND $4 <> '' THEN $4 ELSE use_case END,
+             notes = CASE WHEN notes = '' AND $5 <> '' THEN $5 ELSE notes END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [String(row.id), cleanName, cleanCompany, cleanUseCase, cleanNotes]
+      );
+      const refreshed = await this.getWaitlistEntryById(String(row.id));
+      return { entry: refreshed!, alreadyRegistered: true };
+    }
+
+    const id = createId('wl');
+    await this.db.query(
+      `INSERT INTO waitlist_entries (id, email, name, company, use_case, source, notes, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')`,
+      [id, cleanEmail, cleanName, cleanCompany, cleanUseCase, cleanSource, cleanNotes]
+    );
+    const created = await this.getWaitlistEntryById(id);
+    return { entry: created!, alreadyRegistered: false };
+  }
+
+  async getWaitlistEntryById(id: string): Promise<WaitlistEntry | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT we.*, w.name AS invited_workspace_name
+       FROM waitlist_entries we
+       LEFT JOIN workspaces w ON w.id = we.invited_workspace_id
+       WHERE we.id = $1
+       LIMIT 1`,
+      [id]
+    );
+    return res.rows[0] ? this.mapWaitlistRow(res.rows[0]) : null;
+  }
+
+  async listWaitlistEntries(): Promise<WaitlistEntry[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT we.*, w.name AS invited_workspace_name
+       FROM waitlist_entries we
+       LEFT JOIN workspaces w ON w.id = we.invited_workspace_id
+       ORDER BY
+         CASE we.status WHEN 'pending' THEN 0 WHEN 'invited' THEN 1 ELSE 2 END,
+         we.created_at DESC
+       LIMIT 500`
+    );
+    return res.rows.map((r) => this.mapWaitlistRow(r));
+  }
+
+  async updateWaitlistEntry(
+    id: string,
+    patch: { status?: WaitlistStatus; invitedWorkspaceId?: string | null; invitedAt?: Date | null }
+  ): Promise<WaitlistEntry | null> {
+    const existing = await this.getWaitlistEntryById(id);
+    if (!existing) return null;
+
+    const nextStatus = patch.status ?? existing.status;
+    const nextWsId =
+      patch.invitedWorkspaceId !== undefined ? patch.invitedWorkspaceId : existing.invitedWorkspaceId;
+    const nextInvitedAt =
+      patch.invitedAt !== undefined
+        ? patch.invitedAt
+        : existing.invitedAt
+          ? new Date(existing.invitedAt)
+          : null;
+
+    await this.db.query(
+      `UPDATE waitlist_entries
+       SET status = $2,
+           invited_workspace_id = $3,
+           invited_at = $4,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, nextStatus, nextWsId, nextInvitedAt]
+    );
+    return this.getWaitlistEntryById(id);
+  }
+
+  async deleteWaitlistEntry(id: string): Promise<boolean> {
+    const res = await this.db.query(`DELETE FROM waitlist_entries WHERE id = $1`, [id]);
+    return (res.rowCount || 0) > 0;
   }
 }

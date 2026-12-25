@@ -11,6 +11,8 @@ import type {
   SuperAdminOverviewData,
   SyncRunRecord,
   UserSummary,
+  WaitlistEntry,
+  WaitlistStatus,
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
@@ -234,6 +236,45 @@ export const api = {
     request<{ ok: boolean; user: UserSummary }>(`/api/super-admin/users/${encodeURIComponent(userId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
+    }),
+
+  // Waitlist
+  submitWaitlist: (payload: {
+    email: string;
+    name?: string;
+    company?: string;
+    useCase?: string;
+    source?: string;
+    notes?: string;
+  }) =>
+    request<{ ok: boolean; alreadyRegistered: boolean; message: string }>('/api/public/waitlist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getSuperAdminWaitlist: () => request<{ entries: WaitlistEntry[] }>('/api/super-admin/waitlist'),
+  superAdminUpdateWaitlist: (id: string, status: WaitlistStatus) =>
+    request<{ ok: boolean; entry: WaitlistEntry }>(`/api/super-admin/waitlist/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  superAdminInviteWaitlist: (
+    id: string,
+    payload: { workspaceId: string; role?: 'admin' | 'member' | 'viewer'; sendEmail?: boolean }
+  ) =>
+    request<{
+      ok: boolean;
+      entry: WaitlistEntry;
+      invitation: WorkspaceInvitationSummary;
+      inviteUrl: string;
+      emailSent: boolean;
+      warning?: string;
+    }>(`/api/super-admin/waitlist/${encodeURIComponent(id)}/invite`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  superAdminDeleteWaitlist: (id: string) =>
+    request<{ ok: boolean; deletedId: string }>(`/api/super-admin/waitlist/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
 
   // MCP OAuth 2.1 Connected Assistants

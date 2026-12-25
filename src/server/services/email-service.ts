@@ -14,6 +14,7 @@ export async function sendResendEmail(
     subject: string;
     html: string;
     text?: string;
+    replyTo?: string;
   }
 ): Promise<SendEmailResult> {
   const apiKey = config.email.resendApiKey;
@@ -37,6 +38,7 @@ export async function sendResendEmail(
       subject: params.subject,
       html: params.html,
       text: params.text,
+      ...(params.replyTo ? { reply_to: params.replyTo } : {}),
     }),
   });
 
@@ -295,6 +297,104 @@ export async function sendWorkspaceInviteEmail(
     subject: `You're invited to join "${params.workspaceName}" on UNO Data`,
     html,
     text: `${params.inviterName} invited you to join "${params.workspaceName}" on UNO Data (${params.role} access).\n\nAccept invitation: ${params.inviteUrl}`,
+    replyTo: 'support@unomarketing.net',
   });
 }
+
+export async function sendWaitlistConfirmationEmail(
+  config: AppConfig,
+  params: {
+    to: string;
+    name?: string;
+    company?: string;
+  }
+): Promise<SendEmailResult> {
+  const safeName = escapeHtmlText(params.name?.trim() || 'there');
+  const safeCompany = params.company?.trim() ? ` for <strong>${escapeHtmlText(params.company.trim())}</strong>` : '';
+  const lookerUrl = `${config.appUrl}/looker-studio`;
+
+  const html = `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:32px 16px;background:#FBF1E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#231C18;">
+  <div style="max-width:560px;margin:0 auto;background:#FFFCF8;border:1px solid #E7DACB;border-radius:14px;padding:32px;">
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#1F6B5C;margin-bottom:8px;">
+      UNO Data Waitlist
+    </div>
+    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#1C1613;">
+      You&rsquo;re on the waitlist
+    </h1>
+    <p style="margin:0 0 16px;font-size:14.5px;line-height:1.6;color:#5B504A;">
+      Hi ${safeName}, thanks for requesting access to UNO Data${safeCompany}. Our team reviews requests individually and will email you a personal invitation link when a spot is ready.
+    </p>
+    <p style="margin:0 0 20px;font-size:13.5px;line-height:1.55;color:#5B504A;">
+      Questions or need access for an active client account? Reply to <a href="mailto:support@unomarketing.net" style="color:#1F6B5C;">support@unomarketing.net</a>.
+    </p>
+    <div style="margin:20px 0 0;">
+      <a href="${lookerUrl}" style="display:inline-block;background:#1C1613;color:#FFFCF8;text-decoration:none;font-weight:600;font-size:13.5px;padding:10px 20px;border-radius:9px;">
+        View Looker Studio Overview &rarr;
+      </a>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  return sendResendEmail(config, {
+    to: params.to,
+    subject: 'You are on the UNO Data waitlist',
+    html,
+    text: `Hi ${params.name?.trim() || 'there'}, thanks for requesting access to UNO Data. Our team reviews requests individually and will send a personal invitation link when your spot is ready. Questions? Email support@unomarketing.net.`,
+    replyTo: 'support@unomarketing.net',
+  });
+}
+
+export async function sendWaitlistAdminNotificationEmail(
+  config: AppConfig,
+  params: {
+    to: string;
+    applicantEmail: string;
+    name?: string;
+    company?: string;
+    useCase?: string;
+    source?: string;
+    notes?: string;
+  }
+): Promise<SendEmailResult> {
+  const safeEmail = escapeHtmlText(params.applicantEmail);
+  const safeName = escapeHtmlText(params.name?.trim() || 'Not provided');
+  const safeCompany = escapeHtmlText(params.company?.trim() || 'Not provided');
+  const safeUseCase = escapeHtmlText(params.useCase?.trim() || 'General');
+  const safeSource = escapeHtmlText(params.source?.trim() || 'web');
+  const safeNotes = params.notes?.trim() ? escapeHtmlText(params.notes.trim()) : '';
+
+  const html = `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:32px 16px;background:#FBF1E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#231C18;">
+  <div style="max-width:560px;margin:0 auto;background:#FFFCF8;border:1px solid #E7DACB;border-radius:14px;padding:32px;">
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#FA6F61;margin-bottom:8px;">
+      New Waitlist Request
+    </div>
+    <h1 style="margin:0 0 14px;font-size:20px;color:#1C1613;">${safeEmail}</h1>
+    <ul style="margin:0 0 16px;padding-left:18px;font-size:14px;line-height:1.7;color:#5B504A;">
+      <li><strong>Name:</strong> ${safeName}</li>
+      <li><strong>Company:</strong> ${safeCompany}</li>
+      <li><strong>Use case:</strong> ${safeUseCase}</li>
+      <li><strong>Source:</strong> ${safeSource}</li>
+    </ul>
+    ${safeNotes ? `<div style="background:#FBF1E7;border-left:3px solid #FA6F61;padding:10px 14px;border-radius:6px;margin-bottom:16px;font-size:13.5px;color:#231C18;">${safeNotes}</div>` : ''}
+    <p style="margin:12px 0 0;font-size:13px;color:#5B504A;">
+      Review and send an invite from <a href="${config.appUrl}" style="color:#1F6B5C;">UNO Data Super Admin</a>.
+    </p>
+  </div>
+</body>
+</html>`;
+
+  return sendResendEmail(config, {
+    to: params.to,
+    subject: `UNO Data waitlist request: ${params.applicantEmail}`,
+    html,
+    text: `New waitlist request: ${params.applicantEmail}\nName: ${params.name || 'Not provided'}\nCompany: ${params.company || 'Not provided'}\nUse case: ${params.useCase || 'General'}\nSource: ${params.source || 'web'}\n${params.notes ? `Notes: ${params.notes}\n` : ''}\nReview in Super Admin at ${config.appUrl}.`,
+    replyTo: params.applicantEmail,
+  });
+}
+
 

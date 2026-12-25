@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CONNECTOR_LIST } from '../../shared/connectors';
 import type { AuthStatusResponse, ConnectorCategory, ConnectorId } from '../../shared/types';
+import { api } from '../api';
 import { AuthViews, type AuthViewMode } from '../components/AuthViews';
 import { PlatformIcon } from '../components/PlatformIcon';
 import { McpDocsView } from './HelpCenter';
@@ -28,6 +29,7 @@ export type PublicPageId =
   | 'attribution'
   | 'security'
   | 'looker_studio'
+  | 'waitlist'
   | 'mcp_docs'
   | 'login'
   | 'signup'
@@ -44,6 +46,7 @@ const PUBLIC_PATHS: Record<PublicPageId, string> = {
   attribution: '/attribution-overview',
   security: '/security',
   looker_studio: '/looker-studio',
+  waitlist: '/waitlist',
   mcp_docs: '/docs/mcp',
   login: '/login',
   signup: '/signup',
@@ -70,6 +73,7 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/attribution-overview') return 'attribution';
   if (path === '/security') return 'security';
   if (path === '/looker-studio') return 'looker_studio';
+  if (path === '/waitlist' || path === '/request-access') return 'waitlist';
   if (path === '/docs/mcp' || path === '/mcp-docs') return 'mcp_docs';
   if (path === '/login' || path === '/signin') return 'login';
   if (path === '/signup' || path === '/register') return 'signup';
@@ -403,17 +407,55 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   const [connCategory, setConnCategory] = useState<'all' | ConnectorCategory>('all');
   const [selectedConnectorId, setSelectedConnectorId] = useState<ConnectorId>('google_ads');
   const [lookerConnectUrl, setLookerConnectUrl] = useState<string | null>(null);
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistName, setWaitlistName] = useState('');
+  const [waitlistCompany, setWaitlistCompany] = useState('');
+  const [waitlistUseCase, setWaitlistUseCase] = useState('Looker Studio Reporting');
+  const [waitlistNotes, setWaitlistNotes] = useState('');
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+  const [waitlistError, setWaitlistError] = useState<string | null>(null);
+  const [waitlistSuccess, setWaitlistSuccess] = useState<{ message: string; alreadyRegistered: boolean } | null>(null);
 
   const navigate = (next: PublicPageId, customPath?: string) => {
     setPage(next);
     setMobileMenuOpen(false);
     const target = customPath || PUBLIC_PATHS[next];
-    if (window.location.pathname !== target) {
+    if (window.location.pathname + window.location.search !== target) {
       window.history.pushState({ publicPage: next }, '', target);
     }
     setInviteToken(resolveInviteTokenFromPath());
     setActionToken(resolveActionTokenFromQuery());
+    if (next === 'waitlist') {
+      setWaitlistError(null);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleWaitlistSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaitlistError(null);
+    const trimmedEmail = waitlistEmail.trim();
+    if (!trimmedEmail) {
+      setWaitlistError('Please enter your work email address.');
+      return;
+    }
+    const sourceParam = new URLSearchParams(window.location.search).get('source')?.trim() || 'web';
+    setWaitlistBusy(true);
+    try {
+      const res = await api.submitWaitlist({
+        email: trimmedEmail,
+        name: waitlistName.trim() || undefined,
+        company: waitlistCompany.trim() || undefined,
+        useCase: waitlistUseCase.trim() || undefined,
+        source: sourceParam,
+        notes: waitlistNotes.trim() || undefined,
+      });
+      setWaitlistSuccess({ message: res.message, alreadyRegistered: res.alreadyRegistered });
+    } catch (err) {
+      setWaitlistError(err instanceof Error ? err.message : 'Unable to submit your request right now.');
+    } finally {
+      setWaitlistBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -535,15 +577,14 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             >
               Sign In
             </button>
-            <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only">
+            <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only. Join the waitlist to request access.">
               <span className="ps-invite-only-pill">Invite Only</span>
               <button
                 type="button"
-                className="ps-btn-header-cta ps-btn-header-cta-disabled"
-                disabled
-                aria-disabled="true"
+                className="ps-btn-header-cta"
+                onClick={() => navigate('waitlist')}
               >
-                Create Workspace
+                Join Waitlist
               </button>
             </div>
             <button
@@ -2125,7 +2166,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* =================================================================== */}
       {/* ARCHITECTURAL CLOSING BAND + 5-COLUMN ENTERPRISE FOOTER             */}
       {/* =================================================================== */}
-      {!AUTH_PAGES.has(page) && (
+      {!AUTH_PAGES.has(page) && page !== 'waitlist' && page !== 'mcp_docs' && (
         <section className="ps-closing-band">
           <div className="ps-container ps-closing-grid">
             <div>
@@ -2140,15 +2181,14 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('login')}>
                   Sign In to Workspace <ArrowRight size={15} />
                 </button>
-                <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only">
+                <div className="ps-invite-only-wrap" title="UNO Data is currently invite-only. Join the waitlist to request access.">
                   <span className="ps-invite-only-pill on-dark">Invite Only</span>
                   <button
                     type="button"
-                    className="ps-btn-ghost-pill ps-btn-coral-pill-disabled"
-                    disabled
-                    aria-disabled="true"
+                    className="ps-btn-ghost-pill"
+                    onClick={() => navigate('waitlist')}
                   >
-                    Create Workspace
+                    Join Waitlist
                   </button>
                 </div>
               </div>
@@ -2192,6 +2232,13 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     Workspace Sign In
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="ps-btn-ghost-pill"
+                  onClick={() => navigate('waitlist', '/waitlist?source=looker-studio')}
+                >
+                  Join Waitlist
+                </button>
                 <a href="#support" className="ps-btn-ghost-pill">
                   Get Support
                 </a>
@@ -2231,9 +2278,21 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               </div>
               <div className="ps-ls-note">
                 <div>
-                  <strong>Account access (invite-only):</strong> UNO Data is currently invite-only for authorized agency teams and clients. Already invited? Sign in at{' '}
-                  <a href="/login">data.unomarketing.net</a>. Need access? Email{' '}
-                  <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> to request an invitation.
+                  <strong>Account access (invite-only):</strong> An active UNO Data account is required to use this connector. New to UNO Data?{' '}
+                  <a
+                    href="/waitlist?source=looker-studio"
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        navigate('waitlist', '/waitlist?source=looker-studio');
+                      }
+                    }}
+                    style={{ color: '#1F6B5C', fontWeight: 700 }}
+                  >
+                    Sign up for the waitlist
+                  </a>{' '}
+                  to request an invitation. Already invited? Sign in at{' '}
+                  <a href="/login">data.unomarketing.net/login</a>.
                 </div>
               </div>
             </div>
@@ -2313,6 +2372,313 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
         </main>
       )}
 
+      {/* =================================================================== */}
+      {/* PAGE: WAITLIST / REQUEST ACCESS                                     */}
+      {/* =================================================================== */}
+      {page === 'waitlist' && (
+        <main>
+          <section className="ps-subhero">
+            <div className="ps-container">
+              <div className="ps-kicker light"><i /><span>EARLY ACCESS &middot; INVITE ONLY</span></div>
+              <h1 className="ps-h1-sub">Request access to <em>UNO Data.</em></h1>
+              <p className="ps-hero-sub">
+                UNO Data is currently onboarding marketing teams, agencies, and client reporting workspaces by invitation. Join the waitlist below and we will email your personal invitation link as spots open.
+              </p>
+              <div className="ps-ls-meta mono">
+                <span>Manual Review</span>
+                <span>&middot;</span>
+                <span>{CONNECTOR_LIST.length} Native Connectors</span>
+                <span>&middot;</span>
+                <span>Looker Studio Ready</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="ps-section-white">
+            <div className="ps-container" style={{ maxWidth: 960 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                  gap: 32,
+                  alignItems: 'start',
+                }}
+              >
+                <div
+                  style={{
+                    background: '#FFFCF8',
+                    border: '1px solid #E5D9CC',
+                    borderRadius: 16,
+                    padding: '28px 30px',
+                    boxShadow: '0 8px 28px -18px #1C16132E',
+                  }}
+                >
+                  {waitlistSuccess ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      <div
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 12,
+                          background: '#1F6B5C1F',
+                          color: '#1F6B5C',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Check size={22} />
+                      </div>
+                      <h2 style={{ margin: 0, fontSize: 24, color: '#1C1613', fontWeight: 700 }}>
+                        {waitlistSuccess.alreadyRegistered ? 'You are already on the list' : 'You are on the waitlist'}
+                      </h2>
+                      <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: '#5C514B' }}>
+                        {waitlistSuccess.message}
+                      </p>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
+                        <button
+                          type="button"
+                          className="ps-btn-ink"
+                          onClick={() => navigate('looker_studio')}
+                        >
+                          Looker Studio Overview <ArrowRight size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-btn-header-ghost"
+                          style={{ color: '#1C1613', borderColor: '#D8CBBF' }}
+                          onClick={() => navigate('login')}
+                        >
+                          Workspace Sign In
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleWaitlistSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                      <div>
+                        <div className="ps-kicker dark"><i /><span>WAITLIST SIGNUP</span></div>
+                        <h2 style={{ margin: '6px 0 4px', fontSize: 24, color: '#1C1613', fontWeight: 700 }}>
+                          Join the waitlist
+                        </h2>
+                        <p style={{ margin: 0, fontSize: 14, color: '#5C514B' }}>
+                          Tell us a bit about your reporting stack so we can prioritize your workspace invite.
+                        </p>
+                      </div>
+
+                      {waitlistError && (
+                        <div
+                          style={{
+                            padding: '10px 14px',
+                            borderRadius: 10,
+                            border: '1px solid #DC262652',
+                            background: '#FEF2F2',
+                            color: '#991B1B',
+                            fontSize: 13.5,
+                          }}
+                        >
+                          {waitlistError}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <label htmlFor="wl-email" style={{ fontSize: 13, fontWeight: 600, color: '#2B2420' }}>
+                          Work Email <span style={{ color: '#FA6F61' }}>*</span>
+                        </label>
+                        <input
+                          id="wl-email"
+                          type="email"
+                          required
+                          value={waitlistEmail}
+                          onChange={(e) => setWaitlistEmail(e.target.value)}
+                          placeholder="you@company.com"
+                          style={{
+                            width: '100%',
+                            padding: '11px 13px',
+                            borderRadius: 10,
+                            border: '1px solid #D8CBBF',
+                            background: '#FFFFFF',
+                            color: '#1C1613',
+                            fontSize: 14.5,
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <label htmlFor="wl-name" style={{ fontSize: 13, fontWeight: 600, color: '#2B2420' }}>
+                            Full Name
+                          </label>
+                          <input
+                            id="wl-name"
+                            type="text"
+                            value={waitlistName}
+                            onChange={(e) => setWaitlistName(e.target.value)}
+                            placeholder="Alex Rivera"
+                            style={{
+                              width: '100%',
+                              padding: '11px 13px',
+                              borderRadius: 10,
+                              border: '1px solid #D8CBBF',
+                              background: '#FFFFFF',
+                              color: '#1C1613',
+                              fontSize: 14.5,
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <label htmlFor="wl-company" style={{ fontSize: 13, fontWeight: 600, color: '#2B2420' }}>
+                            Company / Agency
+                          </label>
+                          <input
+                            id="wl-company"
+                            type="text"
+                            value={waitlistCompany}
+                            onChange={(e) => setWaitlistCompany(e.target.value)}
+                            placeholder="Northstar Media"
+                            style={{
+                              width: '100%',
+                              padding: '11px 13px',
+                              borderRadius: 10,
+                              border: '1px solid #D8CBBF',
+                              background: '#FFFFFF',
+                              color: '#1C1613',
+                              fontSize: 14.5,
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <label htmlFor="wl-usecase" style={{ fontSize: 13, fontWeight: 600, color: '#2B2420' }}>
+                          Primary Use Case
+                        </label>
+                        <select
+                          id="wl-usecase"
+                          value={waitlistUseCase}
+                          onChange={(e) => setWaitlistUseCase(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '11px 13px',
+                            borderRadius: 10,
+                            border: '1px solid #D8CBBF',
+                            background: '#FFFFFF',
+                            color: '#1C1613',
+                            fontSize: 14.5,
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          <option value="Looker Studio Reporting">Looker Studio Reporting</option>
+                          <option value="Cross-Channel Paid Ads">Cross-Channel Paid Ads</option>
+                          <option value="Agency Client Reporting">Agency Client Reporting</option>
+                          <option value="Analytics & Organic Social">Analytics &amp; Organic Social</option>
+                          <option value="AI Dashboards">AI Dashboards</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <label htmlFor="wl-notes" style={{ fontSize: 13, fontWeight: 600, color: '#2B2420' }}>
+                          Platforms or notes (optional)
+                        </label>
+                        <textarea
+                          id="wl-notes"
+                          rows={3}
+                          value={waitlistNotes}
+                          onChange={(e) => setWaitlistNotes(e.target.value)}
+                          placeholder="Meta Ads, Google Ads, GA4, number of clients..."
+                          style={{
+                            width: '100%',
+                            padding: '11px 13px',
+                            borderRadius: 10,
+                            border: '1px solid #D8CBBF',
+                            background: '#FFFFFF',
+                            color: '#1C1613',
+                            fontSize: 14,
+                            resize: 'vertical',
+                            boxSizing: 'border-box',
+                            fontFamily: 'inherit',
+                          }}
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="ps-btn-ink"
+                        disabled={waitlistBusy}
+                        style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', fontSize: 15 }}
+                      >
+                        {waitlistBusy ? 'Submitting...' : 'Join Waitlist'} <ArrowRight size={15} />
+                      </button>
+
+                      <p style={{ margin: 0, fontSize: 12.5, color: '#786B63', lineHeight: 1.5 }}>
+                        By requesting access you agree to our{' '}
+                        <a href="/terms" style={{ color: '#1F6B5C', fontWeight: 600 }}>Terms of Service</a> and{' '}
+                        <a href="/privacy" style={{ color: '#1F6B5C', fontWeight: 600 }}>Privacy Policy</a>.
+                      </p>
+                    </form>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div
+                    style={{
+                      background: '#FBF1E7',
+                      border: '1px solid #E5D9CC',
+                      borderRadius: 16,
+                      padding: '24px 26px',
+                    }}
+                  >
+                    <div className="ps-kicker dark"><i /><span>HOW INVITES WORK</span></div>
+                    <ol style={{ margin: '12px 0 0', paddingLeft: 18, color: '#4A403A', fontSize: 14.5, lineHeight: 1.8 }}>
+                      <li>Submit your work email and reporting goals.</li>
+                      <li>Our team reviews each request manually.</li>
+                      <li>Approved accounts receive a personal invitation link to activate their workspace and connect Looker Studio.</li>
+                    </ol>
+                  </div>
+
+                  <div
+                    style={{
+                      background: '#FFFCF8',
+                      border: '1px solid #E5D9CC',
+                      borderRadius: 16,
+                      padding: '22px 26px',
+                      fontSize: 14,
+                      color: '#5C514B',
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    <strong style={{ color: '#1C1613', display: 'block', marginBottom: 6 }}>
+                      Already invited or need urgent client access?
+                    </strong>
+                    Sign in at{' '}
+                    <a
+                      href="/login"
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                          e.preventDefault();
+                          navigate('login');
+                        }
+                      }}
+                      style={{ color: '#1F6B5C', fontWeight: 600 }}
+                    >
+                      data.unomarketing.net/login
+                    </a>{' '}
+                    or email{' '}
+                    <a href="mailto:support@unomarketing.net" style={{ color: '#1F6B5C', fontWeight: 600 }}>
+                      support@unomarketing.net
+                    </a>
+                    .
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      )}
+
       {page === 'mcp_docs' && (
         <McpDocsView />
       )}
@@ -2364,6 +2730,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <button type="button" onClick={() => navigate('reporting')}>AI Client Decks</button>
               <button type="button" onClick={() => navigate('attribution')}>Creative Fatigue Radar</button>
               <button type="button" onClick={() => navigate('platform')}>Multi-Client Workspaces</button>
+              <button type="button" onClick={() => navigate('waitlist')}>Join Waitlist</button>
               <button type="button" onClick={() => navigate('login')}>Workspace Sign In</button>
             </div>
 

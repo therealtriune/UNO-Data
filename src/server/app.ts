@@ -3,9 +3,14 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type Express } from 'express';
 import cors from 'cors';
+import { z } from 'zod';
 import type { AppConfig } from './config.js';
 import type { Repository } from './db/repository.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
+import {
+  sendWaitlistAdminNotificationEmail,
+  sendWaitlistConfirmationEmail,
+} from './services/email-service.js';
 import { SyncEngine } from './services/sync-engine.js';
 import { SyncScheduler } from './services/scheduler.js';
 import { createAuthRouter, requireAuth, requireNonClient } from './routes/auth.js';
@@ -241,12 +246,66 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Terms of Service - UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1A1917;background:#FBF1E7}h1{font-size:26px}</style>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1A1917;background:#FBF1E7}h1{font-size:26px}a{color:#1F6B5C}</style>
 </head>
 <body>
 <h1>Terms of Service - UNO Data</h1>
-<p>UNO Data is an internal, invite-only marketing analytics platform operated by UNO Marketing Creative for authorized team members and connected client accounts. Use is restricted to authorized personnel.</p>
+<p>UNO Data is an invite-only marketing analytics platform operated by UNO Marketing Creative for authorized agency teams, clients, and approved waitlist members. Interested teams can request access at <a href="/waitlist">data.unomarketing.net/waitlist</a>. Support: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>.</p>
 </body></html>`);
+  });
+
+  const waitlistLimiter = createRateLimiter({
+    keyPrefix: 'waitlist_public',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many waitlist submissions. Please wait 15 minutes and try again.',
+  });
+
+  const waitlistSubmitSchema = z.object({
+    email: z.string().trim().email('Please enter a valid work email address.').max(200),
+    name: z.string().trim().max(120).optional(),
+    company: z.string().trim().max(160).optional(),
+    useCase: z.string().trim().max(120).optional(),
+    source: z.string().trim().max(64).optional(),
+    notes: z.string().trim().max(1000).optional(),
+  });
+
+  app.post('/api/public/waitlist', waitlistLimiter, async (req, res) => {
+    try {
+      const parsed = waitlistSubmitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please enter a valid email address.' });
+      }
+      const { entry, alreadyRegistered } = await repo.auth.submitWaitlistEntry(parsed.data);
+
+      // Fire-and-forget confirmation and admin alert when email delivery is configured.
+      if (!alreadyRegistered && config.email.resendApiKey) {
+        void sendWaitlistConfirmationEmail(config, {
+          to: entry.email,
+          name: entry.name,
+          company: entry.company,
+        }).catch(() => {});
+        void sendWaitlistAdminNotificationEmail(config, {
+          to: 'support@unomarketing.net',
+          applicantEmail: entry.email,
+          name: entry.name,
+          company: entry.company,
+          useCase: entry.useCase,
+          source: entry.source,
+          notes: entry.notes,
+        }).catch(() => {});
+      }
+
+      return res.status(alreadyRegistered ? 200 : 201).json({
+        ok: true,
+        alreadyRegistered,
+        message: alreadyRegistered
+          ? 'You are already on the waitlist. We will email you when your invitation is ready.'
+          : 'You are on the waitlist! Our team reviews requests individually and will email you when your invite is ready.',
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to join the waitlist right now.' });
+    }
   });
 
   function resolveLookerConnectUrl(): string | null {
@@ -264,7 +323,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   // with a semantic <noscript> block so non-JS reviewers still see all required links and details.
   app.get('/looker-studio', (_req, res) => {
     const connectUrl = resolveLookerConnectUrl();
-    const fallbackHtml = `<main id="looker-studio-info"><h1>UNO Data for Looker Studio</h1><p>Connect Meta Ads, Google Ads, Google Analytics 4, Search Console, LinkedIn, TikTok, YouTube Analytics, and more into Looker Studio. Sign in once, choose one or multiple platforms (including All paid ad platforms) and accounts from dropdowns, and report on over 130 normalized fields.</p>${connectUrl ? `<p><a href="${connectUrl}">Open in Looker Studio</a></p>` : ''}<p><strong>Account access (invite-only):</strong> UNO Data is invite-only for authorized agency teams and clients. Sign in at <a href="/">data.unomarketing.net</a> or email <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>.</p><section id="support"><h2>Support</h2><p>Email <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> for assistance (1 business day response). Review our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p></section></main>`;
+    const fallbackHtml = `<main id="looker-studio-info"><h1>UNO Data for Looker Studio</h1><p>Connect Meta Ads, Google Ads, Google Analytics 4, Search Console, LinkedIn, TikTok, YouTube Analytics, and more into Looker Studio. Sign in once, choose one or multiple platforms (including All paid ad platforms) and accounts from dropdowns, and report on over 130 normalized fields.</p>${connectUrl ? `<p><a href="${connectUrl}">Open in Looker Studio</a></p>` : ''}<p><strong>Account access (invite-only):</strong> An active UNO Data account is required to use this connector. New to UNO Data? <a href="/waitlist?source=looker-studio">Sign up for the waitlist</a> to request access. Already invited? Sign in at <a href="/login">data.unomarketing.net/login</a>.</p><section id="support"><h2>Support</h2><p>Email <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> for assistance (1 business day response). Review our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p></section></main>`;
     const indexHtmlPath = path.resolve(process.cwd(), 'dist/web/index.html');
     if (fs.existsSync(indexHtmlPath)) {
       let html = fs.readFileSync(indexHtmlPath, 'utf8');
@@ -273,6 +332,14 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
       return res.type('html').send(html);
     }
     return res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>UNO Data for Looker Studio</title></head><body>${fallbackHtml}</body></html>`);
+  });
+
+  app.get(['/waitlist', '/request-access'], (_req, res) => {
+    const waitlistFallback = `<main id="waitlist-info"><h1>Join the UNO Data Waitlist</h1><p>UNO Data is currently invite-only for marketing teams, agencies, and client reporting workspaces. Submit your work email on this page to request an invitation, or email <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> for active client access.</p><p>Already have an account? <a href="/login">Sign in to UNO Data</a>. Using Looker Studio? <a href="/looker-studio">View the Looker Studio connector overview</a>.</p><p><a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a></p></main>`;
+    return sendSpaWithFallback(res, {
+      title: 'Join the Waitlist - UNO Data',
+      fallbackHtml: waitlistFallback,
+    });
   });
 
   function sendSpaWithFallback(

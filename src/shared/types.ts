@@ -781,6 +781,24 @@ export interface SuperAdminUserRow {
   lastLoginAt: string | null;
 }
 
+export type WaitlistStatus = 'pending' | 'invited' | 'declined';
+
+export interface WaitlistEntry {
+  id: string;
+  email: string;
+  name: string;
+  company: string;
+  useCase: string;
+  source: string;
+  notes: string;
+  status: WaitlistStatus;
+  invitedWorkspaceId: string | null;
+  invitedWorkspaceName: string | null;
+  invitedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SuperAdminOverviewData {
   totals: {
     users: number;
@@ -788,6 +806,7 @@ export interface SuperAdminOverviewData {
     connections: number;
     dashboards: number;
     activeSessions: number;
+    waitlistPending?: number;
   };
   workspaces: SuperAdminWorkspaceRow[];
   users: SuperAdminUserRow[];

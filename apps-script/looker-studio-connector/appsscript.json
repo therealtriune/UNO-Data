@@ -27,7 +27,7 @@
     "privacyPolicyUrl": "https://data.unomarketing.net/privacy",
     "termsOfServiceUrl": "https://data.unomarketing.net/terms",
     "shortDescription": "Meta, Google, LinkedIn, TikTok and more in one connector.",
-    "description": "All your marketing data in one place. Sign in with your UNO Data account, pick one or more platforms (including all paid ad channels blended together) and accounts from dropdowns, and build reports across Meta Ads, Google Ads, Google Analytics, Search Console, LinkedIn, TikTok, Microsoft Ads, YouTube Analytics, Pinterest, Reddit, Snapchat, Amazon Ads, Shopify, Stripe, HubSpot, Salesforce, CallRail, and more.",
+    "description": "All your marketing data in one place. Sign in with your UNO Data account, pick one or more platforms (including all paid ad channels blended together) and accounts from dropdowns, and build reports across Meta Ads, Google Ads, Google Analytics, Search Console, LinkedIn, TikTok, Microsoft Ads, YouTube Analytics, Pinterest, Reddit, Snapchat, Amazon Ads, Shopify, Stripe, HubSpot, Salesforce, CallRail, and more. Requires a UNO Data account; join the waitlist at https://data.unomarketing.net/waitlist.",
     "authType": [
       "OAUTH2"
     ],

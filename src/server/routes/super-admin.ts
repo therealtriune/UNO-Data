@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import type { WorkspaceRole } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
+import { sendWorkspaceInviteEmail } from '../services/email-service.js';
 import { buildAuthStatus, requireSuperAdmin } from './auth.js';
 
 const updateUserAdminSchema = z.object({
@@ -12,6 +14,16 @@ const updateUserAdminSchema = z.object({
 const updateWorkspaceAdminSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required').max(120),
   brandColor: z.string().trim().max(24).nullable().optional(),
+});
+
+const updateWaitlistSchema = z.object({
+  status: z.enum(['pending', 'invited', 'declined']),
+});
+
+const inviteWaitlistSchema = z.object({
+  workspaceId: z.string().trim().min(1, 'Workspace is required'),
+  role: z.enum(['admin', 'member', 'viewer']).optional(),
+  sendEmail: z.boolean().optional(),
 });
 
 export function createSuperAdminRouter(repo: Repository, config: AppConfig): Router {
@@ -110,6 +122,100 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
       return res.json({ ok: true, user: repo.auth.toPublicUser(updated) });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update user' });
+    }
+  });
+
+  router.get('/waitlist', async (_req, res) => {
+    try {
+      const entries = await repo.auth.listWaitlistEntries();
+      return res.json({ entries });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load waitlist entries' });
+    }
+  });
+
+  router.patch('/waitlist/:id', async (req, res) => {
+    try {
+      const parsed = updateWaitlistSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid waitlist status.' });
+      }
+      const updated = await repo.auth.updateWaitlistEntry(req.params.id, {
+        status: parsed.data.status,
+      });
+      if (!updated) return res.status(404).json({ error: 'Waitlist entry not found.' });
+      return res.json({ ok: true, entry: updated });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update waitlist entry' });
+    }
+  });
+
+  router.post('/waitlist/:id/invite', async (req, res) => {
+    try {
+      const parsed = inviteWaitlistSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid invite payload.' });
+      }
+      const entry = await repo.auth.getWaitlistEntryById(req.params.id);
+      if (!entry) return res.status(404).json({ error: 'Waitlist entry not found.' });
+
+      const ws = await repo.auth.getWorkspaceById(parsed.data.workspaceId, 'owner');
+      if (!ws) return res.status(404).json({ error: 'Selected workspace not found.' });
+
+      const role: WorkspaceRole = parsed.data.role || 'member';
+      const { invitation, rawToken } = await repo.auth.createInvitation({
+        workspaceId: ws.id,
+        email: entry.email,
+        role,
+        invitedByUserId: req.auth!.userId,
+      });
+
+      const inviteUrl = `${config.appUrl}/invite/${encodeURIComponent(rawToken)}`;
+      let emailSent = false;
+      let warning: string | undefined;
+
+      if (parsed.data.sendEmail !== false) {
+        try {
+          const mail = await sendWorkspaceInviteEmail(config, {
+            to: invitation.email,
+            workspaceName: ws.name,
+            inviterName: req.auth!.name || req.auth!.email || 'UNO Data Team',
+            role: invitation.role,
+            inviteUrl,
+          });
+          emailSent = mail.sent;
+          warning = mail.warning;
+        } catch (err) {
+          warning = err instanceof Error ? err.message : 'Email delivery failed; copy the invite link manually.';
+        }
+      }
+
+      const updated = await repo.auth.updateWaitlistEntry(entry.id, {
+        status: 'invited',
+        invitedWorkspaceId: ws.id,
+        invitedAt: new Date(),
+      });
+
+      return res.status(201).json({
+        ok: true,
+        entry: updated,
+        invitation,
+        inviteUrl,
+        emailSent,
+        warning,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to invite waitlist entry' });
+    }
+  });
+
+  router.delete('/waitlist/:id', async (req, res) => {
+    try {
+      const deleted = await repo.auth.deleteWaitlistEntry(req.params.id);
+      if (!deleted) return res.status(404).json({ error: 'Waitlist entry not found.' });
+      return res.json({ ok: true, deletedId: req.params.id });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete waitlist entry' });
     }
   });
 

@@ -6,8 +6,10 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Copy,
   Layers,
   LayoutDashboard,
+  Mail,
   Pencil,
   RefreshCw,
   Search,
@@ -17,7 +19,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { AuthStatusResponse, SuperAdminOverviewData, SuperAdminWorkspaceRow } from '../../shared/types';
+import type {
+  AuthStatusResponse,
+  SuperAdminOverviewData,
+  SuperAdminWorkspaceRow,
+  WaitlistEntry,
+  WaitlistStatus,
+} from '../../shared/types';
 import { api } from '../api';
 
 interface SuperAdminPageProps {
@@ -43,6 +51,14 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   onToast,
 }) => {
   const [data, setData] = useState<SuperAdminOverviewData | null>(null);
+  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
+  const [waitlistFilter, setWaitlistFilter] = useState<'all' | WaitlistStatus>('all');
+  const [waitlistQuery, setWaitlistQuery] = useState('');
+  const [inviteTarget, setInviteTarget] = useState<WaitlistEntry | null>(null);
+  const [inviteWorkspaceId, setInviteWorkspaceId] = useState('ws_default');
+  const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
+  const [inviteSendEmail, setInviteSendEmail] = useState(true);
+  const [lastInviteUrl, setLastInviteUrl] = useState<{ email: string; url: string; emailSent: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [wsQuery, setWsQuery] = useState('');
   const [userQuery, setUserQuery] = useState('');
@@ -55,18 +71,98 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.getSuperAdminOverview();
+      const [res, wlRes] = await Promise.all([
+        api.getSuperAdminOverview(),
+        api.getSuperAdminWaitlist().catch(() => ({ entries: [] as WaitlistEntry[] })),
+      ]);
       setData(res);
+      setWaitlist(wlRes.entries);
+      if (res.workspaces.length > 0 && !res.workspaces.some((w) => w.id === inviteWorkspaceId)) {
+        setInviteWorkspaceId(res.workspaces[0].id);
+      }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load Super Admin overview', 'error');
     } finally {
       setLoading(false);
     }
-  }, [onToast]);
+  }, [onToast, inviteWorkspaceId]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  const filteredWaitlist = useMemo(() => {
+    const q = waitlistQuery.trim().toLowerCase();
+    return waitlist.filter((entry) => {
+      if (waitlistFilter !== 'all' && entry.status !== waitlistFilter) return false;
+      if (!q) return true;
+      return (
+        entry.email.toLowerCase().includes(q) ||
+        entry.name.toLowerCase().includes(q) ||
+        entry.company.toLowerCase().includes(q) ||
+        entry.useCase.toLowerCase().includes(q) ||
+        entry.source.toLowerCase().includes(q)
+      );
+    });
+  }, [waitlist, waitlistFilter, waitlistQuery]);
+
+  const pendingWaitlistCount = useMemo(
+    () => waitlist.filter((e) => e.status === 'pending').length,
+    [waitlist]
+  );
+
+  const handleWaitlistStatus = async (entry: WaitlistEntry, status: WaitlistStatus) => {
+    setBusyId(entry.id);
+    try {
+      await api.superAdminUpdateWaitlist(entry.id, status);
+      onToast(`Marked ${entry.email} as ${status}.`, 'success');
+      await loadOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update waitlist entry', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteWaitlist = async (entry: WaitlistEntry) => {
+    if (!window.confirm(`Delete waitlist request for ${entry.email}?`)) return;
+    setBusyId(entry.id);
+    try {
+      await api.superAdminDeleteWaitlist(entry.id);
+      onToast(`Removed ${entry.email} from the waitlist.`, 'success');
+      await loadOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to delete waitlist entry', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmWaitlistInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteTarget) return;
+    setBusyId(inviteTarget.id);
+    try {
+      const res = await api.superAdminInviteWaitlist(inviteTarget.id, {
+        workspaceId: inviteWorkspaceId,
+        role: inviteRole,
+        sendEmail: inviteSendEmail,
+      });
+      setLastInviteUrl({ email: inviteTarget.email, url: res.inviteUrl, emailSent: res.emailSent });
+      onToast(
+        res.emailSent
+          ? `Invitation emailed to ${inviteTarget.email}.`
+          : `Invite link created for ${inviteTarget.email}. Copy it below to share.`,
+        'success'
+      );
+      setInviteTarget(null);
+      await loadOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to invite waitlist user', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const filteredWorkspaces = useMemo(() => {
     if (!data) return [];
@@ -536,6 +632,286 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           </table>
         </div>
       </section>
+
+      {/* WAITLIST REQUESTS */}
+      <section className="panel-elevated" style={{ marginTop: 22 }}>
+        <div className="panel-header-rich">
+          <div className="panel-header-left">
+            <div className="panel-icon-box">
+              <Mail size={18} />
+            </div>
+            <div>
+              <h2 className="panel-title">
+                Waitlist Requests{' '}
+                <span className="badge badge-neutral" style={{ marginLeft: 6 }}>
+                  {pendingWaitlistCount} pending
+                </span>
+              </h2>
+              <p className="panel-subtitle">
+                Approve public waitlist signups from <code>/waitlist</code> and issue personal workspace invitations.
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', gap: 4 }}>
+              {(['all', 'pending', 'invited', 'declined'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`btn btn-sm ${waitlistFilter === st ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setWaitlistFilter(st)}
+                  style={{ textTransform: 'capitalize' }}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+            <div className="search-input-wrap" style={{ minWidth: 200 }}>
+              <Search size={14} className="search-icon" />
+              <input
+                type="text"
+                className="input"
+                value={waitlistQuery}
+                onChange={(e) => setWaitlistQuery(e.target.value)}
+                placeholder="Search waitlist..."
+              />
+            </div>
+          </div>
+        </div>
+
+        {lastInviteUrl && (
+          <div
+            style={{
+              margin: '16px 24px 0',
+              padding: '12px 14px',
+              borderRadius: 10,
+              border: '1px solid #1F6B5C40',
+              background: '#1F6B5C0F',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ fontSize: 13, color: '#1C1613', minWidth: 0 }}>
+              <strong>Invite ready for {lastInviteUrl.email}:</strong>{' '}
+              <span className="muted">
+                {lastInviteUrl.emailSent ? 'Email sent.' : 'Share link manually:'}
+              </span>{' '}
+              <code style={{ wordBreak: 'break-all' }}>{lastInviteUrl.url}</code>
+            </div>
+            <div style={{ display: 'inline-flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(lastInviteUrl.url);
+                  onToast('Invite link copied to clipboard.', 'success');
+                }}
+              >
+                <Copy size={13} /> Copy Link
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setLastInviteUrl(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Requester</th>
+                <th>Company &amp; Use Case</th>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Submitted</th>
+                <th className="num">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredWaitlist.map((entry) => (
+                <tr key={entry.id}>
+                  <td>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {entry.name || entry.email}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {entry.email}
+                    </div>
+                    {entry.notes && (
+                      <div className="muted" style={{ fontSize: 12, marginTop: 3, maxWidth: 280 }}>
+                        {entry.notes}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <div style={{ fontSize: 13 }}>{entry.company || '-'}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{entry.useCase || 'General'}</div>
+                  </td>
+                  <td>
+                    <span className="badge badge-neutral">{entry.source || 'web'}</span>
+                  </td>
+                  <td>
+                    <span
+                      className={`badge ${
+                        entry.status === 'invited'
+                          ? 'badge-ok'
+                          : entry.status === 'declined'
+                            ? 'badge-neutral'
+                            : 'badge-warn'
+                      }`}
+                      style={{ textTransform: 'capitalize' }}
+                    >
+                      {entry.status}
+                    </span>
+                    {entry.invitedWorkspaceName && (
+                      <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+                        {entry.invitedWorkspaceName}
+                      </div>
+                    )}
+                  </td>
+                  <td className="mono muted" style={{ fontSize: 12 }}>
+                    {new Date(entry.createdAt).toLocaleDateString()}
+                  </td>
+                  <td className="num">
+                    <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busyId === entry.id}
+                        onClick={() => {
+                          setInviteTarget(entry);
+                          setInviteRole('member');
+                          setInviteSendEmail(true);
+                          if (data?.workspaces[0]) {
+                            setInviteWorkspaceId((prev) =>
+                              data.workspaces.some((w) => w.id === prev) ? prev : data.workspaces[0].id
+                            );
+                          }
+                        }}
+                      >
+                        <Mail size={13} /> {entry.status === 'invited' ? 'Re-invite' : 'Invite'}
+                      </button>
+                      {entry.status === 'pending' ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={busyId === entry.id}
+                          onClick={() => handleWaitlistStatus(entry, 'declined')}
+                        >
+                          Decline
+                        </button>
+                      ) : entry.status === 'declined' ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={busyId === entry.id}
+                          onClick={() => handleWaitlistStatus(entry, 'pending')}
+                        >
+                          Reopen
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busyId === entry.id}
+                        title="Delete waitlist entry"
+                        onClick={() => handleDeleteWaitlist(entry)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!loading && filteredWaitlist.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 32 }}>
+                    No waitlist requests match your filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* INVITE FROM WAITLIST MODAL */}
+      {inviteTarget && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Invite Waitlist Requester">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3>
+                <Mail size={16} /> Invite {inviteTarget.email}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setInviteTarget(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleConfirmWaitlistInvite}
+              style={{ display: 'flex', flexDirection: 'column', gap: 13, marginTop: 12 }}
+            >
+              <div className="field-group">
+                <label className="field-label" htmlFor="sa-wl-ws">Workspace</label>
+                <select
+                  id="sa-wl-ws"
+                  className="input"
+                  value={inviteWorkspaceId}
+                  onChange={(e) => setInviteWorkspaceId(e.target.value)}
+                  required
+                >
+                  {(data?.workspaces || []).map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="sa-wl-role">Role</label>
+                <select
+                  id="sa-wl-role"
+                  className="input"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as 'admin' | 'member' | 'viewer')}
+                >
+                  <option value="member">Member (manage sources &amp; reports)</option>
+                  <option value="viewer">Viewer (read-only dashboards)</option>
+                  <option value="admin">Admin (full workspace control)</option>
+                </select>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={inviteSendEmail}
+                  onChange={(e) => setInviteSendEmail(e.target.checked)}
+                />
+                <span>Email the invitation link directly (replies go to support@unomarketing.net)</span>
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setInviteTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busyId === inviteTarget.id}>
+                  <Mail size={14} /> {busyId === inviteTarget.id ? 'Creating...' : 'Create Invitation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* DELETE WORKSPACE CONFIRMATION MODAL */}
       {deleteTarget && (
