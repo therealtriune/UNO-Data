@@ -841,7 +841,9 @@ export class QueryService {
       'breakdown_type',
       'dimension_1',
       'dimension_2',
+      'campaign_id',
       'campaign',
+      'currency',
     ]);
     const groupDims = (options.groupBy || []).map((g) => g.trim()).filter((g) => allowedGroupDims.has(g));
 

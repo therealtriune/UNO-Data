@@ -38,6 +38,7 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
   let app: Express;
   let oauthAccessToken = '';
   let oauthRefreshToken = '';
+  let metaConnectionId = '';
   let metaAccountId = '';
   let ga4AccountId = '';
 
@@ -95,6 +96,7 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
         syncNow: true,
       });
     expect(meta.status).toBe(201);
+    metaConnectionId = String(meta.body.connection.id || '');
     metaAccountId = String(meta.body.connection.accountId || '');
 
     const ga4 = await request(app)
@@ -424,5 +426,81 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
     expect(infoPage.text).toContain('id="support"');
     expect(infoPage.text).toContain('invite-only');
     expect(infoPage.text).not.toMatch(/PostgreSQL|Railway|Windsor|Supermetrics|AES-256|\/mcp/i);
+  });
+
+  it('supports day, day_of_week, week_day, day_of_month, age, and gender dimensions in schema and data queries', async () => {
+    // Seed age_gender breakdown rows for ws_default (Meta) and ws_other (isolated)
+    await repo.db.query(
+      `INSERT INTO metrics_breakdowns (
+        connection_id, source, account_id, account_name, date, breakdown_type,
+        dimension_1, dimension_2, campaign_id, campaign, currency,
+        spend, impressions, reach, clicks, conversions, revenue, leads
+      ) VALUES
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'age_gender', '25-34', 'female', 'c_demo', 'Neurology Campaign', 'USD', 120, 4000, 3200, 80, 4, 600, 3),
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'age_gender', '25-34', 'male',   'c_demo', 'Neurology Campaign', 'USD', 80,  2500, 2100, 50, 2, 300, 1),
+        ('conn_other', 'meta_ads', 'act_secret', 'Secret Meta Account', '2026-12-21', 'age_gender', '35-44', 'female', 'c_secret', 'Secret Camp', 'USD', 999, 9999, 9999, 99, 9, 9999, 9)
+      ON CONFLICT DO NOTHING`,
+      [metaConnectionId, metaAccountId || 'act_keck_demo']
+    );
+
+    const schemaRes = await request(app)
+      .get('/api/v1/connector/schema')
+      .set('Authorization', `Bearer ${oauthAccessToken}`);
+    expect(schemaRes.status).toBe(200);
+    const byId = new Map(
+      (schemaRes.body.fields as Array<{ id: string; group: string; type: string; conceptType: string }>).map((f) => [f.id, f])
+    );
+    expect(byId.get('day')).toMatchObject({ group: 'Time', type: 'YEAR_MONTH_DAY', conceptType: 'DIMENSION' });
+    expect(byId.get('day_of_week')).toMatchObject({ group: 'Time', type: 'DAY_OF_WEEK', conceptType: 'DIMENSION' });
+    expect(byId.get('week_day')).toMatchObject({ group: 'Time', type: 'TEXT', conceptType: 'DIMENSION' });
+    expect(byId.get('day_of_month')).toMatchObject({ group: 'Time', type: 'TEXT', conceptType: 'DIMENSION' });
+    expect(byId.get('age')).toMatchObject({ group: 'Demographics', type: 'TEXT', conceptType: 'DIMENSION' });
+    expect(byId.get('gender')).toMatchObject({ group: 'Demographics', type: 'TEXT', conceptType: 'DIMENSION' });
+
+    // Day/weekday transforms on regular metrics_daily query
+    const timeRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['day', 'day_of_week', 'week_day', 'day_of_month', 'spend'],
+        platforms: ['meta_ads'],
+      });
+    expect(timeRes.status).toBe(200);
+    expect(timeRes.body.rows.length).toBeGreaterThan(0);
+    for (const r of timeRes.body.rows as Array<Array<string | number>>) {
+      expect(String(r[0])).toMatch(/^\d{8}$/);
+      expect(String(r[1])).toMatch(/^[0-6]$/);
+      expect(String(r[2])).toMatch(/^[0-6] (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)$/);
+      expect(String(r[3])).toMatch(/^(0[1-9]|[12]\d|3[01])$/);
+    }
+
+    // 2026-12-21 is a Monday (day_of_week = "1", week_day = "1 Monday", day_of_month = "21")
+    const demoRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['day', 'day_of_week', 'week_day', 'day_of_month', 'age', 'gender', 'spend', 'impressions', 'clicks'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(demoRes.status).toBe(200);
+    expect(demoRes.body.rows).toEqual([
+      ['20261221', '1', '1 Monday', '21', '25-34', 'female', 120, 4000, 80],
+      ['20261221', '1', '1 Monday', '21', '25-34', 'male', 80, 2500, 50],
+    ]);
+
+    // Single demographic dimension (age only) aggregates across genders
+    const ageOnlyRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['age', 'spend', 'impressions'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(ageOnlyRes.status).toBe(200);
+    expect(ageOnlyRes.body.rows).toEqual([['25-34', 200, 6500]]);
   });
 });

@@ -23,11 +23,21 @@ export type LookerFieldType =
   | 'YEAR_MONTH'
   | 'YEAR_WEEK'
   | 'YEAR'
+  | 'DAY_OF_WEEK'
   | 'NUMBER'
   | 'CURRENCY_USD'
   | 'PERCENT';
 
-export type LookerFieldTransform = 'platform_name' | 'year_month' | 'year_week' | 'year';
+export type LookerFieldTransform =
+  | 'platform_name'
+  | 'year_month'
+  | 'year_week'
+  | 'year'
+  | 'day_of_week'
+  | 'week_day'
+  | 'day_of_month';
+
+export type LookerBreakdownType = 'age_gender';
 
 export interface LookerConnectorField {
   id: string;
@@ -41,11 +51,15 @@ export interface LookerConnectorField {
   transform?: LookerFieldTransform;
   /** Looker Studio calculated-field formula (connector field IDs prefixed with $). */
   formula?: string;
+  /** Breakdown table backing for demographic dimensions (routed to queryBreakdowns). */
+  breakdownType?: LookerBreakdownType;
+  breakdownField?: 'dimension_1' | 'dimension_2';
 }
 
 const G_TIME = 'Time';
 const G_ACCOUNT = 'Platform & Account';
 const G_STRUCTURE = 'Campaign Structure';
+const G_DEMO = 'Demographics';
 const G_COST = 'Cost & Delivery';
 const G_CLICKS = 'Clicks & Traffic';
 const G_ENGAGE = 'Engagement';
@@ -65,6 +79,18 @@ function dim(
   transform?: LookerFieldTransform
 ): LookerConnectorField {
   return { id, name, description, group, conceptType: 'DIMENSION', type, base, ...(transform ? { transform } : {}) };
+}
+
+function bdim(
+  id: string,
+  name: string,
+  breakdownType: LookerBreakdownType,
+  breakdownField: 'dimension_1' | 'dimension_2',
+  group: string,
+  description: string,
+  type: LookerFieldType = 'TEXT'
+): LookerConnectorField {
+  return { id, name, description, group, conceptType: 'DIMENSION', type, breakdownType, breakdownField };
 }
 
 function met(
@@ -94,6 +120,10 @@ const ratio = (num: string, den: string, scale = '') => `SUM($${num}) / SUM($${d
 export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   // ---------------------------------------------------------------- Time
   dim('date', 'Date', 'date', G_TIME, 'Calendar date of the activity.', 'YEAR_MONTH_DAY'),
+  dim('day', 'Day', 'date', G_TIME, 'Daily breakdown by calendar date (same as Date).', 'YEAR_MONTH_DAY'),
+  dim('day_of_week', 'Day of Week', 'date', G_TIME, 'Day of the week (Sunday through Saturday).', 'DAY_OF_WEEK', 'day_of_week'),
+  dim('week_day', 'Weekday (Number + Name)', 'date', G_TIME, 'Weekday numbered 0 Sunday through 6 Saturday (Windsor-compatible).', 'TEXT', 'week_day'),
+  dim('day_of_month', 'Day of Month', 'date', G_TIME, 'Day number of the month (01 to 31).', 'TEXT', 'day_of_month'),
   dim('week', 'Week', 'date', G_TIME, 'ISO year and week of the activity.', 'YEAR_WEEK', 'year_week'),
   dim('month', 'Month', 'date', G_TIME, 'Year and month of the activity.', 'YEAR_MONTH', 'year_month'),
   dim('year', 'Year', 'date', G_TIME, 'Year of the activity.', 'YEAR', 'year'),
@@ -122,6 +152,10 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   dim('adgroup_id', 'Ad Group ID', 'adgroup_id', G_STRUCTURE, 'Ad group or ad set ID.'),
   dim('ad_name', 'Ad Name', 'ad_name', G_STRUCTURE, 'Ad name.'),
   dim('ad_id', 'Ad ID', 'ad_id', G_STRUCTURE, 'Ad ID.'),
+
+  // ---------------------------------------------------------------- Demographics
+  bdim('age', 'Age', 'age_gender', 'dimension_1', G_DEMO, 'Audience age bracket (e.g. 18-24, 25-34). Requires granular breakdowns enabled on the connection.'),
+  bdim('gender', 'Gender', 'age_gender', 'dimension_2', G_DEMO, 'Audience gender (e.g. female, male, unknown). Requires granular breakdowns enabled on the connection.'),
 
   // ---------------------------------------------------------------- Cost & delivery
   met('spend', 'Amount Spent', 'spend', G_COST, 'Total ad spend.', 'CURRENCY_USD'),

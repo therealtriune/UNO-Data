@@ -163,17 +163,49 @@ function isoWeek(iso: string): string {
   return `${d.getUTCFullYear()}${String(week).padStart(2, '0')}`;
 }
 
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const BREAKDOWN_PAGE_SIZE = 50_000;
+const BREAKDOWN_GROUP_DIMS = new Set([
+  'date',
+  'client_name',
+  'source',
+  'account_id',
+  'account_name',
+  'campaign_id',
+  'campaign',
+  'currency',
+]);
+
+function weekdayIndex(iso: string): number | null {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d.getUTCDay();
+}
+
 function formatValue(field: LookerConnectorField, raw: unknown): string | number | null {
   if (field.conceptType === 'METRIC') {
     const n = Number(raw);
     return Number.isFinite(n) ? n : 0;
   }
-  if (field.type === 'YEAR_MONTH_DAY' || field.transform === 'year_month' || field.transform === 'year_week' || field.transform === 'year') {
+  if (
+    field.type === 'YEAR_MONTH_DAY' ||
+    field.transform === 'year_month' ||
+    field.transform === 'year_week' ||
+    field.transform === 'year' ||
+    field.transform === 'day_of_week' ||
+    field.transform === 'week_day' ||
+    field.transform === 'day_of_month'
+  ) {
     const iso = isoDatePart(raw);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
     if (field.transform === 'year_month') return iso.slice(0, 4) + iso.slice(5, 7);
     if (field.transform === 'year_week') return isoWeek(iso);
     if (field.transform === 'year') return iso.slice(0, 4);
+    if (field.transform === 'day_of_month') return iso.slice(8, 10);
+    if (field.transform === 'day_of_week' || field.transform === 'week_day') {
+      const idx = weekdayIndex(iso);
+      if (idx === null) return null;
+      return field.transform === 'week_day' ? `${idx} ${WEEKDAY_NAMES[idx]}` : String(idx);
+    }
     return iso.replace(/-/g, '');
   }
   if (field.transform === 'platform_name') return platformName(String(raw ?? ''));
@@ -204,6 +236,10 @@ export interface ConnectorQueryResult {
  * Runs a Looker Studio getData request: maps connector field IDs onto base fields, groups by
  * the requested dimensions only (so Looker receives pre-aggregated rows), pages through the
  * query service, and returns value arrays in the exact order the fields were requested.
+ *
+ * When any requested field is backed by a breakdown table (e.g. age or gender), the query
+ * automatically routes to queryBreakdowns('age_gender') so demographic dimensions work across
+ * Meta Ads and any other breakdown-enabled source without changing the Apps Script connector.
  */
 export async function runConnectorQuery(
   queryService: QueryService,
@@ -212,15 +248,9 @@ export async function runConnectorQuery(
   const fields = input.fieldIds.map((id) => LOOKER_CONNECTOR_FIELD_MAP.get(id) || null);
   const unknownFields = input.fieldIds.filter((_, i) => !fields[i]);
 
-  const dimBases = new Set<string>();
-  const metricBases = new Set<string>();
-  for (const f of fields) {
-    if (!f || !f.base) continue;
-    (f.conceptType === 'DIMENSION' ? dimBases : metricBases).add(f.base);
-  }
-  // Metric-only requests (scorecards) still need a grain; "source" keeps it tiny.
-  const groupBy = dimBases.size > 0 ? Array.from(dimBases) : ['source'];
-  const baseFields = Array.from(new Set([...groupBy, ...metricBases]));
+  const breakdownTypes = Array.from(
+    new Set(fields.map((f) => f?.breakdownType).filter((t): t is NonNullable<typeof t> => Boolean(t)))
+  );
 
   const isoDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const reqFrom = isoDate(input.dateFrom);
@@ -232,6 +262,66 @@ export async function runConnectorQuery(
   let dateTo = reqTo || '';
   let offset = 0;
   let truncated = false;
+
+  if (breakdownTypes.length > 0) {
+    const bdGroupDims = new Set<string>();
+    for (const f of fields) {
+      if (!f || f.conceptType !== 'DIMENSION') continue;
+      if (f.breakdownField) {
+        bdGroupDims.add(f.breakdownField);
+      } else if (f.base && BREAKDOWN_GROUP_DIMS.has(f.base)) {
+        bdGroupDims.add(f.base);
+      }
+    }
+    const groupBy = bdGroupDims.size > 0 ? Array.from(bdGroupDims) : ['source'];
+
+    for (;;) {
+      const pageLimit = Math.min(BREAKDOWN_PAGE_SIZE, maxRows - collected.length);
+      const page = await queryService.queryBreakdowns({
+        workspaceId: input.workspaceId,
+        breakdownTypes,
+        sources: input.platforms,
+        accounts: input.accounts,
+        clients: input.clients,
+        dateFrom: reqFrom,
+        dateTo: reqTo,
+        datePreset: reqFrom && reqTo ? undefined : 'last_30d',
+        groupBy,
+        limit: pageLimit,
+        offset,
+      });
+      dateFrom = page.dateFrom;
+      dateTo = page.dateTo;
+      collected.push(...page.rows);
+      if (page.rows.length < pageLimit) break;
+      if (collected.length >= maxRows) {
+        truncated = true;
+        break;
+      }
+      offset += page.rows.length;
+    }
+
+    const rows = collected.map((raw) =>
+      fields.map((f) => {
+        if (!f) return null;
+        if (f.breakdownField) return formatValue(f, raw[f.breakdownField]);
+        if (!f.base) return null;
+        return formatValue(f, raw[f.base]);
+      })
+    );
+
+    return { fields: input.fieldIds, rows, dateFrom, dateTo, truncated, unknownFields };
+  }
+
+  const dimBases = new Set<string>();
+  const metricBases = new Set<string>();
+  for (const f of fields) {
+    if (!f || !f.base) continue;
+    (f.conceptType === 'DIMENSION' ? dimBases : metricBases).add(f.base);
+  }
+  // Metric-only requests (scorecards) still need a grain; "source" keeps it tiny.
+  const groupBy = dimBases.size > 0 ? Array.from(dimBases) : ['source'];
+  const baseFields = Array.from(new Set([...groupBy, ...metricBases]));
 
   for (;;) {
     const pageLimit = Math.min(PAGE_SIZE, maxRows - collected.length);
