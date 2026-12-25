@@ -265,6 +265,7 @@ export async function runConnectorQuery(
 
   if (breakdownTypes.length > 0) {
     const bdGroupDims = new Set<string>();
+    if (breakdownTypes.length > 1) bdGroupDims.add('breakdown_type');
     for (const f of fields) {
       if (!f || f.conceptType !== 'DIMENSION') continue;
       if (f.breakdownField) {
@@ -304,7 +305,10 @@ export async function runConnectorQuery(
     const rows = collected.map((raw) =>
       fields.map((f) => {
         if (!f) return null;
-        if (f.breakdownField) return formatValue(f, raw[f.breakdownField]);
+        if (f.breakdownField) {
+          if (breakdownTypes.length > 1 && raw.breakdown_type !== f.breakdownType) return '';
+          return formatValue(f, raw[f.breakdownField]);
+        }
         if (!f.base) return null;
         return formatValue(f, raw[f.base]);
       })

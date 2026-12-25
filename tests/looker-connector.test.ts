@@ -429,7 +429,7 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
   });
 
   it('supports day, day_of_week, week_day, day_of_month, age, and gender dimensions in schema and data queries', async () => {
-    // Seed age_gender breakdown rows for ws_default (Meta) and ws_other (isolated)
+    // Seed age_gender and device breakdown rows for ws_default (Meta) and ws_other (isolated)
     await repo.db.query(
       `INSERT INTO metrics_breakdowns (
         connection_id, source, account_id, account_name, date, breakdown_type,
@@ -438,7 +438,10 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
       ) VALUES
         ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'age_gender', '25-34', 'female', 'c_demo', 'Neurology Campaign', 'USD', 120, 4000, 3200, 80, 4, 600, 3),
         ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'age_gender', '25-34', 'male',   'c_demo', 'Neurology Campaign', 'USD', 80,  2500, 2100, 50, 2, 300, 1),
-        ('conn_other', 'meta_ads', 'act_secret', 'Secret Meta Account', '2026-12-21', 'age_gender', '35-44', 'female', 'c_secret', 'Secret Camp', 'USD', 999, 9999, 9999, 99, 9, 9999, 9)
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'device', 'mobile_app', '', 'c_demo', 'Neurology Campaign', 'USD', 140, 4500, 3600, 95, 5, 700, 3),
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'device', 'desktop',    '', 'c_demo', 'Neurology Campaign', 'USD', 60,  2000, 1700, 35, 1, 200, 1),
+        ('conn_other', 'meta_ads', 'act_secret', 'Secret Meta Account', '2026-12-21', 'age_gender', '35-44', 'female', 'c_secret', 'Secret Camp', 'USD', 999, 9999, 9999, 99, 9, 9999, 9),
+        ('conn_other', 'meta_ads', 'act_secret', 'Secret Meta Account', '2026-12-21', 'device', 'tablet', '', 'c_secret', 'Secret Camp', 'USD', 500, 5000, 5000, 50, 5, 5000, 5)
       ON CONFLICT DO NOTHING`,
       [metaConnectionId, metaAccountId || 'act_keck_demo']
     );
@@ -456,6 +459,7 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
     expect(byId.get('day_of_month')).toMatchObject({ group: 'Time', type: 'TEXT', conceptType: 'DIMENSION' });
     expect(byId.get('age')).toMatchObject({ group: 'Demographics', type: 'TEXT', conceptType: 'DIMENSION' });
     expect(byId.get('gender')).toMatchObject({ group: 'Demographics', type: 'TEXT', conceptType: 'DIMENSION' });
+    expect(byId.get('device')).toMatchObject({ group: 'Breakdowns', type: 'TEXT', conceptType: 'DIMENSION' });
 
     // Day/weekday transforms on regular metrics_daily query
     const timeRes = await request(app)
@@ -502,5 +506,38 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
       });
     expect(ageOnlyRes.status).toBe(200);
     expect(ageOnlyRes.body.rows).toEqual([['25-34', 200, 6500]]);
+
+    // Device breakdown query returns Meta device rows isolated to ws_default
+    const deviceRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['day', 'device', 'spend', 'impressions', 'clicks'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(deviceRes.status).toBe(200);
+    expect(deviceRes.body.rows).toEqual([
+      ['20261221', 'mobile_app', 140, 4500, 95],
+      ['20261221', 'desktop', 60, 2000, 35],
+    ]);
+
+    // Mixed breakdown query keeps device and age cleanly separated instead of colliding on dimension_1
+    const mixedRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['device', 'age', 'spend'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(mixedRes.status).toBe(200);
+    expect(mixedRes.body.rows).toEqual([
+      ['', '25-34', 200],
+      ['mobile_app', '', 140],
+      ['desktop', '', 60],
+    ]);
   });
 });

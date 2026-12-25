@@ -37,7 +37,7 @@ export type LookerFieldTransform =
   | 'week_day'
   | 'day_of_month';
 
-export type LookerBreakdownType = 'age_gender';
+export type LookerBreakdownType = 'age_gender' | 'device';
 
 export interface LookerConnectorField {
   id: string;
@@ -51,7 +51,7 @@ export interface LookerConnectorField {
   transform?: LookerFieldTransform;
   /** Looker Studio calculated-field formula (connector field IDs prefixed with $). */
   formula?: string;
-  /** Breakdown table backing for demographic dimensions (routed to queryBreakdowns). */
+  /** Breakdown table backing for breakdown dimensions (routed to queryBreakdowns). */
   breakdownType?: LookerBreakdownType;
   breakdownField?: 'dimension_1' | 'dimension_2';
 }
@@ -60,6 +60,7 @@ const G_TIME = 'Time';
 const G_ACCOUNT = 'Platform & Account';
 const G_STRUCTURE = 'Campaign Structure';
 const G_DEMO = 'Demographics';
+const G_BREAKDOWNS = 'Breakdowns';
 const G_COST = 'Cost & Delivery';
 const G_CLICKS = 'Clicks & Traffic';
 const G_ENGAGE = 'Engagement';
@@ -156,6 +157,9 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   // ---------------------------------------------------------------- Demographics
   bdim('age', 'Age', 'age_gender', 'dimension_1', G_DEMO, 'Audience age bracket (e.g. 18-24, 25-34). Requires granular breakdowns enabled on the connection.'),
   bdim('gender', 'Gender', 'age_gender', 'dimension_2', G_DEMO, 'Audience gender (e.g. female, male, unknown). Requires granular breakdowns enabled on the connection.'),
+
+  // ---------------------------------------------------------------- Breakdowns
+  bdim('device', 'Device', 'device', 'dimension_1', G_BREAKDOWNS, 'Device category or platform (e.g. mobile_app, mobile_web, desktop, tablet). Requires granular breakdowns enabled on the connection.'),
 
   // ---------------------------------------------------------------- Cost & delivery
   met('spend', 'Amount Spent', 'spend', G_COST, 'Total ad spend.', 'CURRENCY_USD'),
