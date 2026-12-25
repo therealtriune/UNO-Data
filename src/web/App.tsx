@@ -33,8 +33,10 @@ import type {
   OverviewKpiMetricId,
   ScheduleRecord,
   SyncRunRecord,
+  WorkspaceThemePreset,
 } from '../shared/types';
 import { api, type InvitationPreview, type SystemStatus } from './api';
+import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES, resolveWorkspaceTheme } from './content/workspaceThemes';
 import { OverviewPage } from './pages/OverviewPage';
 import { AttributionPage } from './pages/AttributionPage';
 import { DashboardsPage } from './pages/DashboardsPage';
@@ -234,6 +236,7 @@ const WorkspaceApp: React.FC = () => {
   const wsMenuRef = useRef<HTMLDivElement | null>(null);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
+  const [newWsTheme, setNewWsTheme] = useState<WorkspaceThemePreset>('default');
   const [creatingWs, setCreatingWs] = useState(false);
 
   // Legacy Owner Claim modal
@@ -558,9 +561,14 @@ const WorkspaceApp: React.FC = () => {
     if (!newWsName.trim()) return;
     setCreatingWs(true);
     try {
-      const res = await api.createWorkspace(newWsName.trim());
+      const themeDef = WORKSPACE_THEMES[newWsTheme];
+      const res = await api.createWorkspace(newWsName.trim(), themeDef.brandColor, {
+        themePreset: newWsTheme,
+        logoUrl: themeDef.logoUrl,
+      });
       setAuthState({ checked: true, ...res.auth });
       setNewWsName('');
+      setNewWsTheme('default');
       setNewWsModalOpen(false);
       setOverviewClient('all');
       setOverviewSources([]);
@@ -801,14 +809,18 @@ const WorkspaceApp: React.FC = () => {
     Boolean(authState.activeWorkspace) &&
     !authState.workspaces.some((w) => w.id === authState.activeWorkspace?.id);
 
+  const activeTheme = resolveWorkspaceTheme(authState.activeWorkspace);
+  const isCoBranded = activeTheme.id !== 'default';
+  const customLogoUrl = authState.activeWorkspace?.logoUrl || activeTheme.logoUrl;
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-ws-theme={activeTheme.id}>
       <aside className="sidebar" aria-label="Primary navigation">
         <a
           href="/"
-          className="sidebar-brand"
+          className={`sidebar-brand${isCoBranded && customLogoUrl ? ' sidebar-brand-cobranded' : ''}`}
           title="Go to Overview"
-          aria-label="UNO Data Home"
+          aria-label={isCoBranded ? `${authState.activeWorkspace?.name || 'Workspace'} Home` : 'UNO Data Home'}
           onClick={(e) => {
             if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
               e.preventDefault();
@@ -816,11 +828,28 @@ const WorkspaceApp: React.FC = () => {
             }
           }}
         >
-          <img
-            src="/uno-data-logo-dark.png"
-            alt="UNO Data | All Your Data In One Place"
-            className="sidebar-brand-lockup"
-          />
+          {isCoBranded && customLogoUrl ? (
+            <div className="sidebar-cobrand-wrap">
+              <div className="sidebar-cobrand-plate">
+                <img
+                  src={customLogoUrl}
+                  alt={authState.activeWorkspace?.name || 'Workspace Logo'}
+                  className="sidebar-cobrand-logo"
+                />
+              </div>
+              <div className="sidebar-cobrand-sub">
+                <span className="sidebar-cobrand-dot" />
+                <span>Powered by</span>
+                <strong>UNO Data</strong>
+              </div>
+            </div>
+          ) : (
+            <img
+              src="/uno-data-logo-dark.png"
+              alt="UNO Data | All Your Data In One Place"
+              className="sidebar-brand-lockup"
+            />
+          )}
         </a>
 
         {/* WORKSPACE SWITCHER */}
@@ -1038,13 +1067,27 @@ const WorkspaceApp: React.FC = () => {
               </div>
             </div>
           )}
-          <div className="driver-pill">
-            <span>
-              <span className="status-dot" />
-              {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Workspace'}
-            </span>
-            <Database size={13} />
-          </div>
+          {isCoBranded ? (
+            <div className="sidebar-powered-card">
+              <img
+                src="/uno-data-logo-dark.png"
+                alt="UNO Data"
+                className="sidebar-powered-logo"
+              />
+              <div className="sidebar-powered-meta">
+                <span className="status-dot" />
+                <span>{systemStatus?.databaseDriver === 'postgres' ? 'Live Cloud Engine' : 'Live Analytics'}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="driver-pill">
+              <span>
+                <span className="status-dot" />
+                {systemStatus?.databaseDriver === 'postgres' ? 'UNO Data Cloud' : 'UNO Data Workspace'}
+              </span>
+              <Database size={13} />
+            </div>
+          )}
           {(authState.passwordProtected || authState.user) && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleLogout}>
               <LogOut size={13} /> Sign Out
@@ -1109,6 +1152,11 @@ const WorkspaceApp: React.FC = () => {
           <div className="topbar-actions">
             {isClientPortal && authState.clientScope ? (
               <span className="badge badge-warn">Client Portal · {authState.clientScope}</span>
+            ) : isCoBranded ? (
+              <span className="ws-powered-pill">
+                <span className="ws-powered-pill-dot" />
+                Powered by <strong>UNO Data</strong>
+              </span>
             ) : (
               <span className="eyebrow">All Your Data In One Place</span>
             )}
@@ -1289,13 +1337,25 @@ const WorkspaceApp: React.FC = () => {
               onToast={pushToast}
             />
           )}
+          {isCoBranded && (
+            <footer className="ws-cobrand-footer">
+              <span className="ws-cobrand-footer-accent" />
+              <span>
+                <strong>{authState.activeWorkspace?.name}</strong> {activeTheme.footerCredit}
+              </span>
+              <span className="ws-cobrand-footer-sep">&middot;</span>
+              <span>
+                Analytics engine &amp; connectors powered by <strong>UNO Data</strong>
+              </span>
+            </footer>
+          )}
         </main>
       </div>
 
       {/* CREATE NEW WORKSPACE MODAL */}
       {newWsModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Create Workspace">
-          <div className="modal-card" style={{ maxWidth: 440 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }}>
             <div className="modal-head">
               <h3><Building2 size={16} /> Create New Workspace</h3>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewWsModalOpen(false)}>
@@ -1314,10 +1374,28 @@ const WorkspaceApp: React.FC = () => {
                   className="input"
                   value={newWsName}
                   onChange={(e) => setNewWsName(e.target.value)}
-                  placeholder="e.g. Horizon Media Group"
+                  placeholder="e.g. Keck Medicine of USC"
                   autoFocus
                   required
                 />
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="new-ws-theme">Environment Theme</label>
+                <select
+                  id="new-ws-theme"
+                  className="select"
+                  value={newWsTheme}
+                  onChange={(e) => setNewWsTheme(e.target.value as WorkspaceThemePreset)}
+                >
+                  {WORKSPACE_THEME_LIST.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  {WORKSPACE_THEMES[newWsTheme].description}
+                </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)}>

@@ -14,6 +14,8 @@ const updateUserAdminSchema = z.object({
 const updateWorkspaceAdminSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required').max(120),
   brandColor: z.string().trim().max(24).nullable().optional(),
+  logoUrl: z.string().trim().max(500).nullable().optional(),
+  themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
 });
 
 const updateWaitlistSchema = z.object({
@@ -48,6 +50,8 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
       const updated = await repo.auth.updateWorkspace(req.params.id, {
         name: parsed.data.name,
         ...(parsed.data.brandColor !== undefined ? { brandColor: parsed.data.brandColor } : {}),
+        ...(parsed.data.logoUrl !== undefined ? { logoUrl: parsed.data.logoUrl } : {}),
+        ...(parsed.data.themePreset !== undefined ? { themePreset: parsed.data.themePreset } : {}),
       });
       if (!updated) {
         return res.status(404).json({ error: 'Workspace not found.' });
@@ -182,6 +186,9 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
             inviterName: req.auth!.name || req.auth!.email || 'UNO Data Team',
             role: invitation.role,
             inviteUrl,
+            themePreset: ws.themePreset,
+            brandColor: ws.brandColor,
+            logoUrl: ws.logoUrl,
           });
           emailSent = mail.sent;
           warning = mail.warning;

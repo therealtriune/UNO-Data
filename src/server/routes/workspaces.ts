@@ -14,12 +14,15 @@ import {
 const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required').max(120),
   brandColor: z.string().trim().max(24).nullable().optional(),
+  logoUrl: z.string().trim().max(500).nullable().optional(),
+  themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
 });
 
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   brandColor: z.string().trim().max(24).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
+  themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
 });
 
 const inviteSchema = z.object({
@@ -68,6 +71,8 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
         name: parsed.data.name,
         ownerUserId: auth.userId,
         brandColor: parsed.data.brandColor ?? null,
+        logoUrl: parsed.data.logoUrl ?? null,
+        themePreset: parsed.data.themePreset ?? null,
       });
 
       if (auth.sessionId) {
@@ -222,6 +227,9 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
             role: invitation.role,
             clientScope: invitation.clientScope,
             inviteUrl,
+            themePreset: ws?.themePreset,
+            brandColor: ws?.brandColor,
+            logoUrl: ws?.logoUrl,
           });
           emailSent = mail.sent;
           warning = mail.warning;

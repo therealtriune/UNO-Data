@@ -9025,5 +9025,277 @@ a:hover {
   color: #8C7F78;
 }
 
+/* ============================================================================
+   Workspace Co-Branding & Theme Preset: Keck Medicine of USC (Cardinal & Gold)
+   Scoped strictly to .app-shell[data-ws-theme="keck_usc"] with hex-only tokens.
+   ============================================================================ */
+
+.app-shell[data-ws-theme='keck_usc'] {
+  --coral: #990000;
+  --coral-dark: #7A0000;
+  --blush: #F8E5E5;
+  --teal: #9A7400;
+  --teal-light: #FFCC00;
+  --amber: #FFCC00;
+  --charcoal: #6E0000;
+  --deep-charcoal: #3D0008;
+  --ink: #231414;
+  --cream: #FAF6F0;
+  --warm-white: #FFFFFF;
+  --taupe: #736060;
+
+  --bg-canvas: #FAF6F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4EDE3;
+  --bg-hover: #EFE4D6;
+  --bg-sidebar: #6E0000;
+  --bg-code: #2A080C;
+
+  --border-subtle: #23141418;
+  --border-strong: #99000040;
+
+  --ink-primary: #231414;
+  --ink-secondary: #543D3D;
+  --ink-muted: #736060;
+  --ink-inverse: #FFFFFF;
+
+  --accent-primary: #990000;
+  --accent-primary-hover: #7A0000;
+  --accent-primary-soft: #F8E5E5;
+  --accent-secondary: #9A7400;
+  --accent-secondary-soft: #FFCC002B;
+
+  --status-ok: #7A5C00;
+  --status-ok-bg: #FFCC0033;
+  --status-warn: #8F5A00;
+  --status-warn-bg: #FFCC0038;
+  --status-err: #990000;
+  --status-err-bg: #9900001F;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .sidebar {
+  background: linear-gradient(175deg, #850000 0%, #5C000B 56%, #3A0007 100%);
+  border-right: 1px solid #FFCC0040;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .sidebar-brand-cobranded {
+  height: auto;
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid #FFCC0040;
+  margin: 0 -16px 14px;
+}
+
+.sidebar-cobrand-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sidebar-cobrand-plate {
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border-bottom: 3px solid #FFCC00;
+  box-shadow: 0 6px 18px #1E000438;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-cobrand-logo {
+  display: block;
+  width: 100%;
+  max-width: 202px;
+  height: auto;
+  max-height: 28px;
+  object-fit: contain;
+}
+
+.sidebar-cobrand-sub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #FFE799;
+}
+
+.sidebar-cobrand-sub strong {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.sidebar-cobrand-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #FFCC00;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .nav-item:hover {
+  background: #FFFFFF14;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .nav-item:focus-visible {
+  outline: 2px solid #FFCC00;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .nav-item.active {
+  background: #FFCC0024;
+  border-color: #FFCC0075;
+  color: #FFFFFF;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .nav-item.active svg {
+  color: #FFCC00;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .nav-item.active .nav-count {
+  background: #FFCC00;
+  color: #3A0007;
+  font-weight: 700;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .topbar {
+  border-bottom: 1px solid #9900001F;
+  position: relative;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .topbar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #990000 0%, #990000 72%, #FFCC00 100%);
+}
+
+.app-shell[data-ws-theme='keck_usc'] .btn-primary {
+  background: #990000;
+  border-color: #7A0000;
+  color: #FFFFFF;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .btn-primary:hover:not(:disabled) {
+  background: #7A0000;
+  border-color: #580311;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .btn-secondary {
+  border-color: #99000038;
+  color: #580311;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .chip.selected {
+  background: #990000;
+  border-color: #990000;
+  color: #FFFFFF;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .ws-switcher-btn {
+  background: #FFFFFF12;
+  border-color: #FFCC0038;
+}
+
+.app-shell[data-ws-theme='keck_usc'] .sidebar-footer {
+  border-top-color: #FFCC0033;
+}
+
+.sidebar-powered-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: #FFFFFF12;
+  border: 1px solid #FFCC0040;
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-powered-logo {
+  display: block;
+  height: 24px;
+  width: auto;
+  max-width: 140px;
+  object-fit: contain;
+}
+
+.sidebar-powered-meta {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #FFE799;
+}
+
+.ws-powered-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: #FFF9E0;
+  border: 1px solid #99000033;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #580311;
+}
+
+.ws-powered-pill strong {
+  color: #990000;
+  font-weight: 700;
+}
+
+.ws-powered-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #990000;
+  box-shadow: 0 0 0 2px #FFCC0080;
+  display: inline-block;
+}
+
+.ws-cobrand-footer {
+  margin-top: 28px;
+  padding: 14px 18px;
+  border-top: 1px solid #9900001F;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #6B5555;
+}
+
+.ws-cobrand-footer strong {
+  color: #990000;
+  font-weight: 600;
+}
+
+.ws-cobrand-footer-accent {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #990000 0%, #FFCC00 100%);
+  display: inline-block;
+}
+
+.ws-cobrand-footer-sep {
+  color: #C7B4A0;
+}
+
 
 

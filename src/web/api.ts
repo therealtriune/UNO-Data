@@ -151,12 +151,26 @@ export const api = {
   // Workspaces, Members & Invitations
   listWorkspaces: () =>
     request<{ workspaces: WorkspaceSummary[]; activeWorkspaceId: string }>('/api/workspaces'),
-  createWorkspace: (name: string, brandColor?: string | null) =>
+  createWorkspace: (
+    name: string,
+    brandColor?: string | null,
+    options?: { logoUrl?: string | null; themePreset?: 'default' | 'keck_usc' | null }
+  ) =>
     request<{ workspace: WorkspaceSummary; auth: AuthStatusResponse }>('/api/workspaces', {
       method: 'POST',
-      body: JSON.stringify({ name, brandColor }),
+      body: JSON.stringify({
+        name,
+        brandColor,
+        ...(options?.logoUrl !== undefined ? { logoUrl: options.logoUrl } : {}),
+        ...(options?.themePreset !== undefined ? { themePreset: options.themePreset } : {}),
+      }),
     }),
-  updateCurrentWorkspace: (patch: { name?: string; brandColor?: string | null; logoUrl?: string | null }) =>
+  updateCurrentWorkspace: (patch: {
+    name?: string;
+    brandColor?: string | null;
+    logoUrl?: string | null;
+    themePreset?: 'default' | 'keck_usc' | null;
+  }) =>
     request<{ workspace: WorkspaceSummary }>('/api/workspaces/current', {
       method: 'PATCH',
       body: JSON.stringify(patch),

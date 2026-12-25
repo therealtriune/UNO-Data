@@ -558,9 +558,12 @@ CREATE TABLE IF NOT EXISTS workspaces (
   owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   brand_color TEXT,
   logo_url TEXT,
+  theme_preset TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS theme_preset TEXT;
 
 INSERT INTO workspaces (id, name, slug)
 VALUES ('ws_default', 'UNO Workspace', 'uno-workspace')

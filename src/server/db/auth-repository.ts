@@ -108,6 +108,7 @@ export class AuthRepository {
       ownerUserId: r.owner_user_id ? String(r.owner_user_id) : null,
       brandColor: r.brand_color ? String(r.brand_color) : null,
       logoUrl: r.logo_url ? String(r.logo_url) : null,
+      themePreset: r.theme_preset === 'keck_usc' ? 'keck_usc' : 'default',
       role,
       clientScope: r.client_scope ? String(r.client_scope) : null,
       memberCount: r.member_count !== undefined ? Number(r.member_count || 0) : undefined,
@@ -312,14 +313,23 @@ export class AuthRepository {
     ownerUserId: string;
     brandColor?: string | null;
     logoUrl?: string | null;
+    themePreset?: string | null;
   }): Promise<WorkspaceSummary> {
     const id = createId('ws');
     const cleanName = input.name.trim() || 'My Workspace';
     const slug = slugifyWorkspace(cleanName);
     await this.db.query(
-      `INSERT INTO workspaces (id, name, slug, owner_user_id, brand_color, logo_url)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, cleanName, slug, input.ownerUserId, input.brandColor || null, input.logoUrl || null]
+      `INSERT INTO workspaces (id, name, slug, owner_user_id, brand_color, logo_url, theme_preset)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        id,
+        cleanName,
+        slug,
+        input.ownerUserId,
+        input.brandColor || null,
+        input.logoUrl || null,
+        input.themePreset || null,
+      ]
     );
     await this.upsertMember({
       workspaceId: id,
@@ -334,7 +344,7 @@ export class AuthRepository {
 
   async updateWorkspace(
     workspaceId: string,
-    patch: { name?: string; brandColor?: string | null; logoUrl?: string | null }
+    patch: { name?: string; brandColor?: string | null; logoUrl?: string | null; themePreset?: string | null }
   ): Promise<WorkspaceSummary | null> {
     const sets: string[] = ['updated_at = NOW()'];
     const params: unknown[] = [workspaceId];
@@ -349,6 +359,10 @@ export class AuthRepository {
     if (patch.logoUrl !== undefined) {
       params.push(patch.logoUrl || null);
       sets.push(`logo_url = $${params.length}`);
+    }
+    if (patch.themePreset !== undefined) {
+      params.push(patch.themePreset || null);
+      sets.push(`theme_preset = $${params.length}`);
     }
     const res = await this.db.query(`UPDATE workspaces SET ${sets.join(', ')} WHERE id = $1`, params);
     if (res.rowCount === 0) return null;

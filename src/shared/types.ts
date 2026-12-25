@@ -699,6 +699,8 @@ export interface UserSummary {
   lastLoginAt: string | null;
 }
 
+export type WorkspaceThemePreset = 'default' | 'keck_usc';
+
 export interface WorkspaceSummary {
   id: string;
   name: string;
@@ -706,6 +708,7 @@ export interface WorkspaceSummary {
   ownerUserId: string | null;
   brandColor: string | null;
   logoUrl: string | null;
+  themePreset?: WorkspaceThemePreset | null;
   role: WorkspaceRole;
   clientScope: string | null;
   memberCount?: number;

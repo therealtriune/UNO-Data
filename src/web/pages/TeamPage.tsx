@@ -18,8 +18,10 @@ import type {
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
+  WorkspaceThemePreset,
 } from '../../shared/types';
 import { api } from '../api';
+import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES } from '../content/workspaceThemes';
 
 interface TeamPageProps {
   auth: AuthStatusResponse;
@@ -85,6 +87,10 @@ export const TeamPage: React.FC<TeamPageProps> = ({
 
   const [wsName, setWsName] = useState(auth.activeWorkspace?.name || '');
   const [wsBrandColor, setWsBrandColor] = useState(auth.activeWorkspace?.brandColor || '#1F6B5C');
+  const [wsThemePreset, setWsThemePreset] = useState<WorkspaceThemePreset>(
+    auth.activeWorkspace?.themePreset === 'keck_usc' ? 'keck_usc' : 'default'
+  );
+  const [wsLogoUrl, setWsLogoUrl] = useState(auth.activeWorkspace?.logoUrl || '');
   const [savingWs, setSavingWs] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -118,7 +124,15 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   useEffect(() => {
     setWsName(auth.activeWorkspace?.name || '');
     setWsBrandColor(auth.activeWorkspace?.brandColor || '#1F6B5C');
-  }, [auth.activeWorkspace?.id, auth.activeWorkspace?.name, auth.activeWorkspace?.brandColor]);
+    setWsThemePreset(auth.activeWorkspace?.themePreset === 'keck_usc' ? 'keck_usc' : 'default');
+    setWsLogoUrl(auth.activeWorkspace?.logoUrl || '');
+  }, [
+    auth.activeWorkspace?.id,
+    auth.activeWorkspace?.name,
+    auth.activeWorkspace?.brandColor,
+    auth.activeWorkspace?.themePreset,
+    auth.activeWorkspace?.logoUrl,
+  ]);
 
   useEffect(() => {
     setProfileName(auth.user?.name || '');
@@ -148,7 +162,12 @@ export const TeamPage: React.FC<TeamPageProps> = ({
     if (!wsName.trim()) return;
     setSavingWs(true);
     try {
-      await api.updateCurrentWorkspace({ name: wsName.trim(), brandColor: wsBrandColor });
+      await api.updateCurrentWorkspace({
+        name: wsName.trim(),
+        brandColor: wsBrandColor,
+        themePreset: wsThemePreset,
+        logoUrl: wsLogoUrl.trim() || null,
+      });
       await onAuthRefresh();
       onToast('Workspace settings saved.', 'success');
     } catch (err) {
@@ -367,6 +386,40 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                         style={{ maxWidth: 140 }}
                       />
                     </div>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="ws-theme-select">Environment Theme</label>
+                    <select
+                      id="ws-theme-select"
+                      className="select"
+                      value={wsThemePreset}
+                      disabled={!canManageTeam}
+                      onChange={(e) => {
+                        const next = e.target.value as WorkspaceThemePreset;
+                        setWsThemePreset(next);
+                        const def = WORKSPACE_THEMES[next];
+                        setWsBrandColor(def.brandColor);
+                        setWsLogoUrl(def.logoUrl || '');
+                      }}
+                    >
+                      {WORKSPACE_THEME_LIST.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="ws-logo-input">Header Logo URL</label>
+                    <input
+                      id="ws-logo-input"
+                      type="text"
+                      className="input mono"
+                      value={wsLogoUrl}
+                      onChange={(e) => setWsLogoUrl(e.target.value)}
+                      placeholder="/keck-medicine-usc-logo.png"
+                      disabled={!canManageTeam}
+                    />
                   </div>
                 </div>
 

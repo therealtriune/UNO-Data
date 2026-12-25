@@ -257,6 +257,9 @@ export async function sendWorkspaceInviteEmail(
     role: string;
     clientScope?: string | null;
     inviteUrl: string;
+    themePreset?: string | null;
+    brandColor?: string | null;
+    logoUrl?: string | null;
   }
 ): Promise<SendEmailResult> {
   const safeWs = escapeHtmlText(params.workspaceName);
@@ -266,28 +269,62 @@ export async function sendWorkspaceInviteEmail(
       ? `Client Portal${params.clientScope ? ` (${escapeHtmlText(params.clientScope)})` : ''}`
       : escapeHtmlText(params.role.charAt(0).toUpperCase() + params.role.slice(1));
 
+  const isKeck = params.themePreset === 'keck_usc';
+  const rawLogo = params.logoUrl || (isKeck ? '/keck-medicine-usc-logo.png' : null);
+  const resolvedLogoUrl = rawLogo
+    ? /^https?:\/\//i.test(rawLogo)
+      ? rawLogo
+      : `${config.appUrl}${rawLogo.startsWith('/') ? '' : '/'}${rawLogo}`
+    : null;
+
+  const pageBg = isKeck ? '#FAF7F2' : '#FBF1E7';
+  const cardBg = isKeck ? '#FFFFFF' : '#FFFCF8';
+  const cardBorder = isKeck ? '#E5D8CA' : '#E7DACB';
+  const topStrip = isKeck
+    ? '<div style="height:5px;background:linear-gradient(90deg,#990000 0%,#990000 68%,#FFCC00 100%);margin:-32px -32px 24px;border-radius:14px 14px 0 0;"></div>'
+    : '';
+  const logoBlock = resolvedLogoUrl
+    ? `<div style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid ${cardBorder};">
+        <img src="${escapeHtmlText(resolvedLogoUrl)}" alt="${safeWs}" style="max-height:34px;max-width:260px;width:auto;display:block;" />
+      </div>`
+    : '';
+  const eyebrowColor = isKeck ? '#990000' : '#FA6F61';
+  const eyebrowText = isKeck ? `${safeWs} &middot; Powered by UNO Data` : 'UNO Data Invitation';
+  const headingColor = isKeck ? '#231414' : '#1C1613';
+  const bodyColor = isKeck ? '#4A3838' : '#5B504A';
+  const ctaBg = isKeck ? '#990000' : params.brandColor || '#FA6F61';
+  const linkColor = isKeck ? '#990000' : '#1F6B5C';
+  const footerNote = isKeck
+    ? `<div style="margin-top:22px;padding-top:16px;border-top:1px solid ${cardBorder};font-size:11.5px;color:#7A6666;line-height:1.5;">
+        <strong style="color:#990000;">${safeWs}</strong> Analytics Workspace &middot; Powered by <strong style="color:#231414;">UNO Data</strong>
+      </div>`
+    : '';
+
   const html = `<!DOCTYPE html>
 <html>
-<body style="margin:0;padding:32px 16px;background:#FBF1E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#231C18;">
-  <div style="max-width:560px;margin:0 auto;background:#FFFCF8;border:1px solid #E7DACB;border-radius:14px;padding:32px;">
-    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#FA6F61;margin-bottom:8px;">
-      UNO Data Invitation
+<body style="margin:0;padding:32px 16px;background:${pageBg};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:${headingColor};">
+  <div style="max-width:560px;margin:0 auto;background:${cardBg};border:1px solid ${cardBorder};border-radius:14px;padding:32px;overflow:hidden;">
+    ${topStrip}
+    ${logoBlock}
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${eyebrowColor};margin-bottom:8px;">
+      ${eyebrowText}
     </div>
-    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#1C1613;">
+    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:${headingColor};">
       Join &ldquo;${safeWs}&rdquo; on UNO Data
     </h1>
-    <p style="margin:0 0 18px;font-size:14.5px;line-height:1.6;color:#5B504A;">
+    <p style="margin:0 0 18px;font-size:14.5px;line-height:1.6;color:${bodyColor};">
       <strong>${safeInviter}</strong> invited <strong>${escapeHtmlText(params.to)}</strong> to join <strong>${safeWs}</strong> with <strong>${roleLabel}</strong> access.
     </p>
     <div style="margin:24px 0;">
-      <a href="${params.inviteUrl}" style="display:inline-block;background:#FA6F61;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:12px 24px;border-radius:9px;">
+      <a href="${params.inviteUrl}" style="display:inline-block;background:${ctaBg};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:12px 24px;border-radius:9px;${isKeck ? 'border-bottom:2px solid #FFCC00;' : ''}">
         Accept Invitation &rarr;
       </a>
     </div>
     <p style="margin:18px 0 0;font-size:12px;color:#8A7D75;line-height:1.5;">
-      Direct link: <a href="${params.inviteUrl}" style="color:#1F6B5C;">${params.inviteUrl}</a><br/>
+      Direct link: <a href="${params.inviteUrl}" style="color:${linkColor};">${params.inviteUrl}</a><br/>
       This invitation expires in 7 days.
     </p>
+    ${footerNote}
   </div>
 </body>
 </html>`;
@@ -296,7 +333,7 @@ export async function sendWorkspaceInviteEmail(
     to: params.to,
     subject: `You're invited to join "${params.workspaceName}" on UNO Data`,
     html,
-    text: `${params.inviterName} invited you to join "${params.workspaceName}" on UNO Data (${params.role} access).\n\nAccept invitation: ${params.inviteUrl}`,
+    text: `${params.inviterName} invited you to join "${params.workspaceName}" on UNO Data (${params.role} access).\n\nAccept invitation: ${params.inviteUrl}\n\nPowered by UNO Data`,
     replyTo: 'support@unomarketing.net',
   });
 }
