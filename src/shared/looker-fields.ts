@@ -19,6 +19,7 @@
 
 export type LookerFieldType =
   | 'TEXT'
+  | 'URL'
   | 'YEAR_MONTH_DAY'
   | 'YEAR_MONTH'
   | 'YEAR_WEEK'
@@ -37,7 +38,7 @@ export type LookerFieldTransform =
   | 'week_day'
   | 'day_of_month';
 
-export type LookerBreakdownType = 'age_gender' | 'device';
+export type LookerBreakdownType = 'age_gender' | 'device' | 'geo' | 'placement' | 'search_term' | 'content';
 
 export interface LookerConnectorField {
   id: string;
@@ -53,7 +54,9 @@ export interface LookerConnectorField {
   formula?: string;
   /** Breakdown table backing for breakdown dimensions (routed to queryBreakdowns). */
   breakdownType?: LookerBreakdownType;
-  breakdownField?: 'dimension_1' | 'dimension_2';
+  breakdownField?: 'dimension_1' | 'dimension_2' | 'thumbnail_url';
+  /** Breakdown-table-only metric column (routed to queryBreakdowns). */
+  breakdownMetric?: 'position_sum';
 }
 
 const G_TIME = 'Time';
@@ -86,12 +89,23 @@ function bdim(
   id: string,
   name: string,
   breakdownType: LookerBreakdownType,
-  breakdownField: 'dimension_1' | 'dimension_2',
+  breakdownField: 'dimension_1' | 'dimension_2' | 'thumbnail_url',
   group: string,
   description: string,
   type: LookerFieldType = 'TEXT'
 ): LookerConnectorField {
   return { id, name, description, group, conceptType: 'DIMENSION', type, breakdownType, breakdownField };
+}
+
+function bmet(
+  id: string,
+  name: string,
+  breakdownMetric: 'position_sum',
+  group: string,
+  description: string,
+  type: LookerFieldType = 'NUMBER'
+): LookerConnectorField {
+  return { id, name, description, group, conceptType: 'METRIC', type, breakdownMetric };
 }
 
 function met(
@@ -160,6 +174,15 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
 
   // ---------------------------------------------------------------- Breakdowns
   bdim('device', 'Device', 'device', 'dimension_1', G_BREAKDOWNS, 'Device category or platform (e.g. mobile_app, mobile_web, desktop, tablet). Requires granular breakdowns enabled on the connection.'),
+  bdim('country', 'Country', 'geo', 'dimension_1', G_BREAKDOWNS, 'Country code or name from geo breakdowns (Meta Ads, Google Ads, Microsoft Ads, GA4, Search Console, YouTube, Meta Organic).'),
+  bdim('region', 'Region', 'geo', 'dimension_2', G_BREAKDOWNS, 'Region or state when reported in geo breakdowns (e.g. GA4, Google Ads, Microsoft Ads).'),
+  bdim('publisher_platform', 'Publisher Platform', 'placement', 'dimension_1', G_BREAKDOWNS, 'Ad publisher platform (e.g. facebook, instagram, audience_network, messenger).'),
+  bdim('platform_position', 'Placement Position', 'placement', 'dimension_2', G_BREAKDOWNS, 'Ad placement position (e.g. feed, instagram_stories, instagram_reels).'),
+  bdim('search_term', 'Search Term', 'search_term', 'dimension_1', G_BREAKDOWNS, 'Search query or keyword (Google Ads, Microsoft Ads, Search Console, Apple Ads).'),
+  bdim('match_type', 'Match Type', 'search_term', 'dimension_2', G_BREAKDOWNS, 'Keyword match type when reported in search term breakdowns.'),
+  bdim('content_title', 'Content Title', 'content', 'dimension_1', G_BREAKDOWNS, 'Post caption, Reel, Short, or video title (Meta Organic, YouTube).'),
+  bdim('content_url', 'Content URL', 'content', 'dimension_2', G_BREAKDOWNS, 'Direct URL to the post, Reel, Short, or video.', 'URL'),
+  bdim('thumbnail_url', 'Content Thumbnail URL', 'content', 'thumbnail_url', G_BREAKDOWNS, 'Thumbnail image URL for post or video content when available.', 'URL'),
 
   // ---------------------------------------------------------------- Cost & delivery
   met('spend', 'Amount Spent', 'spend', G_COST, 'Total ad spend.', 'CURRENCY_USD'),
@@ -240,6 +263,7 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   met('actions_onsite_conversion_messaging_conversation_started_7d', 'Messaging conversation started', 'messaging_conversations', G_WEB, 'Messaging conversations started.'),
   met('sends', 'Message Sends', 'sends', G_WEB, 'LinkedIn message ad sends.'),
   met('opens', 'Message Opens', 'opens', G_WEB, 'LinkedIn message ad opens.'),
+  bmet('position_sum', 'Position Sum', 'position_sum', G_WEB, 'Impressions-weighted sum of search positions (Search Console breakdowns). Used to calculate Average Position.'),
 
   // ---------------------------------------------------------------- Calculated rates & costs
   calc('frequency', 'Frequency', ratio('impressions', 'reach'), 'NUMBER', 'Impressions per person reached.', G_COST),
@@ -247,41 +271,66 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   calc('unique_ctr', 'Unique CTR', ratio('unique_clicks', 'reach'), 'PERCENT', 'Unique Clicks / Reach.'),
   calc('link_ctr', 'Link CTR', ratio('link_clicks', 'impressions'), 'PERCENT', 'Link Clicks / Impressions.'),
   calc('inline_link_click_ctr', 'Inline Link Click CTR', ratio('link_clicks', 'impressions'), 'PERCENT', 'Link Clicks / Impressions.'),
+  calc('outbound_ctr', 'Outbound CTR (All Platforms)', ratio('outbound_clicks', 'impressions'), 'PERCENT', 'Outbound Clicks / Impressions.'),
   calc('outbound_clicks_ctr_outbound_click', 'Outbound CTR', ratio('outbound_clicks', 'impressions'), 'PERCENT', 'Outbound Clicks / Impressions.'),
   calc('cpc', 'CPC', ratio('spend', 'clicks'), 'CURRENCY_USD', 'Amount Spent / Clicks.'),
   calc('cost_per_unique_click', 'Cost per Unique Clicks', ratio('spend', 'unique_clicks'), 'CURRENCY_USD', 'Amount Spent / Unique Clicks.'),
+  calc('cost_per_link_click', 'Cost per Link Click', ratio('spend', 'link_clicks'), 'CURRENCY_USD', 'Amount Spent / Link Clicks.'),
   calc('cost_per_action_type_link_click', 'Cost per Link Clicks', ratio('spend', 'link_clicks'), 'CURRENCY_USD', 'Amount Spent / Link Clicks.'),
   calc('cost_per_inline_link_click', 'Cost per Inline Link Click', ratio('spend', 'link_clicks'), 'CURRENCY_USD', 'Amount Spent / Link Clicks.'),
+  calc('cost_per_outbound_click', 'Cost per Outbound Click', ratio('spend', 'outbound_clicks'), 'CURRENCY_USD', 'Amount Spent / Outbound Clicks.'),
   calc('cost_per_outbound_click_outbound_click', 'Cost per Outbound Clicks', ratio('spend', 'outbound_clicks'), 'CURRENCY_USD', 'Amount Spent / Outbound Clicks.'),
   calc('cpm', 'CPM', ratio('spend', 'impressions', ' * 1000'), 'CURRENCY_USD', 'Cost per 1,000 impressions.'),
+  calc('cpr', 'Cost per 1K Reach', ratio('spend', 'reach', ' * 1000'), 'CURRENCY_USD', 'Cost per 1,000 people reached.'),
   calc('cpp', 'Cost per 1,000 People Reached', ratio('spend', 'reach', ' * 1000'), 'CURRENCY_USD', 'Cost per 1,000 people reached.'),
+  calc('cost_per_lpv', 'Cost per LPV', ratio('spend', 'landing_page_views'), 'CURRENCY_USD', 'Amount Spent / Landing Page Views.'),
   calc('cost_per_action_type_landing_page_view', 'Cost per Landing Page Views', ratio('spend', 'landing_page_views'), 'CURRENCY_USD', 'Amount Spent / Landing Page Views.'),
   calc('lpv_rate', 'Click to Landing Page View Rate', ratio('landing_page_views', 'link_clicks'), 'PERCENT', 'Landing Page Views / Link Clicks.'),
   calc('cost_per_action_type_lead', 'Cost per Leads', ratio('spend', 'leads'), 'CURRENCY_USD', 'Amount Spent / Leads.'),
   calc('cost_per_action_type_onsite_conversion_lead_grouped', 'Cost per On-Facebook Leads', ratio('spend', 'leads'), 'CURRENCY_USD', 'Amount Spent / Leads.'),
   calc('cpl', 'CPL', ratio('spend', 'leads'), 'CURRENCY_USD', 'Cost per lead.'),
   calc('lead_rate', 'Lead Conversion Rate', ratio('leads', 'clicks'), 'PERCENT', 'Leads / Clicks.'),
+  calc('lead_form_completion_rate', 'Lead Form Completion Rate', ratio('leads', 'lead_form_opens'), 'PERCENT', 'Leads / Lead Form Opens.', G_CONV),
   calc('cpa', 'CPA', ratio('spend', 'conversions'), 'CURRENCY_USD', 'Cost per conversion.'),
   calc('cost_per_conversion', 'Cost per Conversion', ratio('spend', 'conversions'), 'CURRENCY_USD', 'Amount Spent / Conversions.'),
   calc('cost_per_action_type_purchase', 'Cost per Purchase', ratio('spend', 'conversions'), 'CURRENCY_USD', 'Amount Spent / Purchases.'),
   calc('conversion_rate', 'Conversion Rate', ratio('conversions', 'clicks'), 'PERCENT', 'Conversions / Clicks.'),
   calc('roas', 'ROAS', ratio('revenue', 'spend'), 'NUMBER', 'Revenue / Amount Spent.'),
   calc('purchase_roas_omni_purchase', 'Purchase ROAS', ratio('revenue', 'spend'), 'NUMBER', 'Purchase value / Amount Spent.'),
+  calc('net_profit', 'Gross Profit (Rev - Spend)', 'SUM($revenue) - SUM($spend)', 'CURRENCY_USD', 'Attributed revenue minus ad spend.', G_ECOM),
+  calc('roi', 'ROI', '(SUM($revenue) - SUM($spend)) / SUM($spend)', 'PERCENT', '(Revenue - Amount Spent) / Amount Spent.'),
   calc('aov', 'Average Order Value', ratio('revenue', 'conversions'), 'CURRENCY_USD', 'Revenue / Conversions.'),
+  calc('revenue_per_click', 'Revenue per Click', ratio('revenue', 'clicks'), 'CURRENCY_USD', 'Attributed revenue / Clicks.'),
+  calc('revenue_per_session', 'Revenue per Session', ratio('revenue', 'sessions'), 'CURRENCY_USD', 'Revenue / Sessions.'),
+  calc('cost_per_atc', 'Cost per Add to Cart', ratio('spend', 'add_to_cart'), 'CURRENCY_USD', 'Amount Spent / Adds to Cart.'),
   calc('cost_per_action_type_add_to_cart', 'Cost per Adds to Cart', ratio('spend', 'add_to_cart'), 'CURRENCY_USD', 'Amount Spent / Adds to Cart.'),
+  calc('cost_per_checkout', 'Cost per Checkout', ratio('spend', 'initiate_checkout'), 'CURRENCY_USD', 'Amount Spent / Checkouts Initiated.'),
   calc('cost_per_action_type_initiate_checkout', 'Cost per Checkouts Initiated', ratio('spend', 'initiate_checkout'), 'CURRENCY_USD', 'Amount Spent / Checkouts Initiated.'),
+  calc('cost_per_registration', 'Cost per Registration', ratio('spend', 'complete_registration'), 'CURRENCY_USD', 'Amount Spent / Registrations.'),
   calc('cost_per_action_type_complete_registration', 'Cost per Registrations Completed', ratio('spend', 'complete_registration'), 'CURRENCY_USD', 'Amount Spent / Registrations.'),
+  calc('atc_to_checkout_rate', 'Cart-to-Checkout Rate', ratio('initiate_checkout', 'add_to_cart'), 'PERCENT', 'Checkouts Initiated / Adds to Cart.', G_ECOM),
+  calc('checkout_to_purchase_rate', 'Checkout-to-Purchase Rate', ratio('conversions', 'initiate_checkout'), 'PERCENT', 'Conversions / Checkouts Initiated.', G_ECOM),
   calc('engagement_rate', 'Engagement Rate', ratio('engagements', 'impressions'), 'PERCENT', 'Engagements / Impressions.'),
+  calc('cost_per_engagement', 'Cost per Engagement', ratio('spend', 'engagements'), 'CURRENCY_USD', 'Amount Spent / Engagements.'),
   calc('cost_per_action_type_post_engagement', 'Cost per Post Engagement', ratio('spend', 'engagements'), 'CURRENCY_USD', 'Amount Spent / Post Engagement.'),
+  calc('cost_per_follower', 'Cost per Follower', ratio('spend', 'follows'), 'CURRENCY_USD', 'Amount Spent / Follows.'),
   calc('cost_per_follow', 'Cost per Follow', ratio('spend', 'follows'), 'CURRENCY_USD', 'Amount Spent / Follows.'),
+  calc('thumbstop_rate', 'Thumbstop Rate', ratio('video_views', 'impressions'), 'PERCENT', '3-second video plays / Impressions (same as Hook Rate).'),
   calc('hook_rate', 'Hook Rate', ratio('video_views', 'impressions'), 'PERCENT', '3-second video plays / Impressions.'),
   calc('thruplay_rate', 'ThruPlay Rate', ratio('video_thruplays', 'impressions'), 'PERCENT', 'ThruPlays / Impressions.'),
   calc('video_completion_rate', 'Video Completion Rate', ratio('video_p100', 'video_views'), 'PERCENT', 'Plays reaching 100% / Video Views.'),
+  calc('cost_per_video_view', 'Cost per Video View', ratio('spend', 'video_views'), 'CURRENCY_USD', 'Amount Spent / Video Views.'),
   calc('cost_per_action_type_video_view', 'Cost per 3-Second Video Plays', ratio('spend', 'video_views'), 'CURRENCY_USD', 'Amount Spent / 3-second plays.'),
+  calc('cost_per_thruplay', 'Cost per ThruPlay', ratio('spend', 'video_thruplays'), 'CURRENCY_USD', 'Amount Spent / ThruPlays.'),
   calc('cost_per_thruplay_video_view', 'Cost per ThruPlays', ratio('spend', 'video_thruplays'), 'CURRENCY_USD', 'Amount Spent / ThruPlays.'),
+  calc('cost_per_message', 'Cost per Conversation', ratio('spend', 'messaging_conversations'), 'CURRENCY_USD', 'Amount Spent / Messaging Conversations.'),
   calc('cost_per_messaging_conversation', 'Cost per Messaging Conversation', ratio('spend', 'messaging_conversations'), 'CURRENCY_USD', 'Amount Spent / Messaging Conversations.'),
+  calc('open_rate', 'Message Open Rate', ratio('opens', 'sends'), 'PERCENT', 'Message Opens / Message Sends.', G_WEB),
+  calc('click_to_open_rate', 'Click-to-Open Rate', ratio('clicks', 'opens'), 'PERCENT', 'Clicks / Message Opens.', G_WEB),
   calc('cost_per_session', 'Cost per Session', ratio('spend', 'sessions'), 'CURRENCY_USD', 'Amount Spent / Sessions.'),
   calc('pages_per_session', 'Pages per Session', ratio('pageviews', 'sessions'), 'NUMBER', 'Pageviews / Sessions.'),
+  calc('sessions_per_user', 'Sessions per User', ratio('sessions', 'users'), 'NUMBER', 'Sessions / Users.', G_WEB),
+  calc('avg_position', 'Average Position', ratio('position_sum', 'impressions'), 'NUMBER', 'Impressions-weighted average search position (Search Console breakdowns).', G_WEB),
 ];
 
 export const LOOKER_CONNECTOR_FIELD_MAP: ReadonlyMap<string, LookerConnectorField> = new Map(

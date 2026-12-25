@@ -248,9 +248,16 @@ export async function runConnectorQuery(
   const fields = input.fieldIds.map((id) => LOOKER_CONNECTOR_FIELD_MAP.get(id) || null);
   const unknownFields = input.fieldIds.filter((_, i) => !fields[i]);
 
-  const breakdownTypes = Array.from(
+  const requestedBreakdownTypes = Array.from(
     new Set(fields.map((f) => f?.breakdownType).filter((t): t is NonNullable<typeof t> => Boolean(t)))
   );
+  const needsBreakdownMetric = fields.some((f) => Boolean(f?.breakdownMetric));
+  const breakdownTypes =
+    requestedBreakdownTypes.length > 0
+      ? requestedBreakdownTypes
+      : needsBreakdownMetric
+        ? (['search_term'] as const)
+        : [];
 
   const isoDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const reqFrom = isoDate(input.dateFrom);
@@ -268,7 +275,7 @@ export async function runConnectorQuery(
     if (breakdownTypes.length > 1) bdGroupDims.add('breakdown_type');
     for (const f of fields) {
       if (!f || f.conceptType !== 'DIMENSION') continue;
-      if (f.breakdownField) {
+      if (f.breakdownField && f.breakdownField !== 'thumbnail_url') {
         bdGroupDims.add(f.breakdownField);
       } else if (f.base && BREAKDOWN_GROUP_DIMS.has(f.base)) {
         bdGroupDims.add(f.base);
@@ -280,7 +287,7 @@ export async function runConnectorQuery(
       const pageLimit = Math.min(BREAKDOWN_PAGE_SIZE, maxRows - collected.length);
       const page = await queryService.queryBreakdowns({
         workspaceId: input.workspaceId,
-        breakdownTypes,
+        breakdownTypes: Array.from(breakdownTypes),
         sources: input.platforms,
         accounts: input.accounts,
         clients: input.clients,
@@ -309,6 +316,7 @@ export async function runConnectorQuery(
           if (breakdownTypes.length > 1 && raw.breakdown_type !== f.breakdownType) return '';
           return formatValue(f, raw[f.breakdownField]);
         }
+        if (f.breakdownMetric) return formatValue(f, raw[f.breakdownMetric]);
         if (!f.base) return null;
         return formatValue(f, raw[f.base]);
       })

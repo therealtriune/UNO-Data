@@ -539,5 +539,78 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
       ['mobile_app', '', 140],
       ['desktop', '', 60],
     ]);
+
+    // 100% parity with FIELD_CATALOG (every dimension, base metric, and derived metric)
+    const lookerIds = new Set(LOOKER_CONNECTOR_FIELDS.map((f) => f.id));
+    const missingFromLooker = FIELD_CATALOG.filter((f) => !lookerIds.has(f.id)).map((f) => f.id);
+    expect(missingFromLooker, `missing FIELD_CATALOG ids in LOOKER_CONNECTOR_FIELDS: ${missingFromLooker.join(', ')}`).toEqual([]);
+
+    // Geo, placement, search_term, content, thumbnail_url, and position_sum
+    await repo.db.query(
+      `INSERT INTO metrics_breakdowns (
+        connection_id, source, account_id, account_name, date, breakdown_type,
+        dimension_1, dimension_2, thumbnail_url, campaign_id, campaign, currency,
+        spend, impressions, reach, clicks, conversions, revenue, leads, position_sum
+      ) VALUES
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'geo', 'US', 'California', '', 'c_demo', 'Neurology Campaign', 'USD', 200, 6500, 5000, 130, 6, 900, 4, 0),
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'placement', 'instagram', 'instagram_reels', '', 'c_demo', 'Neurology Campaign', 'USD', 110, 3800, 3000, 75, 4, 550, 2, 0),
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'search_term', 'neurology clinic', 'EXACT', '', 'c_demo', 'Neurology Campaign', 'USD', 45, 900, 0, 30, 2, 400, 1, 2250),
+        ($1, 'meta_ads', $2, 'Keck Neurology Meta', '2026-12-21', 'content', 'Patient Story Reel', 'https://example.com/reel/1', 'https://example.com/thumb/1.jpg', 'c_demo', 'Neurology Campaign', 'USD', 0, 1200, 950, 40, 0, 0, 0, 0)
+      ON CONFLICT DO NOTHING`,
+      [metaConnectionId, metaAccountId || 'act_keck_demo']
+    );
+
+    const geoRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['country', 'region', 'spend', 'impressions'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(geoRes.status).toBe(200);
+    expect(geoRes.body.rows).toEqual([['US', 'California', 200, 6500]]);
+
+    const placementRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['publisher_platform', 'platform_position', 'spend'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(placementRes.status).toBe(200);
+    expect(placementRes.body.rows).toEqual([['instagram', 'instagram_reels', 110]]);
+
+    const contentRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['content_title', 'content_url', 'thumbnail_url', 'impressions'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(contentRes.status).toBe(200);
+    expect(contentRes.body.rows).toEqual([
+      ['Patient Story Reel', 'https://example.com/reel/1', 'https://example.com/thumb/1.jpg', 1200],
+    ]);
+
+    const posRes = await request(app)
+      .post('/api/v1/connector/data')
+      .set('Authorization', `Bearer ${oauthAccessToken}`)
+      .send({
+        fields: ['search_term', 'match_type', 'position_sum', 'impressions'],
+        platforms: ['meta_ads'],
+        date_from: '2026-12-21',
+        date_to: '2026-12-21',
+      });
+    expect(posRes.status).toBe(200);
+    expect(posRes.body.rows).toEqual([['neurology clinic', 'EXACT', 2250, 900]]);
+
+    // Ensure schema JSON stays well below Apps Script CacheService's 100 KB limit
+    expect(JSON.stringify(LOOKER_CONNECTOR_FIELDS).length).toBeLessThan(90_000);
   });
 });

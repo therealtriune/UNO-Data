@@ -947,6 +947,7 @@ export class QueryService {
             'shares',
             'video_views',
             'engagement_rate',
+            'position_sum',
             'avg_position',
           ]
         : [
@@ -978,6 +979,7 @@ export class QueryService {
             'shares',
             'video_views',
             'engagement_rate',
+            'position_sum',
             'avg_position',
           ];
 
@@ -1016,6 +1018,7 @@ export class QueryService {
         cpc: safeDiv(spend, clicks),
         cpa: safeDiv(spend, conversions),
         roas: safeDiv(revenue, spend),
+        position_sum: positionSum,
         avg_position: impressions > 0 ? Number((positionSum / impressions).toFixed(2)) : 0,
       };
       const out: Record<string, unknown> = {};
