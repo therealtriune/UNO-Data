@@ -317,17 +317,20 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
     );
     expect(Number(row.rows[0]?.days)).toBeGreaterThan(360);
 
-    // Rotate refresh token; previous access token remains valid during grace window
+    // Rotate access token; Looker Studio refresh token remains reusable for concurrent/retry refreshes
+    const originalRefreshToken = oauthRefreshToken;
     const rotated = await request(app)
       .post('/oauth/token')
       .type('form')
       .send({
         grant_type: 'refresh_token',
         client_id: LOOKER_STUDIO_CLIENT_ID,
-        refresh_token: oauthRefreshToken,
+        refresh_token: originalRefreshToken,
       });
     expect(rotated.status).toBe(200);
     expect(rotated.body.scope).toBe('mcp:read');
+    expect(rotated.body.expires_in).toBe(86400);
+    expect(rotated.body.refresh_token).toBe(originalRefreshToken);
     const prevAccessToken = oauthAccessToken;
     oauthAccessToken = rotated.body.access_token;
     oauthRefreshToken = rotated.body.refresh_token;
@@ -336,6 +339,18 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
       .get('/api/v1/connector/schema')
       .set('Authorization', `Bearer ${prevAccessToken}`);
     expect(graceCheck.status).toBe(200);
+
+    // A second concurrent chart using the same refresh token also succeeds instead of wiping auth
+    const concurrentRefresh = await request(app)
+      .post('/oauth/token')
+      .type('form')
+      .send({
+        grant_type: 'refresh_token',
+        client_id: LOOKER_STUDIO_CLIENT_ID,
+        refresh_token: originalRefreshToken,
+      });
+    expect(concurrentRefresh.status).toBe(200);
+    oauthAccessToken = concurrentRefresh.body.access_token;
   });
 
   it('accepts OAuth token on /api/v1/all and /api/v1/connector/* with workspace isolation and platform blending', async () => {

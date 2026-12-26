@@ -267,7 +267,8 @@ export class McpOAuthRepository {
     scope: string;
   }> {
     const id = createId('mcptok');
-    const accessTtlSeconds = input.accessTtlSeconds ?? 3600;
+    const accessTtlSeconds =
+      input.accessTtlSeconds ?? (isBuiltInLookerClient(input.clientId) ? 86_400 : 3_600);
     const refreshTtlDays = input.refreshTtlDays ?? refreshTtlDaysForClient(input.clientId);
     const accessToken = generateSecureToken('uno_oat');
     const refreshToken = generateSecureToken('uno_ort');
@@ -370,14 +371,14 @@ export class McpOAuthRepository {
     const r = res.rows[0];
     if (!r) return null;
 
-    const accessTtlSeconds = 3600;
+    const isLooker = isBuiltInLookerClient(String(r.client_id));
+    const accessTtlSeconds = isLooker ? 86_400 : 3_600;
     const refreshTtlDays = refreshTtlDaysForClient(String(r.client_id));
     const newAccessToken = generateSecureToken('uno_oat');
-    const newRefreshToken = generateSecureToken('uno_ort');
+    const returnedRefreshToken = isLooker ? rawRefreshToken : generateSecureToken('uno_ort');
     const accessExpiresAt = new Date(Date.now() + accessTtlSeconds * 1000);
     const refreshExpiresAt = new Date(Date.now() + refreshTtlDays * 86400 * 1000);
 
-    const isLooker = isBuiltInLookerClient(String(r.client_id));
     await this.db.query(
       `UPDATE mcp_oauth_tokens
        SET prev_access_token_hash = CASE WHEN $6 THEN access_token_hash ELSE NULL END,
@@ -391,7 +392,7 @@ export class McpOAuthRepository {
       [
         String(r.id),
         hashApiKey(newAccessToken),
-        hashApiKey(newRefreshToken),
+        isLooker ? refreshHash : hashApiKey(returnedRefreshToken),
         accessExpiresAt,
         refreshExpiresAt,
         isLooker,
@@ -400,7 +401,7 @@ export class McpOAuthRepository {
 
     return {
       accessToken: newAccessToken,
-      refreshToken: newRefreshToken,
+      refreshToken: returnedRefreshToken,
       expiresIn: accessTtlSeconds,
       scope: String(r.scope || 'mcp:read'),
     };
