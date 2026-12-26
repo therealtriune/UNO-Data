@@ -550,4 +550,24 @@ describe('AI Dashboards, Server-Encrypted LLM Providers & Scoped SDK Queries', (
     const cutOff = '<!DOCTYPE html><html><body><script>async function load(){ await UNO.reportData();';
     expect(validateDashboardHtml(cutOff)).toMatch(/cut off/i);
   });
+
+  it('normalizes SDK query date aliases, ISO timestamps, malformed dates, case-insensitive scopes, and All sentinels', async () => {
+    const createRes = await request(app).post('/api/dashboards').send({
+      title: 'SDK Resilience Test',
+      renderMode: 'ai_html',
+    });
+    expect(createRes.status).toBe(201);
+    const dashId = createRes.body.dashboard.id as string;
+
+    const aliasRes = await request(app).post(`/api/dashboards/${dashId}/sdk-query`).send({
+      action: 'reportData',
+      datePreset: 'mtd',
+      dateFrom: 'not-a-valid-date',
+      dateTo: '2026-12-26T15:00:00.000Z',
+      campaign: 'All Campaigns',
+    });
+    expect(aliasRes.status).toBe(200);
+    expect(aliasRes.body.data?.meta?.dateRange?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(aliasRes.body.data?.meta?.dateRange?.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
 });

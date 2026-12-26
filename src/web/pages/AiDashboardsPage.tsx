@@ -507,9 +507,10 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
       void api
         .getDashboard(d.id)
         .then((res) => {
+          const changedHtml = (d.htmlCode || '') !== (res.dashboard.htmlCode || '');
           setDraft((curr) => (curr && curr.id === res.dashboard.id ? res.dashboard : curr));
           setCodeDraft(res.dashboard.htmlCode || '');
-          setFilterVersion((v) => v + 1);
+          if (changedHtml) setFilterVersion((v) => v + 1);
         })
         .catch((err) => {
           onToast(err instanceof Error ? err.message : 'Failed to load full dashboard', 'error');

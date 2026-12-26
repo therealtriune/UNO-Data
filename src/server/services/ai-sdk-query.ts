@@ -200,9 +200,13 @@ function buildWhereClause(
   const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
   const params: unknown[] = [from, to, workspaceId];
 
-  const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
-  const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
-  const validClients = (filters.clients || []).filter((c) => c && c !== 'all');
+  const validSources = (filters.sources || []).filter((s) => s && s.toLowerCase() !== 'all' && isConnectorId(s));
+  const validAccounts = (filters.accounts || [])
+    .map((a) => a.trim().toLowerCase())
+    .filter((a) => a && a !== 'all');
+  const validClients = (filters.clients || [])
+    .map((c) => c.trim().toLowerCase())
+    .filter((c) => c && c !== 'all');
   const cleanCampaign = filters.campaign?.trim();
 
   if (validSources.length > 0) {
@@ -211,13 +215,15 @@ function buildWhereClause(
   }
   if (validAccounts.length > 0) {
     params.push(validAccounts);
-    where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
+    where.push(
+      `(LOWER(TRIM(COALESCE(m.account_id, ''))) = ANY($${params.length}::text[]) OR LOWER(TRIM(COALESCE(m.account_name, ''))) = ANY($${params.length}::text[]))`
+    );
   }
   if (validClients.length > 0) {
     params.push(validClients);
-    where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
+    where.push(`LOWER(TRIM(COALESCE(c.client_name, ''))) = ANY($${params.length}::text[])`);
   }
-  if (cleanCampaign && cleanCampaign !== 'all') {
+  if (cleanCampaign && !/^(all|all\s+campaigns|all\s+channels|all\s+sources)$/i.test(cleanCampaign)) {
     params.push(cleanCampaign);
     where.push(`m.campaign = $${params.length}`);
   }

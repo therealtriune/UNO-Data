@@ -58,6 +58,42 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     }
   } catch (_e) {}
 
+  // Guard opaque-origin storage APIs (localStorage/sessionStorage/cookie throw SecurityError in sandboxed frames)
+  function createMemoryStorage() {
+    var store = Object.create(null);
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, String(k)) ? store[String(k)] : null; },
+      setItem: function (k, v) { store[String(k)] = String(v); },
+      removeItem: function (k) { delete store[String(k)]; },
+      clear: function () { store = Object.create(null); },
+      key: function (i) { var keys = Object.keys(store); return i >= 0 && i < keys.length ? keys[i] : null; },
+      get length() { return Object.keys(store).length; }
+    };
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (prop) {
+    try {
+      var test = window[prop];
+      if (!test) throw new Error('missing');
+      test.getItem('__uno_test__');
+    } catch (_e) {
+      try {
+        Object.defineProperty(window, prop, { value: createMemoryStorage(), configurable: true });
+      } catch (_e2) {}
+    }
+  });
+  try {
+    void document.cookie;
+  } catch (_e) {
+    try {
+      var memCookie = '';
+      Object.defineProperty(document, 'cookie', {
+        get: function () { return memCookie; },
+        set: function (v) { memCookie = String(v || ''); },
+        configurable: true
+      });
+    } catch (_e2) {}
+  }
+
   function postWithRetry(ackId, message) {
     var timers = [];
     var send = function () {
@@ -86,9 +122,15 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     for (var k in src) {
       if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
       var v = src[k];
-      if (v === null || v === undefined || v === '') continue;
+      if (v === null || v === undefined || v === '' || typeof v === 'function') continue;
       out[k] = v;
     }
+    try {
+      out = JSON.parse(JSON.stringify(out));
+    } catch (_e) {
+      out = { action: typeof out.action === 'string' ? out.action : 'summary' };
+    }
+    if (!out || typeof out !== 'object') out = { action: 'summary' };
     if (!out.action) out.action = 'summary';
     return out;
   }
@@ -318,19 +360,31 @@ ${chartTag}`;
 export const SANDBOX_CSP_POLICY = AI_SANDBOX_CSP_POLICY;
 
 export function compileSandboxedHtml(rawHtml: string, token: string): string {
-  const trimmed = rawHtml.trim();
-  const alreadyHasChartJs =
-    /<script\b[^>]*\bsrc\s*=\s*["'][^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["']/i.test(trimmed);
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />`;
-  const bootstrap = `${cspMeta}\n${buildInjectedBootstrap(token, !alreadyHasChartJs)}`;
+  // Remove any LLM-emitted CSP meta tags so they cannot tighten our sandbox policy and block UNO/fonts/images
+  let cleaned = rawHtml
+    .trim()
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
 
-  if (/<head[^>]*>/i.test(trimmed)) {
-    return trimmed.replace(/<head[^>]*>/i, (m) => `${m}\n${bootstrap}`);
+  // Strip Chart.js script tags loaded from disallowed CDNs (e.g. cdnjs/unpkg) so our pinned jsDelivr Chart.js is injected instead
+  cleaned = cleaned.replace(
+    /<script\b[^>]*\bsrc\s*=\s*["'](?!https:\/\/cdn\.jsdelivr\.net\/)[^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["'][^>]*>\s*<\/script>/gi,
+    ''
+  );
+
+  const alreadyHasAllowedChartJs =
+    /<script\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.jsdelivr\.net\/[^"']*(?:chart\.js|chart\.umd|chart\.min\.js)[^"']*["']/i.test(
+      cleaned
+    );
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />`;
+  const bootstrap = `${cspMeta}\n${buildInjectedBootstrap(token, !alreadyHasAllowedChartJs)}`;
+
+  if (/<head[^>]*>/i.test(cleaned)) {
+    return cleaned.replace(/<head[^>]*>/i, (m) => `${m}\n${bootstrap}`);
   }
-  if (/<html[^>]*>/i.test(trimmed)) {
-    return trimmed.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bootstrap}</head>`);
+  if (/<html[^>]*>/i.test(cleaned)) {
+    return cleaned.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bootstrap}</head>`);
   }
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />${bootstrap}</head><body>${trimmed}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />${bootstrap}</head><body>${cleaned}</body></html>`;
 }
 
 export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
@@ -512,8 +566,22 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
           inFlightRef.current += 1;
           onLoadingChangeRef.current?.(true);
           try {
-            const data = await onSdkQueryRef.current(msg.payload as AiSdkQueryRequest);
+            let data: Record<string, unknown>;
+            try {
+              data = await onSdkQueryRef.current(msg.payload as AiSdkQueryRequest);
+            } catch (firstErr) {
+              const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+              const isTransient = /Failed to fetch|NetworkError|HTTP 502|HTTP 503|HTTP 504|timeout/i.test(firstMsg);
+              if (!isTransient || channelTokenRef.current !== activeToken) throw firstErr;
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              if (channelTokenRef.current !== activeToken) return;
+              data = await onSdkQueryRef.current(msg.payload as AiSdkQueryRequest);
+            }
             if (channelTokenRef.current !== activeToken) return;
+            if (lastErrorRef.current && /^Live data query failed:/i.test(lastErrorRef.current)) {
+              lastErrorRef.current = null;
+              onRuntimeErrorRef.current?.(null);
+            }
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',
@@ -527,7 +595,9 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
           } catch (err) {
             if (channelTokenRef.current !== activeToken) return;
             const errMsg = err instanceof Error ? err.message : String(err);
-            onRuntimeErrorRef.current?.(`Live data query failed: ${errMsg}`);
+            const bannerMsg = `Live data query failed: ${errMsg}`;
+            lastErrorRef.current = bannerMsg;
+            onRuntimeErrorRef.current?.(bannerMsg);
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',

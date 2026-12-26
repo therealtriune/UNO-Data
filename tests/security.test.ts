@@ -314,10 +314,14 @@ describe('UNO Data P0 Security Hardening', () => {
 
   it('serves isolated sandbox CSP on /api/ai-sandbox-host while keeping strict script-src self on main app', async () => {
     const compiled = compileSandboxedHtml(
-      '<!DOCTYPE html><html><head><title>Deck</title></head><body><script>UNO.reportData()</script></body></html>',
+      '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="script-src \'none\'" /><script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script><title>Deck</title></head><body><script>UNO.reportData()</script></body></html>',
       'tok123'
     );
     expect(compiled).toContain('<meta http-equiv="Content-Security-Policy"');
+    expect(compiled).not.toContain("script-src 'none'");
+    expect(compiled).not.toContain('cdnjs.cloudflare.com');
+    expect(compiled).toContain('https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js');
+    expect(compiled).toContain('createMemoryStorage');
     expect(compiled).toContain("connect-src 'none'");
     expect(compiled).toContain("form-action 'none'");
     expect(SANDBOX_CSP_POLICY).toContain("default-src 'none'");

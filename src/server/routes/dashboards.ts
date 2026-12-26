@@ -194,12 +194,26 @@ const optLimit = z.preprocess(
   z.number().int().min(1).max(1000).optional()
 );
 
+const optIsoDate = () =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined) return undefined;
+      if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0, 10);
+      const s = String(v).trim();
+      const m = /^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/.exec(s);
+      if (!m) return undefined;
+      const d = new Date(`${m[1]}T00:00:00Z`);
+      return Number.isNaN(d.getTime()) ? undefined : m[1];
+    },
+    z.string().optional()
+  );
+
 const sdkQuerySchema = z
   .object({
     action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData']).default('reportData'),
     datePreset: optStr(60),
-    dateFrom: optStr(40),
-    dateTo: optStr(40),
+    dateFrom: optIsoDate(),
+    dateTo: optIsoDate(),
     compareMode: optCompareMode,
     campaign: optStr(300),
     source: optStr(80),
@@ -461,6 +475,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
 
       const parsed = sdkQuerySchema.safeParse(req.body);
       if (!parsed.success) {
+        console.warn('[sdk-query] 400 invalid payload:', JSON.stringify(parsed.error.issues.map((i) => ({ path: i.path, message: i.message }))));
         return res.status(400).json({ error: 'Invalid SDK query', details: parsed.error.flatten() });
       }
       const d = parsed.data;
@@ -486,6 +501,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
       });
       return res.json({ data });
     } catch (err) {
+      console.warn('[sdk-query] 500 error:', err instanceof Error ? err.message : String(err));
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });

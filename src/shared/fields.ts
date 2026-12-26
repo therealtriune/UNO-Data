@@ -205,7 +205,36 @@ export function resolveDateRange(
   let from: Date;
   let to: Date = utcToday;
 
-  switch (preset) {
+  const rawPreset = typeof preset === 'string' ? preset.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+  const presetAliases: Record<string, string> = {
+    mtd: 'this_month',
+    month_to_date: 'this_month',
+    current_month: 'this_month',
+    prior_month: 'last_month',
+    prev_month: 'last_month',
+    previous_month: 'last_month',
+    ytd: 'this_year',
+    year_to_date: 'this_year',
+    current_year: 'this_year',
+    prior_year: 'last_year',
+    prev_year: 'last_year',
+    previous_year: 'last_year',
+    '7d': 'last_7d',
+    last_7_days: 'last_7d',
+    '14d': 'last_14d',
+    last_14_days: 'last_14d',
+    '30d': 'last_30d',
+    last_30_days: 'last_30d',
+    '90d': 'last_90d',
+    last_90_days: 'last_90d',
+    '12m': 'last_12m',
+    last_12_months: 'last_12m',
+    all: 'all_time',
+    lifetime: 'all_time',
+  };
+  const canonicalPreset = presetAliases[rawPreset] || rawPreset;
+
+  switch (canonicalPreset) {
     case 'today':
       from = utcToday;
       break;
