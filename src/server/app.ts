@@ -75,10 +75,16 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
   // Baseline security headers including Content-Security-Policy
   const mainCsp = buildMainCspHeader();
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', mainCsp);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const normalizedPath = req.path.replace(/\/+$/, '').toLowerCase();
+    if (normalizedPath === '/verify-email') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+    } else {
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (process.env.NODE_ENV === 'production') {

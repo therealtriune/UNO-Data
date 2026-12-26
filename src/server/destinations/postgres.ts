@@ -110,7 +110,9 @@ export async function validatePostgresDestinationConnectionString(connectionStri
 }
 
 function buildPgClient(connectionString: string): Client {
-  const ssl = resolvePgSslConfig(connectionString);
+  // External warehouse destinations must always verify TLS certificates even if the
+  // primary app DATABASE_URL uses DATABASE_SSL_REJECT_UNAUTHORIZED=false (e.g. Railway private CA).
+  const ssl = resolvePgSslConfig(connectionString, process.env, { allowInsecureEnv: false });
   return new Client({ connectionString, ssl, connectionTimeoutMillis: 10000 });
 }
 

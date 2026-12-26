@@ -34,7 +34,8 @@ export function hashAdvisoryKey32(key: string): number {
 
 export function resolvePgSslConfig(
   connectionString: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  options: { allowInsecureEnv?: boolean } = {}
 ): { rejectUnauthorized: boolean; ca?: string } | undefined {
   let hostname = '';
   try {
@@ -50,9 +51,9 @@ export function resolvePgSslConfig(
   ) {
     return undefined;
   }
-  const allowInsecure = env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false';
+  const allowInsecure = options.allowInsecureEnv !== false && env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false';
   if (allowInsecure) {
-    console.warn('[db] WARNING: DATABASE_SSL_REJECT_UNAUTHORIZED=false disables PostgreSQL TLS certificate verification.');
+    console.warn('[db] WARNING: DATABASE_SSL_REJECT_UNAUTHORIZED=false disables PostgreSQL TLS certificate verification for the primary database connection.');
     return { rejectUnauthorized: false };
   }
   const rawCa = (env.DATABASE_SSL_CA || env.PGSSLROOTCERT || '').trim();
@@ -72,7 +73,7 @@ export async function createDatabase(options: {
   pgliteDir?: string;
 }): Promise<Database> {
   if (options.databaseUrl && /^postgres(ql)?:\/\//i.test(options.databaseUrl)) {
-    const ssl = resolvePgSslConfig(options.databaseUrl);
+    const ssl = resolvePgSslConfig(options.databaseUrl, process.env, { allowInsecureEnv: true });
     const pool = new Pool({
       connectionString: options.databaseUrl,
       ssl,

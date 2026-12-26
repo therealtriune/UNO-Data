@@ -79,6 +79,13 @@ describe('P0-P2 Security Hardening Suite', () => {
         DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
       })
     ).toEqual({ rejectUnauthorized: false });
+    expect(
+      resolvePgSslConfig(
+        'postgres://user:pass@db.example.com:5432/prod',
+        { DATABASE_SSL_REJECT_UNAUTHORIZED: 'false' },
+        { allowInsecureEnv: false }
+      )
+    ).toEqual({ rejectUnauthorized: true });
   });
 
   it('blocks SSRF targets on PostgreSQL destinations', async () => {
