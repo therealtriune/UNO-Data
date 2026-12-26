@@ -1,7 +1,17 @@
+import { createHash } from 'node:crypto';
 import type { NormalizedMetricRow } from '../../shared/types.js';
 import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
 
 const CALLRAIL_API = 'https://api.callrail.com/v3';
+
+const CALLS_PER_PAGE = 250;
+const MAX_CALL_PAGES = 200;
+
+/** Same name, same ID on every sync. The hash keeps names apart that only differ by case or punctuation. */
+function stableId(prefix: string, name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32);
+  return `${prefix}${slug}_${createHash('sha256').update(name).digest('hex').slice(0, 10)}`;
+}
 
 function callrailHeaders(apiKey: string): Record<string, string> {
   return {
@@ -95,11 +105,12 @@ export const callrailConnector: ConnectorAdapter = {
       }
     >();
 
-    for (let page = 1; page <= 20; page++) {
+    const seenCalls = new Set<string>();
+    for (let page = 1; ; page++) {
       const params = new URLSearchParams({
         start_date: dateFrom,
         end_date: dateTo,
-        per_page: '250',
+        per_page: String(CALLS_PER_PAGE),
         page: String(page),
         fields: 'source,source_name,campaign,medium,first_call,answered,duration,value,lead_status,tracking_phone_number',
       });
@@ -110,10 +121,20 @@ export const callrailConnector: ConnectorAdapter = {
         total_pages?: number;
       }>(`${CALLRAIL_API}/a/${encodeURIComponent(accountId)}/calls.json?${params.toString()}`, { headers });
 
+      // A partial read must never replace complete days
+      if ((res.total_pages || 1) > MAX_CALL_PAGES) {
+        throw new Error(
+          `CallRail returned more than ${(MAX_CALL_PAGES * CALLS_PER_PAGE).toLocaleString('en-US')} calls for ${dateFrom} to ${dateTo}. Sync a shorter date range.`
+        );
+      }
+
       const calls = res.calls || [];
       if (calls.length === 0) break;
 
       for (const c of calls) {
+        // A call that arrives mid-sync shifts the pages, which can repeat one
+        if (c.id && seenCalls.has(c.id)) continue;
+        if (c.id) seenCalls.add(c.id);
         const date = c.start_time ? String(c.start_time).slice(0, 10) : dateTo;
         if (date < dateFrom || date > dateTo) continue;
 
@@ -150,15 +171,15 @@ export const callrailConnector: ConnectorAdapter = {
       if (page >= (res.total_pages || 1)) break;
     }
 
-    const rows: NormalizedMetricRow[] = Array.from(buckets.values()).map((b, idx) => ({
+    const rows: NormalizedMetricRow[] = Array.from(buckets.values()).map((b) => ({
       source: 'callrail',
       connectionId: connection.id,
       accountId,
       accountName,
       date: b.date,
-      campaignId: `cr_${idx}_${b.campaign.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32)}`,
+      campaignId: stableId('cr_', b.campaign),
       campaign: b.campaign,
-      adgroupId: b.sourceName.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32),
+      adgroupId: stableId('', b.sourceName),
       adgroupName: b.sourceName,
       adId: '',
       adName: b.medium,
@@ -183,6 +204,6 @@ export const callrailConnector: ConnectorAdapter = {
       },
     }));
 
-    return { rows };
+    return { rows, replacesDateRange: true };
   },
 };

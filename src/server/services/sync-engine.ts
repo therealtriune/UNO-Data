@@ -292,7 +292,12 @@ export class SyncEngine {
         await this.repo.updateConnectionCredentials(conn.id, result.updatedCredentials);
       }
 
+      const syncMarker = result.replacesDateRange ? await this.repo.databaseNow() : null;
       const rowsProcessed = await this.repo.upsertMetrics(result.rows);
+      // An empty reply is not proof that the history is gone, so it never clears anything
+      if (syncMarker && rowsProcessed > 0) {
+        await this.repo.deleteStaleMetrics(conn.id, fromDate, toDate, syncMarker);
+      }
       if (result.breakdowns && result.breakdowns.length > 0) {
         await this.repo.upsertBreakdowns(result.breakdowns);
       }

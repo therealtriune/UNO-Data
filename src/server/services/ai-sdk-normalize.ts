@@ -229,14 +229,18 @@ function resolveMetric(key: string): string | undefined {
   return METRIC_IDS.has(key) ? key : lookup(METRIC_ALIASES, key);
 }
 
+/** Not a stored column: UNO.query builds it from the date, as the Monday that starts the week. */
+export const WEEK_GROUP = 'week';
+const WEEK_NAMES = new Set([WEEK_GROUP, 'weekly', 'week_start', 'week_of']);
+
 export function resolveQueryGroupBy(requested: string[] | undefined): ResolvedField[] {
-  return resolveFields(requested, resolveDimension, (raw) => {
+  return resolveFields(requested, (key) => (WEEK_NAMES.has(key) ? WEEK_GROUP : resolveDimension(key)), (raw) => {
     const isBreakdown = Boolean(
       lookup(BREAKDOWN_GROUP_ALIASES, toSnakeCase(raw)) || /^dimension_[12]$/.test(toSnakeCase(raw))
     );
     return isBreakdown
       ? `UNO.query cannot group by "${raw}". Use UNO.breakdowns with a breakdownType for device, geo, placement, age_gender, search_term or content rows.`
-      : `Unknown groupBy "${raw}". Use one of: ${Array.from(DIMENSION_IDS).join(', ')}.`;
+      : `Unknown groupBy "${raw}". Use one of: ${WEEK_GROUP}, ${Array.from(DIMENSION_IDS).join(', ')}.`;
   });
 }
 
