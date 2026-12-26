@@ -185,6 +185,66 @@ export function formatIsoDate(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+const PRESET_ALIASES: Record<string, string> = {
+  mtd: 'this_month',
+  month_to_date: 'this_month',
+  current_month: 'this_month',
+  prior_month: 'last_month',
+  prev_month: 'last_month',
+  previous_month: 'last_month',
+  ytd: 'this_year',
+  year_to_date: 'this_year',
+  current_year: 'this_year',
+  prior_year: 'last_year',
+  prev_year: 'last_year',
+  previous_year: 'last_year',
+  '7d': 'last_7d',
+  last_7_days: 'last_7d',
+  '14d': 'last_14d',
+  last_14_days: 'last_14d',
+  '30d': 'last_30d',
+  last_30_days: 'last_30d',
+  '90d': 'last_90d',
+  last_90_days: 'last_90d',
+  '12m': 'last_12m',
+  last_12_months: 'last_12m',
+  last_3_months: 'last_3m',
+  last_6_months: 'last_6m',
+  qtd: 'this_quarter',
+  quarter_to_date: 'this_quarter',
+  current_quarter: 'this_quarter',
+  prior_quarter: 'last_quarter',
+  prev_quarter: 'last_quarter',
+  previous_quarter: 'last_quarter',
+  wtd: 'this_week',
+  week_to_date: 'this_week',
+  current_week: 'this_week',
+  prior_week: 'last_week',
+  prev_week: 'last_week',
+  previous_week: 'last_week',
+  all: 'all_time',
+  lifetime: 'all_time',
+};
+
+/** Accepted by resolveDateRange but not offered in the app's date menus. */
+const EXTRA_PRESETS = new Set(['last_3m', 'last_6m', 'this_quarter', 'last_quarter', 'this_week', 'last_week']);
+const ROLLING_DAYS_PRESET = /^(?:last_)?(\d{1,4})_?d(?:ays)?$/;
+
+function canonicalizePreset(preset?: string): string {
+  const raw = typeof preset === 'string' ? preset.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+  return Object.prototype.hasOwnProperty.call(PRESET_ALIASES, raw) ? PRESET_ALIASES[raw] : raw;
+}
+
+export function isKnownDatePreset(preset?: string): boolean {
+  const canonical = canonicalizePreset(preset);
+  const rolling = ROLLING_DAYS_PRESET.exec(canonical);
+  return (
+    DATE_PRESETS.some((p) => p.id === canonical) ||
+    EXTRA_PRESETS.has(canonical) ||
+    Boolean(rolling && Number(rolling[1]) > 0)
+  );
+}
+
 export function resolveDateRange(
   preset?: string,
   dateFrom?: string,
@@ -205,34 +265,18 @@ export function resolveDateRange(
   let from: Date;
   let to: Date = utcToday;
 
-  const rawPreset = typeof preset === 'string' ? preset.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
-  const presetAliases: Record<string, string> = {
-    mtd: 'this_month',
-    month_to_date: 'this_month',
-    current_month: 'this_month',
-    prior_month: 'last_month',
-    prev_month: 'last_month',
-    previous_month: 'last_month',
-    ytd: 'this_year',
-    year_to_date: 'this_year',
-    current_year: 'this_year',
-    prior_year: 'last_year',
-    prev_year: 'last_year',
-    previous_year: 'last_year',
-    '7d': 'last_7d',
-    last_7_days: 'last_7d',
-    '14d': 'last_14d',
-    last_14_days: 'last_14d',
-    '30d': 'last_30d',
-    last_30_days: 'last_30d',
-    '90d': 'last_90d',
-    last_90_days: 'last_90d',
-    '12m': 'last_12m',
-    last_12_months: 'last_12m',
-    all: 'all_time',
-    lifetime: 'all_time',
+  const canonicalPreset = canonicalizePreset(preset);
+  const rollingDays = Number(ROLLING_DAYS_PRESET.exec(canonicalPreset)?.[1] || 0);
+  const quarterStartMonth = Math.floor(utcToday.getUTCMonth() / 3) * 3;
+  // Weeks start on Monday
+  const weekStart = addDays(utcToday, -((utcToday.getUTCDay() + 6) % 7));
+  const monthsBack = (months: number) => {
+    const firstOfMonth = new Date(Date.UTC(utcToday.getUTCFullYear(), utcToday.getUTCMonth() - months, 1));
+    const daysInMonth = new Date(
+      Date.UTC(firstOfMonth.getUTCFullYear(), firstOfMonth.getUTCMonth() + 1, 0)
+    ).getUTCDate();
+    return addDays(firstOfMonth, Math.min(utcToday.getUTCDate(), daysInMonth));
   };
-  const canonicalPreset = presetAliases[rawPreset] || rawPreset;
 
   switch (canonicalPreset) {
     case 'today':
@@ -271,9 +315,29 @@ export function resolveDateRange(
     case 'all_time':
       from = new Date(`${ALL_TIME_START_DATE}T00:00:00Z`);
       break;
+    case 'last_3m':
+      from = monthsBack(3);
+      break;
+    case 'last_6m':
+      from = monthsBack(6);
+      break;
+    case 'this_quarter':
+      from = new Date(Date.UTC(utcToday.getUTCFullYear(), quarterStartMonth, 1));
+      break;
+    case 'last_quarter':
+      from = new Date(Date.UTC(utcToday.getUTCFullYear(), quarterStartMonth - 3, 1));
+      to = new Date(Date.UTC(utcToday.getUTCFullYear(), quarterStartMonth, 0));
+      break;
+    case 'this_week':
+      from = weekStart;
+      break;
+    case 'last_week':
+      from = addDays(weekStart, -7);
+      to = addDays(weekStart, -1);
+      break;
     case 'last_30d':
     default:
-      from = addDays(utcToday, -29);
+      from = addDays(utcToday, rollingDays > 0 ? -(rollingDays - 1) : -29);
       break;
   }
 

@@ -27,6 +27,20 @@ export interface AiPromptContext {
 
 export const BRAND_LOGO_PLACEHOLDER = '{{UNO_BRAND_LOGO}}';
 
+/** Shared by the build and edit prompts so both describe the same return value. */
+const ROW_CONTRACT = `**Return value of \`UNO.query\` and \`UNO.breakdowns\`:** an object with \`{ rows: Array<Row>, rowCount, truncated, dateRange: { from, to } }\`. Read \`result.rows\`.
+- Row keys are **snake_case** (\`video_views\`, \`conversion_rate\`, \`account_name\`), unlike the camelCase fields of \`UNO.reportData\`.
+- \`query\` rows hold the groupBy columns, the requested metrics, and always \`ctr, cpc, cpm, cpa, cpl, roas, conversion_rate, engagement_rate\`.
+- \`breakdowns\` rows hold the groupBy columns plus \`thumbnail_url, spend, impressions, reach, clicks, conversions, revenue, leads, sessions, users, pageviews, engagements, reactions, comments, shares, video_views, ctr, cpc, cpm, cpa, cpl, roas, conversion_rate, engagement_rate, avg_position\`.
+- Percent fields (\`ctr\`, \`conversion_rate\`, \`engagement_rate\`) are already percentages: 2.5 means 2.5%.
+- \`sources\` takes the IDs in \`meta.availableSources\`. Unknown sources, metrics, groupBy columns, breakdown types or date presets reject with an error.
+\`\`\`js
+const res = await UNO.breakdowns({ breakdownType: 'device', groupBy: ['dimension_1'], sortBy: 'spend', limit: 10 });
+res.rows.forEach((r) => addRow(r.dimension_1, UNO.format.currency(r.spend), UNO.format.percent(r.ctr)));
+const daily = await UNO.query({ metrics: ['spend', 'conversions'], groupBy: ['date'] });
+const labels = daily.rows.map((r) => r.date);
+\`\`\``;
+
 function formatSchemaCatalog(ctx: AiPromptContext): string {
   // Filter available accounts metadata to the dashboard's active scope (metadata only — ZERO metric values)
   const scopedAccounts = ctx.availableAccounts.filter((a) => {
@@ -54,6 +68,8 @@ function formatSchemaCatalog(ctx: AiPromptContext): string {
 
   const metricsByCategory: Record<string, string[]> = {};
   for (const m of DASHBOARD_METRICS) {
+    // Listed with the breakdown columns, the only rows that have it
+    if (m.id === 'avg_position') continue;
     if (!metricsByCategory[m.category]) metricsByCategory[m.category] = [];
     metricsByCategory[m.category].push(`${m.id} (${m.format})`);
   }
@@ -108,9 +124,10 @@ ${metricLines}
 ${dimLines}
 
 ### Breakdown Types & Exact Data Availability (for UNO.breakdowns)
-- \`content\` (organic YouTube Videos/Shorts, Instagram Reels/Posts, Facebook Posts only): \`dimension_1\`=title/caption, \`dimension_2\`=URL, \`campaign\`=format, \`thumbnailUrl\` (REAL preview images exist ONLY here, NOT for paid ads).
+- \`content\` (organic YouTube Videos/Shorts, Instagram Reels/Posts, Facebook Posts only): \`dimension_1\`=title/caption, \`dimension_2\`=URL, \`campaign\`=format, \`thumbnail_url\` (REAL preview images exist ONLY here, NOT for paid ads).
 - \`geo\`: **country-level only** for Meta Ads (NO county, city, ZIP, DMA, or state-level rows are synced). Do NOT build county/city/state tables or maps unless you verify the returned rows contain them.
-- \`device\`, \`placement\`, \`age_gender\`, \`search_term\` (groupBy: \`['dimension_1']\` or \`['dimension_1', 'dimension_2', 'campaign', 'source']\`).
+- \`device\`: \`dimension_1\`=device. \`placement\`: \`dimension_1\`=publisher platform, \`dimension_2\`=position. \`age_gender\`: \`dimension_1\`=age range, \`dimension_2\`=gender. \`search_term\`: \`dimension_1\`=search term.
+- groupBy accepts \`dimension_1\` (default), \`dimension_2\`, \`campaign\`, \`source\`, \`account_name\`, \`date\`. Only columns in groupBy appear as labels on the rows.
 - **Paid ads (\`meta_ads\`, \`google_ads\`, etc.) have NO creative preview images (\`thumbnailUrl\`), NO ad-review status, and NO county/city geo rows.**`;
 }
 
@@ -133,7 +150,7 @@ All methods return Promises. Client and account scoping are enforced automatical
 
 #### 1. \`await UNO.reportData(options?)\`  *(PRIMARY — Single-Call Executive Report Dataset)*
 Use \`UNO.reportData(...)\` as your primary data call! One fast request returns everything needed for a full interactive agency report:
-- \`options\`: \`{ datePreset?: 'last_7d' | 'last_14d' | 'last_30d' | 'last_90d' | 'this_month' | 'last_month' | 'this_year' | 'last_12m' | 'last_year' | 'all_time', dateFrom?: 'YYYY-MM-DD', dateTo?: 'YYYY-MM-DD', compareMode?: 'previous_period' | 'weekdays_matched' | 'none', campaign?: string, sources?: string[] }\`
+- \`options\`: \`{ datePreset?: 'last_7d' | 'last_14d' | 'last_30d' | 'last_90d' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'this_quarter' | 'last_quarter' | 'this_year' | 'last_12m' | 'last_year' | 'all_time', dateFrom?: 'YYYY-MM-DD', dateTo?: 'YYYY-MM-DD', compareMode?: 'previous_period' | 'weekdays_matched' | 'none', campaign?: string, sources?: string[] }\`
 - Returns:
   - \`meta\`: \`{ title, description, layoutMode, datePreset, compareMode, dateRange: { from, to, previousFrom, previousTo, days }, dataThrough, campaign, clientScope, accountScope, availableSources: string[], availableAccounts: [{ source, accountId, accountName }], availableCampaigns: string[] }\`
   - \`kpis\`: \`{ spend, revenue, roas, impressions, reach, clicks, conversions, ctr, cpc, cpm, cpa, cpl, conversionRate, sessions, users, pageviews, leads, engagements, reactions, comments, shares, follows, videoViews, engagementRate }\`
@@ -150,8 +167,11 @@ Use \`UNO.reportData(...)\` as your primary data call! One fast request returns 
 #### 2. Additional SDK Methods & Helpers
 - \`await UNO.meta(options?)\` — lightweight scope/date metadata
 - \`await UNO.summary(options?)\` — lightweight KPIs + \`byDate\` + \`bySource\` + \`byAccount\`
-- \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — ad-hoc grouped query (derived metrics like \`roas\`, \`ctr\`, \`cpc\`, \`cpa\`, \`cpm\`, \`conversion_rate\` included automatically)
-- \`await UNO.breakdowns({ breakdownType: 'content' | 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term', metrics?, groupBy?, sources?, sortBy?, sortDir?, limit? })\` — post/video content, demographic, geo, device, placement, or search-term breakdown
+- \`await UNO.query({ metrics, groupBy?, sources?, campaign?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — ad-hoc grouped query. Without \`groupBy\` it returns one total row.
+- \`await UNO.breakdowns({ breakdownType, groupBy?, sources?, campaign?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` — \`breakdownType\` is required: \`'content' | 'geo' | 'device' | 'placement' | 'age_gender' | 'search_term'\`
+
+${ROW_CONTRACT}
+
 - \`await UNO.copyLink(hashState?)\` — copies a shareable deep link to clipboard
 - \`UNO.openExternal(url)\` — opens an external \`https://\` URL in a new browser tab (standard \`<a href="https://..." target="_blank" rel="noopener noreferrer">\` links also open cleanly in a new tab)
 - \`UNO.onFiltersChange(callback)\` — wire \`UNO.onFiltersChange(() => loadReport())\` so the report refreshes when host filters change
@@ -228,8 +248,9 @@ Rules for SEARCH / REPLACE blocks:
 ### Live \`window.UNO\` SDK Cheat Sheet
 - \`await UNO.reportData({ datePreset?, dateFrom?, dateTo?, compareMode?, campaign?, sources? })\` -> \`{ meta, kpis, previousKpis, byDate, previousByDate, bySource, byAccount, byCampaign, byContent, pacing, diagnostics }\`
 - \`byContent\` items: \`{ title, url, thumbnailUrl, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }\` (organic YouTube, Instagram, Facebook only — paid ads have NO \`thumbnailUrl\`).
-- \`await UNO.breakdowns({ breakdownType: 'content'|'geo'|'device'|'placement'|'age_gender'|'search_term', groupBy?, sources?, sortBy?, sortDir?, limit? })\` (\`geo\` is country-only for Meta Ads — NO county/city/state rows).
-- \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\`
+- \`await UNO.breakdowns({ breakdownType: 'content'|'geo'|'device'|'placement'|'age_gender'|'search_term', groupBy?, sources?, campaign?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` (\`geo\` is country-only for Meta Ads — NO county/city/state rows).
+- \`await UNO.query({ metrics, groupBy?, sources?, campaign?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\` (without \`groupBy\`: one total row)
+${ROW_CONTRACT}
 - \`UNO.copyLink(hashState?)\`, \`UNO.openExternal(url)\`, \`UNO.onFiltersChange(cb)\`, \`UNO.format.{currency,compact,number,percent,ratio,delta}\`.
 - Never use raw \`fetch('/api/...')\` and never hardcode fake numbers.${brandHints}`;
 }

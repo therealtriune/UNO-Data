@@ -20,6 +20,7 @@ import type {
 import type { AppConfig } from '../config.js';
 import { hashApiKey, hashPasscode, signViewerToken, verifyPasscode, verifyViewerToken } from '../crypto.js';
 import type { Repository } from '../db/repository.js';
+import { SdkQueryError } from '../services/ai-sdk-normalize.js';
 import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
@@ -501,6 +502,7 @@ export function createDashboardsAdminRouter(repo: Repository, config: AppConfig)
       });
       return res.json({ data });
     } catch (err) {
+      if (err instanceof SdkQueryError) return res.status(err.status).json({ error: err.message });
       console.warn('[sdk-query] 500 error:', err instanceof Error ? err.message : String(err));
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -973,6 +975,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
 
       return res.json({ data });
     } catch (err) {
+      if (err instanceof SdkQueryError) return res.status(err.status).json({ error: err.message });
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });

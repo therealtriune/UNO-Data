@@ -36,6 +36,7 @@ import type {
 import { createId, decryptJson, encryptJson, generateApiKey, hashApiKey } from '../crypto.js';
 import { AuthRepository, DEFAULT_WORKSPACE_ID } from './auth-repository.js';
 import { McpOAuthRepository } from './mcp-oauth-repository.js';
+import { appendScopeFilters } from '../services/scope-filters.js';
 
 export interface StoredConnection extends ConnectionSummary {
   workspaceId: string;
@@ -760,18 +761,7 @@ export class Repository {
     const where: string[] = ['r.date_from = $1', 'r.date_to = $2', 'c.workspace_id = $3'];
     const values: unknown[] = [params.dateFrom, params.dateTo, workspaceId];
 
-    if (params.sources && params.sources.length > 0) {
-      values.push(params.sources);
-      where.push(`r.source = ANY($${values.length}::text[])`);
-    }
-    if (params.accounts && params.accounts.length > 0) {
-      values.push(params.accounts);
-      where.push(`(r.account_id = ANY($${values.length}::text[]) OR r.account_name = ANY($${values.length}::text[]))`);
-    }
-    if (params.clients && params.clients.length > 0) {
-      values.push(params.clients);
-      where.push(`COALESCE(c.client_name, '') = ANY($${values.length}::text[])`);
-    }
+    appendScopeFilters(where, values, 'r', params);
 
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT r.source, r.account_id, r.account_name, r.reach, r.users, r.unique_clicks

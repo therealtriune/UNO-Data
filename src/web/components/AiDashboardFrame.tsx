@@ -232,6 +232,29 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     }
   });
 
+  // UNO.query and UNO.breakdowns resolve to an array of rows that also carries .rows, .rowCount
+  // and .dateRange, so reports written either way keep working.
+  function toRowList(result) {
+    if (!result || !Array.isArray(result.rows)) return result;
+    var list = result.rows.map(addCamelCaseNames);
+    Object.keys(result).forEach(function (key) {
+      Object.defineProperty(list, key, { value: key === 'rows' ? list : result[key], configurable: true });
+    });
+    return list;
+  }
+
+  // Rows use snake_case. The camelCase copies are non-enumerable so tables built from keys show no duplicates.
+  function addCamelCaseNames(row) {
+    if (!row || typeof row !== 'object') return row;
+    Object.keys(row).forEach(function (key) {
+      var camel = key.replace(/_([a-z0-9])/g, function (_m, c) { return c.toUpperCase(); });
+      if (!(camel in row)) {
+        Object.defineProperty(row, camel, { value: row[key], configurable: true, writable: true });
+      }
+    });
+    return row;
+  }
+
   function safeNum(v) {
     var n = Number(v);
     return Number.isFinite(n) ? n : 0;
@@ -248,10 +271,10 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
       return sendQuery(Object.assign({}, opts || {}, { action: 'summary' }));
     },
     query: function (opts) {
-      return sendQuery(Object.assign({}, opts || {}, { action: 'query' }));
+      return sendQuery(Object.assign({}, opts || {}, { action: 'query' })).then(toRowList);
     },
     breakdowns: function (opts) {
-      return sendQuery(Object.assign({}, opts || {}, { action: 'breakdowns' }));
+      return sendQuery(Object.assign({}, opts || {}, { action: 'breakdowns' })).then(toRowList);
     },
     copyLink: function (hashState) {
       try {
