@@ -15,6 +15,7 @@ import {
   resolveSdkDatePreset,
   resolveSdkSources,
   resolveSortKey,
+  WEEK_GROUP,
   type ResolvedField,
 } from './ai-sdk-normalize.js';
 import { attachDerivedMetrics, QueryService } from './query-service.js';
@@ -159,6 +160,42 @@ function mapDateRow(r: Record<string, unknown>) {
   };
 }
 
+/** The Monday of the week that holds `date`. */
+function weekStartOf(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return formatIsoDate(day);
+}
+
+/** Adds up rows that share the same values in `keys`, then recomputes ratios from the sums. */
+function sumRowsBy(rows: Array<Record<string, unknown>>, keys: string[]): Array<Record<string, unknown>> {
+  const groups = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const id = JSON.stringify(keys.map((k) => row[k]));
+    let group = groups.get(id);
+    if (!group) {
+      group = Object.fromEntries(keys.map((k) => [k, row[k]]));
+      groups.set(id, group);
+    }
+    for (const metric of BASE_METRIC_IDS) group[metric] = Number(group[metric] || 0) + Number(row[metric] || 0);
+  }
+  return Array.from(groups.values(), (group) => attachDerivedMetrics(group));
+}
+
+/** Monday to Sunday totals. The first and last week hold only the days inside the date range. */
+function rollUpWeeks(byDateRows: Array<Record<string, unknown>>, dateFrom: string, dateTo: string) {
+  const withWeek = byDateRows.map((r) => ({ ...r, [WEEK_GROUP]: weekStartOf(String(r.date)) }));
+  return sumRowsBy(withWeek, [WEEK_GROUP])
+    .sort((a, b) => String(a[WEEK_GROUP]).localeCompare(String(b[WEEK_GROUP])))
+    .map((r) => {
+      const weekStart = String(r[WEEK_GROUP]);
+      const sunday = new Date(`${weekStart}T00:00:00Z`);
+      sunday.setUTCDate(sunday.getUTCDate() + 6);
+      const weekEnd = formatIsoDate(sunday);
+      return { weekStart, weekEnd, isPartial: weekStart < dateFrom || weekEnd > dateTo, ...mapKpiRow(r) };
+    });
+}
+
 function resolveScopedAccounts(
   enforced: string[] | null | undefined,
   requested: string[] | undefined
@@ -185,8 +222,9 @@ function sortRows(
 ): Array<Record<string, unknown>> {
   const key = sortBy?.trim();
   if (!key) {
-    if (groupBy && groupBy.length === 1 && groupBy[0] === 'date') {
-      return [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const timeKey = groupBy?.length === 1 && ['date', WEEK_GROUP].includes(groupBy[0]) ? groupBy[0] : null;
+    if (timeKey) {
+      return [...rows].sort((a, b) => String(a[timeKey] || '').localeCompare(String(b[timeKey] || '')));
     }
     return rows;
   }
@@ -349,6 +387,7 @@ async function executeFastSummary(
     kpis,
     previousKpis: mapKpiRow(prevKpiRes.rows[0]),
     byDate: byDateRes.rows.map(mapDateRow),
+    byWeek: rollUpWeeks(byDateRes.rows, dateFrom, dateTo),
     previousByDate: prevByDateRes.rows.map(mapDateRow),
     bySource: bySourceRes.rows.map((r) => ({
       source: String(r.source) as ConnectorId,
@@ -749,6 +788,7 @@ async function executeReportData(
     kpis: summaryData.kpis,
     previousKpis: summaryData.previousKpis,
     byDate: summaryData.byDate,
+    byWeek: summaryData.byWeek,
     previousByDate: summaryData.previousByDate,
     bySource,
     byAccount: summaryData.byAccount,
@@ -785,6 +825,10 @@ function withRequestedNames(row: Record<string, unknown>, fields: ResolvedField[
     if (!(f.requested in out)) out[f.requested] = row[f.id];
   }
   return out;
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return Array.from(new Set(values));
 }
 
 function uniqueIds(fields: ResolvedField[]): string[] {
@@ -850,6 +894,7 @@ async function executeQuery(
   const allRequested = [...requestedGroups, ...requestedFields];
 
   const groupBy = uniqueIds([...requestedGroups, ...labelFields]);
+  const byWeek = groupBy.includes(WEEK_GROUP);
   const metrics = uniqueIds(requestedFields.filter((f) => !isDimensionId(f.id)));
   const sortKey = resolveSortKey(req.sortBy, requestedGroups);
   const fields = Array.from(
@@ -862,8 +907,10 @@ async function executeQuery(
   );
 
   // A year of daily rows must fit by default; other groupings stay short
-  const limit = Math.min(1000, Math.max(1, Number(req.limit || (groupBy.includes('date') ? 1000 : 100))));
+  const limit = Math.min(1000, Math.max(1, Number(req.limit || (groupBy.includes('date') || byWeek ? 1000 : 100))));
   const isTotal = groupBy.length === 0;
+
+  const dailyGroupBy = uniqueStrings(groupBy.map((g) => (g === WEEK_GROUP ? 'date' : g)));
 
   const res = await qs.queryMetrics({
     workspaceId: scope.workspaceId,
@@ -873,9 +920,9 @@ async function executeQuery(
     campaign: scope.campaign,
     dateFrom: scope.dateFrom,
     dateTo: scope.dateTo,
-    fields: isTotal ? BASE_METRIC_IDS : fields,
-    groupBy: isTotal ? ['source'] : groupBy,
-    limit: isTotal || sortKey ? SORT_POOL_ROWS : limit + 1,
+    fields: isTotal ? BASE_METRIC_IDS : byWeek ? [...dailyGroupBy, ...BASE_METRIC_IDS] : fields,
+    groupBy: isTotal ? ['source'] : dailyGroupBy,
+    limit: isTotal || byWeek || sortKey ? SORT_POOL_ROWS : limit + 1,
     reportingCurrency: scope.reportingCurrency,
   });
 
@@ -888,13 +935,19 @@ async function executeQuery(
     baseRows = [Object.fromEntries(fields.map((f) => [f, total[f]]))];
   }
 
+  if (byWeek) {
+    const daily = res.rows.map((r) => ({ ...r, [WEEK_GROUP]: weekStartOf(String(r.date)) }));
+    baseRows = sumRowsBy(daily, groupBy).map((r) => Object.fromEntries(fields.map((f) => [f, r[f]])));
+  }
+
   const rows = baseRows.map((r) => withRequestedNames(r, allRequested));
   const sorted = sortRows(rows, sortKey, req.sortDir || 'desc', groupBy).slice(0, limit);
   return {
     rows: sorted,
     dateRange: { from: res.dateFrom, to: res.dateTo },
     rowCount: sorted.length,
-    truncated: rows.length > limit,
+    // Weeks are summed from daily rows, so a full pool means some days are missing
+    truncated: rows.length > limit || (byWeek && res.rows.length >= SORT_POOL_ROWS),
     currency: {
       reportingCurrency: res.reportingCurrency,
       currenciesDetected: res.currenciesDetected,

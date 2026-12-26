@@ -47,6 +47,17 @@ import {
 } from '../services/llm-oauth.js';
 import { extractThemeFromWebsite } from '../services/theme-scraper.js';
 
+function listScopedCampaignNames(
+  repo: Repository,
+  workspaceId: string | undefined,
+  dashboard: { accountScope: string[]; clientScope: string | null }
+) {
+  return repo.listRecentCampaignNames(workspaceId, {
+    accounts: dashboard.accountScope,
+    clients: dashboard.clientScope ? [dashboard.clientScope] : undefined,
+  });
+}
+
 function applyBrandLogoToHtml(html: string, logoUrl?: string | null, brandName?: string): string {
   if (!logoUrl) return html;
   const safeAlt = (brandName || 'Client Logo').replace(/"/g, '&quot;');
@@ -508,6 +519,7 @@ try {
       if (!dashboard) return res.status(404).json({ error: 'Dashboard not found' });
 
       const availableAccounts = await repo.listSyncedAccounts(workspaceId);
+      const campaignNames = await listScopedCampaignNames(repo, workspaceId, dashboard);
       const promptText = buildCopyableExternalPrompt(
         {
           dashboardTitle: dashboard.title,
@@ -515,6 +527,7 @@ try {
           clientScope: dashboard.clientScope,
           accountScope: dashboard.accountScope,
           availableAccounts,
+          campaignNames,
           brandTheme: d.brandTheme as BrandThemePromptInput | undefined,
         },
         d.prompt || '',
@@ -603,6 +616,7 @@ try {
         }
 
         const availableAccounts = await repo.listSyncedAccounts(workspaceId);
+        const campaignNames = await listScopedCampaignNames(repo, workspaceId, dashboard);
 
         // Auto-extract brand colors/typography/logo if user mentions a website URL in chat
         let resolvedBrandTheme = d.brandTheme as BrandThemePromptInput | undefined;
@@ -678,6 +692,7 @@ try {
           clientScope: dashboard.clientScope,
           accountScope: dashboard.accountScope,
           availableAccounts,
+          campaignNames,
           brandTheme: promptBrandTheme,
         };
         const systemPrompt = useSurgicalPatchMode

@@ -589,6 +589,21 @@ export class Repository {
     return total;
   }
 
+  /** The database clock, which also sets `synced_at`. Text keeps its microseconds. */
+  async databaseNow(): Promise<string> {
+    const res = await this.db.query<{ now: string }>('SELECT clock_timestamp()::text AS now');
+    return res.rows[0].now;
+  }
+
+  /** Removes a connection's rows in the date range that the sync started at `syncedSince` did not write. */
+  async deleteStaleMetrics(connectionId: string, dateFrom: string, dateTo: string, syncedSince: string): Promise<void> {
+    await this.db.query(
+      `DELETE FROM metrics_daily
+       WHERE connection_id = $1 AND date >= $2 AND date <= $3 AND synced_at < $4::timestamptz`,
+      [connectionId, dateFrom, dateTo, syncedSince]
+    );
+  }
+
   async upsertBreakdowns(rows: NormalizedBreakdownRow[]): Promise<number> {
     if (rows.length === 0) return 0;
 
@@ -1452,6 +1467,29 @@ export class Repository {
       accountName: String(r.account_name || r.account_id || ''),
       clientName: r.client_name ? String(r.client_name) : null,
     }));
+  }
+
+  /** Campaign names from the last 90 days for the accounts given, largest first. */
+  async listRecentCampaignNames(
+    workspaceId = DEFAULT_WORKSPACE_ID,
+    scope: { accounts?: string[]; clients?: string[] } = {},
+    limit = 150
+  ): Promise<Array<{ source: ConnectorId; campaign: string }>> {
+    const where = ['c.workspace_id = $1', "m.campaign <> ''", 'm.date >= $2'];
+    const params: unknown[] = [workspaceId, new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10)];
+    appendScopeFilters(where, params, 'm', scope);
+    params.push(limit);
+    const res = await this.db.query<{ source: string; campaign: string }>(
+      `SELECT m.source, m.campaign
+       FROM metrics_daily m
+       INNER JOIN connections c ON c.id = m.connection_id
+       WHERE ${where.join(' AND ')}
+       GROUP BY m.source, m.campaign
+       ORDER BY SUM(m.spend) DESC, SUM(m.leads) DESC, SUM(m.clicks) DESC, m.campaign ASC
+       LIMIT $${params.length}`,
+      params
+    );
+    return res.rows.map((r) => ({ source: r.source as ConnectorId, campaign: r.campaign }));
   }
 
   async listDashboards(

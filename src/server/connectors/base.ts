@@ -19,6 +19,8 @@ export interface OAuthExchangeResult {
 
 export interface ConnectorSyncResult {
   rows: NormalizedMetricRow[];
+  /** `rows` is everything the connection has for the synced dates, so older rows on those dates are stale. */
+  replacesDateRange?: boolean;
   breakdowns?: NormalizedBreakdownRow[];
   periodRollups?: NormalizedPeriodRollup[];
   orders?: NormalizedCommerceOrder[];
