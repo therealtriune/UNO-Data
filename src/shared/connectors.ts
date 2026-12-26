@@ -19,6 +19,7 @@ export interface ConnectorDefinition {
   color: string;
   supportsOAuth: boolean;
   supportsToken: boolean;
+  comingSoon?: boolean;
   supportsBreakdowns?: boolean;
   supportedBreakdownTypes?: Array<'geo' | 'device' | 'placement' | 'age_gender' | 'search_term' | 'content'>;
   oauthEnvVars: string[];
@@ -543,6 +544,7 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     color: '#FF9900',
     supportsOAuth: true,
     supportsToken: true,
+    comingSoon: true,
     oauthEnvVars: ['AMAZON_ADS_CLIENT_ID', 'AMAZON_ADS_CLIENT_SECRET'],
     manualFields: [
       { key: 'accessToken', label: 'Login with Amazon Access Token', placeholder: 'Atza|...', secret: true, required: true },
@@ -561,6 +563,7 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     color: '#232F3E',
     supportsOAuth: true,
     supportsToken: true,
+    comingSoon: true,
     oauthEnvVars: ['AMAZON_ADS_CLIENT_ID', 'AMAZON_ADS_CLIENT_SECRET'],
     manualFields: [
       { key: 'accessToken', label: 'Login with Amazon Access Token', placeholder: 'Atza|...', secret: true, required: true },
@@ -630,10 +633,18 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
   },
 };
 
-export const CONNECTOR_LIST: ConnectorDefinition[] = Object.values(CONNECTOR_DEFINITIONS);
+export const ALL_CONNECTOR_LIST: ConnectorDefinition[] = Object.values(CONNECTOR_DEFINITIONS);
+
+export const CONNECTOR_LIST: ConnectorDefinition[] = ALL_CONNECTOR_LIST.filter((c) => !c.comingSoon);
+
+export const COMING_SOON_CONNECTOR_LIST: ConnectorDefinition[] = ALL_CONNECTOR_LIST.filter((c) => Boolean(c.comingSoon));
 
 export const CONNECTOR_IDS = Object.keys(CONNECTOR_DEFINITIONS) as ConnectorId[];
 
 export function isConnectorId(value: string): value is ConnectorId {
   return value in CONNECTOR_DEFINITIONS;
+}
+
+export function isConnectorComingSoon(value: string): boolean {
+  return isConnectorId(value) && Boolean(CONNECTOR_DEFINITIONS[value].comingSoon);
 }

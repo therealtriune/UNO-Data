@@ -108,7 +108,7 @@ const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   sources: {
     title: 'Data Sources',
-    subtitle: 'Connect 27 paid media, programmatic DSP, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
+    subtitle: 'Connect 25 paid media, programmatic DSP, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
   },
   api: {
     title: 'API & Query Explorer',
@@ -1251,7 +1251,7 @@ const WorkspaceApp: React.FC = () => {
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('sources')}>
                   <span className="onboarding-num">01</span>
                   <strong>Connect your first data source</strong>
-                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 27 marketing and revenue platforms.</span>
+                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 25 marketing and revenue platforms.</span>
                 </button>
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('ai_dashboards')}>
                   <span className="onboarding-num">02</span>

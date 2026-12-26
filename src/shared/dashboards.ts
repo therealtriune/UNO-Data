@@ -926,7 +926,7 @@ export const DASHBOARD_TEMPLATES: DashboardTemplateSpec[] = [
   {
     id: 'ecommerce_lifecycle',
     name: 'Ecommerce & Email Lifecycle',
-    description: 'Shopify, WooCommerce, Stripe, Amazon Ads, Klaviyo, and Mailchimp revenue, ROAS, AOV, and email performance.',
+    description: 'Shopify, WooCommerce, Stripe, Klaviyo, and Mailchimp revenue, ROAS, AOV, and email performance.',
     layoutMode: 'landscape_16_9',
     defaultThemeId: 'executive_dark',
     pages: [

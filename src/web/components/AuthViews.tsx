@@ -308,7 +308,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     ? `${inviteInfo.invitedByName || 'A workspace administrator'} invited you as ${ROLE_LABELS[inviteInfo.role] || inviteInfo.role}${inviteInfo.clientScope ? ` for ${inviteInfo.clientScope}` : ''}.`
     : mode === 'signup'
       ? 'Access to UNO Data is currently available by invitation only. Ask your workspace administrator for a personal invitation link.'
-      : 'Manage 27 connected marketing, commerce, and CRM sources, reconcile real revenue, and publish live brand-matched client dashboards.';
+      : 'Manage 25 connected marketing, commerce, and CRM sources, reconcile real revenue, and publish live brand-matched client dashboards.';
 
   return (
     <main className="ps-login-shell">

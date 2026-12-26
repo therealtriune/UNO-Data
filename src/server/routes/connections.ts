@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { CONNECTOR_DEFINITIONS, isConnectorId } from '../../shared/connectors.js';
+import { CONNECTOR_DEFINITIONS, isConnectorComingSoon, isConnectorId } from '../../shared/connectors.js';
 import type { ConnectorId } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
@@ -44,7 +44,9 @@ export function createConnectionsRouter(
       lastStaleSweepAt = now;
       await syncEngine.recoverStaleSyncs(5).catch(() => {});
     }
-    const connections = await repo.listConnections(req.auth?.workspaceId);
+    const connections = (await repo.listConnections(req.auth?.workspaceId)).filter(
+      (c) => !isConnectorComingSoon(c.connectorId)
+    );
     res.json({ connections });
   });
 
@@ -71,6 +73,10 @@ export function createConnectionsRouter(
       const data = parsed.data;
       if (!isConnectorId(data.connectorId)) {
         return res.status(400).json({ error: `Unsupported connector: ${data.connectorId}` });
+      }
+      if (isConnectorComingSoon(data.connectorId)) {
+        const soonDef = CONNECTOR_DEFINITIONS[data.connectorId];
+        return res.status(400).json({ error: `${soonDef.name} is coming soon and is not currently available.` });
       }
 
       const workspaceId = req.auth?.workspaceId;
@@ -524,6 +530,10 @@ export function createConnectionsRouter(
       if (!isConnectorId(connectorId)) {
         return res.status(400).json({ error: `Unsupported connector: ${connectorId}` });
       }
+      if (isConnectorComingSoon(connectorId)) {
+        const soonDef = CONNECTOR_DEFINITIONS[connectorId];
+        return res.status(400).json({ error: `${soonDef.name} is coming soon and is not currently available.` });
+      }
       const adapter = getConnectorAdapter(connectorId);
       if (!adapter.getOAuthUrl) {
         return res.status(400).json({ error: `${connectorId} does not support OAuth; use API token authentication.` });
@@ -551,6 +561,10 @@ export function createConnectionsRouter(
   router.get('/oauth/:connector/callback', async (req, res) => {
     const connectorId = req.params.connector;
     try {
+      if (isConnectorComingSoon(connectorId)) {
+        const soonDef = CONNECTOR_DEFINITIONS[connectorId as ConnectorId];
+        return res.redirect(`/sources?oauth_error=${encodeURIComponent(`${soonDef.name} is coming soon and is not currently available.`)}`);
+      }
       const code = String(req.query.code || req.query.auth_code || '');
       const state = String(req.query.state || '');
       if (!code || !state) {

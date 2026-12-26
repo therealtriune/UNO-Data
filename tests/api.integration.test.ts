@@ -367,7 +367,7 @@ describe('UNO Data full API integration', () => {
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 
-  it('syncs and queries all 13 expanded agency connectors in sandbox mode', async () => {
+  it('syncs and queries all 11 active expanded agency connectors in sandbox mode and blocks coming-soon connectors', async () => {
     const expandedConnectors = [
       'mailchimp',
       'meta_organic',
@@ -377,8 +377,6 @@ describe('UNO Data full API integration', () => {
       'pinterest_ads',
       'snapchat_ads',
       'reddit_ads',
-      'amazon_ads',
-      'amazon_dsp',
       'apple_ads',
       'adroll',
       'stackadapt',
@@ -405,6 +403,23 @@ describe('UNO Data full API integration', () => {
       expect(queryRes.body.data[0].source).toBe(connectorId);
     }
 
+    for (const soonId of ['amazon_ads', 'amazon_dsp'] as const) {
+      const createRes = await request(app).post('/api/connections').send({
+        connectorId: soonId,
+        name: `${soonId} Sandbox`,
+        authMode: 'demo',
+        lookbackDays: 14,
+        credentials: { demo: true },
+        syncNow: true,
+      });
+      expect(createRes.status).toBe(400);
+      expect(String(createRes.body.error || '')).toMatch(/coming soon/i);
+
+      const oauthRes = await request(app).get(`/api/connections/oauth/${soonId}/start?mode=json`);
+      expect(oauthRes.status).toBe(400);
+      expect(String(oauthRes.body.error || '')).toMatch(/coming soon/i);
+    }
+
     // Spot-check channel-specific telemetry
     const mcRes = await request(app)
       .get('/api/v1/mailchimp')
@@ -426,13 +441,6 @@ describe('UNO Data full API integration', () => {
       .query({ date_preset: 'last_14d', fields: 'source,video_views,reactions,follows', group_by: 'source' });
     expect(ytRes.body.data[0].video_views).toBeGreaterThan(0);
     expect(ytRes.body.data[0].follows).toBeGreaterThan(0);
-
-    const amzRes = await request(app)
-      .get('/api/v1/amazon_ads')
-      .set('Authorization', `Bearer ${apiKey}`)
-      .query({ date_preset: 'last_14d', fields: 'source,spend,revenue,roas', group_by: 'source' });
-    expect(amzRes.body.data[0].spend).toBeGreaterThan(0);
-    expect(amzRes.body.data[0].revenue).toBeGreaterThan(0);
   });
 
   it('queues Sync All in background mode and rejects background sync for unknown connections', async () => {

@@ -14,7 +14,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { CONNECTOR_LIST } from '../../shared/connectors';
+import { ALL_CONNECTOR_LIST, COMING_SOON_CONNECTOR_LIST, CONNECTOR_LIST } from '../../shared/connectors';
 import type { AuthStatusResponse, ConnectorCategory, ConnectorId } from '../../shared/types';
 import { api } from '../api';
 import { AuthViews, type AuthViewMode } from '../components/AuthViews';
@@ -126,7 +126,7 @@ const SECURITY_STAGES: Record<
   ingest: {
     step: '01',
     title: 'Reporting-Only Platform Ingestion',
-    subtitle: '27 External Ad, DSP, Social, Commerce & CRM APIs',
+    subtitle: `${CONNECTOR_LIST.length} External Ad, DSP, Social, Commerce & CRM APIs`,
     protocol: 'Encrypted API Transport (TLS 1.3)',
     guarantee: 'Reporting permissions only · Zero campaign edits',
     revocation: 'Revoke anytime inside platform settings',
@@ -297,7 +297,7 @@ const AI_REPORT_BLUEPRINTS: Record<
     name: 'Executive QBR Board Deck',
     badge: 'Paid Media · Commerce · MER',
     prompt:
-      'Build an executive QBR comparing daily paid spend across Google, Meta, and Amazon DSP against verified Shopify revenue with MER pacing.',
+      'Build an executive QBR comparing daily paid spend across Google, Meta, and StackAdapt against verified Shopify revenue with MER pacing.',
     deckTitle: 'Executive Growth & Blended MER Review',
     deckSubtitle: 'Live warehouse sync · Last 30 days · 7 connected channels',
     kpis: [
@@ -310,11 +310,11 @@ const AI_REPORT_BLUEPRINTS: Record<
     rows: [
       { title: 'Google Ads (Search + PMax)', meta: '48 active campaigns', col2: '$148,400', col3: '$715,288', badge: '4.82x MER' },
       { title: 'Meta Ads (ASC + Retargeting)', meta: '31 active ad sets', col2: '$132,100', col3: '$560,104', badge: '4.24x MER' },
-      { title: 'Amazon DSP Programmatic', meta: 'Upper + mid funnel', col2: '$64,820', col3: '$252,150', badge: '3.89x MER' },
+      { title: 'StackAdapt Programmatic', meta: 'Upper + mid funnel', col2: '$64,820', col3: '$252,150', badge: '3.89x MER' },
       { title: 'Apple Ads (App Store)', meta: 'Exact & brand terms', col2: '$41,200', col3: '$210,120', badge: '5.10x MER' },
     ],
     narrative:
-      'Blended MER rose 0.34x month-over-month after shifting 14% of fatigued social spend into high-intent Search and Amazon DSP retargeting.',
+      'Blended MER rose 0.34x month-over-month after shifting 14% of fatigued social spend into high-intent Search and StackAdapt retargeting.',
   },
   social: {
     name: 'Social, Video & Post Telemetry',
@@ -488,13 +488,14 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
   const filteredConnectors = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
-    return CONNECTOR_LIST.filter((c) => {
+    return ALL_CONNECTOR_LIST.filter((c) => {
       const catMatch = connCategory === 'all' || c.category === connCategory;
       const textMatch =
         !q ||
         c.name.toLowerCase().includes(q) ||
         c.description.toLowerCase().includes(q) ||
-        c.id.toLowerCase().includes(q);
+        c.id.toLowerCase().includes(q) ||
+        (c.comingSoon && 'coming soon'.includes(q));
       return catMatch && textMatch;
     });
   }, [connSearch, connCategory]);
@@ -503,17 +504,17 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
     return (
       filteredConnectors.find((c) => c.id === selectedConnectorId) ||
       filteredConnectors[0] ||
-      CONNECTOR_LIST[0]
+      ALL_CONNECTOR_LIST[0]
     );
   }, [filteredConnectors, selectedConnectorId]);
 
   const categoryCounts = useMemo(
     () => ({
-      all: CONNECTOR_LIST.length,
-      paid_media: CONNECTOR_LIST.filter((c) => c.category === 'paid_media').length,
-      analytics: CONNECTOR_LIST.filter((c) => c.category === 'analytics').length,
-      commerce: CONNECTOR_LIST.filter((c) => c.category === 'commerce').length,
-      crm: CONNECTOR_LIST.filter((c) => c.category === 'crm').length,
+      all: ALL_CONNECTOR_LIST.length,
+      paid_media: ALL_CONNECTOR_LIST.filter((c) => c.category === 'paid_media').length,
+      analytics: ALL_CONNECTOR_LIST.filter((c) => c.category === 'analytics').length,
+      commerce: ALL_CONNECTOR_LIST.filter((c) => c.category === 'commerce').length,
+      crm: ALL_CONNECTOR_LIST.filter((c) => c.category === 'crm').length,
     }),
     []
   );
@@ -932,7 +933,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           <section className="ps-metrics-strip">
             <div className="ps-container ps-metrics-grid">
               <div className="ps-metric-cell">
-                <div className="ps-metric-num">27</div>
+                <div className="ps-metric-num">{CONNECTOR_LIST.length}</div>
                 <div className="ps-metric-lbl">Native ad, DSP, social, commerce &amp; CRM connectors</div>
               </div>
               <div className="ps-metric-cell">
@@ -968,7 +969,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <div className="ps-hs-row">
                     <span className="mono ps-hs-idx">01</span>
                     <div>
-                      <strong>27-Source Data Pipelines</strong>
+                      <strong>{CONNECTOR_LIST.length}-Source Data Pipelines</strong>
                       <p>Direct API ingestion across search, social, DSPs, organic video, commerce, and CRM in one normalized schema.</p>
                     </div>
                   </div>
@@ -1111,7 +1112,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         <div className="ps-vbar accent"><i style={{ height: '94%' }} /><span>Jun</span></div>
                       </div>
                       <div className="ps-vis-foot mono">
-                        <span>Google Ads + Meta + Amazon DSP + Shopify</span>
+                        <span>Google Ads + Meta + StackAdapt + Shopify</span>
                         <span>+24.8% QoQ</span>
                       </div>
                     </div>
@@ -1218,7 +1219,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="ps-hc-cell">
                   <span className="mono ps-hc-idx">01 / CONNECTORS</span>
                   <h3>{CONNECTOR_LIST.length} native integrations</h3>
-                  <p>Paid search, social, Amazon DSP, Apple Ads, StackAdapt, AdRoll, YouTube, GA4, Shopify, Stripe, HubSpot, Salesforce, and more.</p>
+                  <p>Paid search, social, Apple Ads, StackAdapt, AdRoll, YouTube, GA4, Shopify, Stripe, HubSpot, Salesforce, and more (Amazon Ads &amp; DSP coming soon).</p>
                   <button type="button" className="ps-text-cta" onClick={() => navigate('connectors')}>
                     Browse integration directory <ArrowRight size={14} />
                   </button>
@@ -1268,7 +1269,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="ps-pipe-step">
                   <span className="mono">STAGE 01</span>
                   <h3>Ingest</h3>
-                  <p>27 native OAuth 2.0, ES256 JWT, and API connectors sync daily metrics, deep breakdowns, and commerce orders on automated schedules.</p>
+                  <p>{CONNECTOR_LIST.length} native OAuth 2.0, ES256 JWT, and API connectors sync daily metrics, deep breakdowns, and commerce orders on automated schedules.</p>
                 </div>
                 <div className="ps-pipe-step">
                   <span className="mono">STAGE 02</span>
@@ -1300,7 +1301,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="ps-st-row">
                   <strong>Ingestion &amp; Breakdowns</strong>
                   <span>Paid ETL Connector Subscriptions</span>
-                  <span>27 native sources · Auto token refresh · Historical backfills · Geo, Device, Placement, Age/Gender, Search Terms &amp; Post/Video breakdowns</span>
+                  <span>{CONNECTOR_LIST.length} native sources · Auto token refresh · Historical backfills · Geo, Device, Placement, Age/Gender, Search Terms &amp; Post/Video breakdowns</span>
                 </div>
                 <div className="ps-st-row">
                   <strong>Attribution &amp; Creative Radar</strong>
@@ -1324,7 +1325,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* PAGE 3: INTERACTIVE 27-CONNECTOR DIRECTORY + LIVE INSPECTOR         */}
+      {/* PAGE 3: INTERACTIVE CONNECTOR DIRECTORY + LIVE INSPECTOR            */}
       {/* =================================================================== */}
       {page === 'connectors' && (
         <main>
@@ -1335,6 +1336,9 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <h1 className="ps-h1-sub"><em>{CONNECTOR_LIST.length} native connectors,</em> built in-house.</h1>
                 <p className="ps-hero-sub">
                   Select any platform below to inspect authentication methods, granular breakdown dimensions, and default sync windows.
+                  {COMING_SOON_CONNECTOR_LIST.length > 0 && (
+                    <> {COMING_SOON_CONNECTOR_LIST.map((c) => c.name).join(' & ')} {COMING_SOON_CONNECTOR_LIST.length === 1 ? 'is' : 'are'} coming soon.</>
+                  )}
                 </p>
               </div>
               <div className="ps-search-input">
@@ -1343,7 +1347,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   type="text"
                   value={connSearch}
                   onChange={(e) => setConnSearch(e.target.value)}
-                  placeholder="Filter connectors (e.g. Amazon DSP, GA4)..."
+                  placeholder="Filter connectors (e.g. StackAdapt, GA4)..."
                 />
               </div>
             </div>
@@ -1375,8 +1379,13 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div className="ps-conn-layout">
                 <div className="ps-conn-list">
                   {filteredConnectors.map((c) => {
-                    const authLabel =
-                      c.id === 'apple_ads' ? 'ES256 JWT' : c.supportsOAuth ? 'OAuth 2.0' : 'API Key';
+                    const authLabel = c.comingSoon
+                      ? 'COMING SOON'
+                      : c.id === 'apple_ads'
+                        ? 'ES256 JWT'
+                        : c.supportsOAuth
+                          ? 'OAuth 2.0'
+                          : 'API Key';
                     const active = selectedConnector?.id === c.id;
                     const catLabel = c.category === 'crm' ? 'CRM' : c.category.replace('_', ' ');
                     return (
@@ -1395,7 +1404,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                             <span>{catLabel}</span>
                           </div>
                         </div>
-                        <span className="mono ps-conn-auth">{authLabel}</span>
+                        <span className={`mono ps-conn-auth ${c.comingSoon ? 'coming-soon' : ''}`}>{authLabel}</span>
                       </button>
                     );
                   })}
@@ -1407,7 +1416,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         </span>
                         <div className="ps-conn-row-txt">
                           <strong>Unified Coverage</strong>
-                          <span>All {CONNECTOR_LIST.length} native sources in one place</span>
+                          <span>All {CONNECTOR_LIST.length} live native sources in one place</span>
                         </div>
                       </div>
                       <span className="mono ps-conn-auth">NATIVE</span>
@@ -1426,6 +1435,9 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                           {selectedConnector.category === 'crm'
                             ? 'CRM'
                             : selectedConnector.category.replace('_', ' ')}
+                          {selectedConnector.comingSoon && (
+                            <span className="mono ps-ci-soon-pill">COMING SOON</span>
+                          )}
                         </span>
                         <h2>{selectedConnector.name}</h2>
                       </div>
@@ -1433,6 +1445,14 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     <p className="ps-ci-desc">{selectedConnector.description}</p>
 
                     <div className="ps-ci-specs">
+                      <div className="ps-ci-spec">
+                        <span className="mono">STATUS</span>
+                        <strong>
+                          {selectedConnector.comingSoon
+                            ? 'Coming soon — not yet available in workspaces'
+                            : 'Live & available in all workspaces'}
+                        </strong>
+                      </div>
                       <div className="ps-ci-spec">
                         <span className="mono">AUTHENTICATION</span>
                         <strong>
@@ -1461,9 +1481,20 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                       </div>
                     </div>
 
-                    <button type="button" className="ps-btn-ink" style={{ width: '100%', justifyContent: 'center' }} onClick={() => navigate('login')}>
-                      Connect {selectedConnector.name} in Workspace <ArrowRight size={14} />
-                    </button>
+                    {selectedConnector.comingSoon ? (
+                      <button
+                        type="button"
+                        className="ps-btn-ink"
+                        style={{ width: '100%', justifyContent: 'center', opacity: 0.58, cursor: 'not-allowed' }}
+                        disabled
+                      >
+                        {selectedConnector.name} — Coming Soon
+                      </button>
+                    ) : (
+                      <button type="button" className="ps-btn-ink" style={{ width: '100%', justifyContent: 'center' }} onClick={() => navigate('login')}>
+                        Connect {selectedConnector.name} in Workspace <ArrowRight size={14} />
+                      </button>
+                    )}
                   </aside>
                 )}
               </div>
@@ -1505,7 +1536,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   <h2 className="ps-h2">Built to eliminate monthly reporting busywork.</h2>
                 </div>
                 <p className="ps-section-intro">
-                  Every AI Dashboard connects directly to your normalized 27-source warehouse, so numbers stay accurate and interactive from kickoff to QBR.
+                  Every AI Dashboard connects directly to your normalized {CONNECTOR_LIST.length}-source warehouse, so numbers stay accurate and interactive from kickoff to QBR.
                 </p>
               </div>
 
@@ -1942,7 +1973,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                         strokeWidth={securityStage === 'ingest' ? '2' : '1'}
                       />
                       <text x="60" y="82" fontSize="10" fill="#FA6F61" fontFamily="IBM Plex Mono, monospace" letterSpacing="1">01 · EXTERNAL SOURCES</text>
-                      <text x="60" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">27 Native APIs</text>
+                      <text x="60" y="106" fontSize="15.5" fill="#FAF6F1" fontWeight="600">{CONNECTOR_LIST.length} Native APIs</text>
                       <text x="60" y="126" fontSize="11" fill="#FAF6F19E">Reporting-only permissions</text>
                       {/* Read-only pill */}
                       <rect x="60" y="144" width="176" height="28" rx="6" fill="#4FD8B81F" stroke="#4FD8B859" />
@@ -2173,7 +2204,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               <div className="ps-kicker light"><i /><span>INVITE-ONLY ACCESS</span></div>
               <h2>Your reporting stack, unified in <em>one workspace.</em></h2>
               <p>
-                Connect 27 native sources, reconcile real revenue against ad spend, and build live brand-matched AI dashboards without stitching four subscriptions together. UNO Data is currently available by invitation only.
+                Connect {CONNECTOR_LIST.length} native sources, reconcile real revenue against ad spend, and build live brand-matched AI dashboards without stitching four subscriptions together. UNO Data is currently available by invitation only.
               </p>
             </div>
             <div className="ps-closing-right">
@@ -2306,11 +2337,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 Combine one or more paid, organic, analytics, commerce, or CRM sources inside a single Looker Studio data source. Select any platform below to inspect its schema.
               </p>
               <div className="ps-ls-platforms">
-                {CONNECTOR_LIST.map((c) => (
+                {ALL_CONNECTOR_LIST.map((c) => (
                   <button
                     key={c.id}
                     type="button"
-                    className="ps-ls-platform-item"
+                    className={`ps-ls-platform-item ${c.comingSoon ? 'coming-soon' : ''}`}
                     onClick={() => {
                       setConnCategory('all');
                       setSelectedConnectorId(c.id);
@@ -2320,7 +2351,9 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     <PlatformIcon connectorId={c.id} size={20} />
                     <span>
                       {c.name}
-                      <span className="ps-ls-platform-cat">{c.category.replace('_', ' ')}</span>
+                      <span className="ps-ls-platform-cat">
+                        {c.comingSoon ? 'Coming soon' : c.category.replace('_', ' ')}
+                      </span>
                     </span>
                   </button>
                 ))}
