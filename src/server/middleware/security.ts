@@ -12,7 +12,7 @@ export function requestCorrelationMiddleware(req: Request, res: Response, next: 
   next();
 }
 
-/** Strict Content-Security-Policy compatible with Vite React SPA, Google Fonts, Keck logo, and srcDoc AI frames. */
+/** Strict Content-Security-Policy for the main Vite React SPA (AI dashboards execute in the isolated /api/ai-sandbox-host frame). */
 export function buildMainCspHeader(): string {
   return [
     "default-src 'self'",

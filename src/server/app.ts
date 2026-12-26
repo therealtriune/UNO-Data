@@ -4,6 +4,7 @@ import path from 'node:path';
 import express, { type Express } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
+import { AI_SANDBOX_CSP_POLICY } from '../shared/ai-dashboards.js';
 import type { AppConfig } from './config.js';
 import type { Repository } from './db/repository.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
@@ -75,16 +76,23 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
   // Baseline security headers including Content-Security-Policy
   const mainCsp = buildMainCspHeader();
+  const sandboxCsp = `${AI_SANDBOX_CSP_POLICY} frame-ancestors 'self';`;
   app.use((req, res, next) => {
-    res.setHeader('Content-Security-Policy', mainCsp);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
     const normalizedPath = req.path.replace(/\/+$/, '').toLowerCase();
-    if (normalizedPath === '/verify-email') {
+    if (normalizedPath === '/api/ai-sandbox-host') {
+      res.setHeader('Content-Security-Policy', sandboxCsp);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
     } else {
-      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Content-Security-Policy', mainCsp);
+      if (normalizedPath === '/verify-email') {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+      } else {
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      }
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (process.env.NODE_ENV === 'production') {
@@ -364,6 +372,64 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     if (!/^[A-Za-z0-9_-]{10,200}$/.test(deploymentId)) return null;
     return `https://lookerstudio.google.com/datasources/create?connectorId=${encodeURIComponent(deploymentId)}`;
   }
+
+  // Stateless opaque-origin sandbox host for AI dashboards.
+  // Served as its own HTTP document with AI_SANDBOX_CSP_POLICY so parent script-src 'self'
+  // never blocks the dashboard's window.UNO bootstrap, inline scripts, or Chart.js CDN,
+  // while sandbox="allow-scripts allow-modals" (no allow-same-origin) keeps it completely isolated.
+  const aiSandboxHostHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>UNO Data Sandbox</title>
+</head>
+<body>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var token = params.get('t') || '';
+  if (!/^[a-f0-9]{16,64}$/i.test(token)) return;
+  var mounted = false;
+  var readyTimer = null;
+
+  function notifyReady() {
+    if (mounted) return;
+    try {
+      window.parent.postMessage({ type: 'uno:sandbox-ready', token: token }, '*');
+    } catch (_e) {}
+  }
+
+  window.addEventListener('message', function (e) {
+    if (mounted) return;
+    if (e.source !== window.parent) return;
+    var msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type !== 'uno:sandbox-mount' || msg.token !== token) return;
+    if (typeof msg.html !== 'string' || !msg.html) return;
+    mounted = true;
+    if (readyTimer) clearInterval(readyTimer);
+    document.open();
+    document.write(msg.html);
+    document.close();
+  });
+
+  notifyReady();
+  readyTimer = setInterval(function () {
+    if (mounted) { clearInterval(readyTimer); return; }
+    notifyReady();
+  }, 150);
+  setTimeout(function () {
+    if (readyTimer) clearInterval(readyTimer);
+  }, 8000);
+})();
+</script>
+</body>
+</html>`;
+
+  app.get('/api/ai-sandbox-host', (_req, res) => {
+    return res.type('html').send(aiSandboxHostHtml);
+  });
 
   app.get('/api/public/looker-studio', (_req, res) => {
     const connectUrl = resolveLookerConnectUrl();

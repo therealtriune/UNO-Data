@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
+import { AI_SANDBOX_CSP_POLICY, type AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardLayoutMode } from '../../shared/dashboards';
 
 export interface AiDashboardFrameHandle {
@@ -25,30 +25,6 @@ function createChannelToken(): string {
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   }
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function findInlineScriptSyntaxError(html: string): string | null {
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const attrs = match[1] || '';
-    const body = (match[2] || '').trim();
-    if (!body) continue;
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    const typeMatch = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs);
-    if (typeMatch) {
-      const t = typeMatch[1].toLowerCase();
-      if (t !== 'text/javascript' && t !== 'application/javascript') continue;
-    }
-    try {
-      // Syntax-only validation; function body is never invoked
-      // eslint-disable-next-line no-new-func
-      new Function(body);
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-  }
-  return null;
 }
 
 function buildInjectedBootstrap(token: string, includeChartJs: boolean): string {
@@ -155,8 +131,11 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
   }
 
   window.addEventListener('error', function (e) {
-    var msg = (e && e.message ? e.message : 'Script error') +
-      (e && e.lineno ? ' (line ' + e.lineno + ')' : '');
+    if (!e) return;
+    if (e.target && e.target !== window && !e.message) return;
+    var rawMsg = e.message ? String(e.message) : '';
+    if (!rawMsg || /ResizeObserver loop/i.test(rawMsg)) return;
+    var msg = rawMsg + (e.lineno ? ' (line ' + e.lineno + ')' : '');
     reportError(msg);
   });
 
@@ -336,8 +315,7 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
 ${chartTag}`;
 }
 
-export const SANDBOX_CSP_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none';";
+export const SANDBOX_CSP_POLICY = AI_SANDBOX_CSP_POLICY;
 
 export function compileSandboxedHtml(rawHtml: string, token: string): string {
   const trimmed = rawHtml.trim();
@@ -376,6 +354,10 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       if (!htmlCode.trim()) return '';
       return compileSandboxedHtml(htmlCode, channelToken);
     }, [htmlCode, channelToken]);
+    const compiledDocRef = useRef(compiledDoc);
+    compiledDocRef.current = compiledDoc;
+    const mountedTokenRef = useRef<string | null>(null);
+    const lastErrorRef = useRef<string | null>(null);
 
     useImperativeHandle(
       ref,
@@ -398,9 +380,16 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
 
     const handledRequestsRef = useRef<Set<string>>(new Set());
 
-    // Synchronously validate HTML/JS syntax before iframe messages arrive
+    // Synchronously validate HTML structure without eval/new Function (strict parent CSP safe).
+    // Full JS syntax validation runs server-side via vm.Script; runtime/syntax errors inside the
+    // isolated sandbox frame report back via uno:runtime-error.
     useLayoutEffect(() => {
       handledRequestsRef.current.clear();
+      mountedTokenRef.current = null;
+      lastErrorRef.current = null;
+      inFlightRef.current = 0;
+      onLoadingChangeRef.current?.(false);
+
       const trimmed = htmlCode.trim();
       if (!trimmed) {
         onRuntimeErrorRef.current?.(null);
@@ -433,15 +422,8 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         );
         return;
       }
-      const syntaxErr = findInlineScriptSyntaxError(trimmed);
-      if (syntaxErr) {
-        onRuntimeErrorRef.current?.(
-          `Dashboard script syntax error (${syntaxErr}). Click "1-Click Auto-Fix" or "Restore Previous Version".`
-        );
-        return;
-      }
       onRuntimeErrorRef.current?.(null);
-    }, [htmlCode]);
+    }, [htmlCode, renderNonce]);
 
     // Push filter change event into live iframe without reloading the entire document
     const prevFilterVersionRef = useRef(filterVersion);
@@ -457,13 +439,25 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
       }
     }, [filterVersion, htmlCode]);
 
-    // Register message bridge synchronously during commit so early srcDoc postMessages are never missed
+    // Register message bridge synchronously during commit so early sandbox-ready / postMessages are never missed
     useLayoutEffect(() => {
       const handleMessage = async (event: MessageEvent) => {
         if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
         const msg = event.data;
         const activeToken = channelTokenRef.current;
         if (!msg || typeof msg !== 'object' || msg.token !== activeToken) return;
+
+        if (msg.type === 'uno:sandbox-ready') {
+          if (mountedTokenRef.current === activeToken) return;
+          const doc = compiledDocRef.current;
+          if (!doc) return;
+          mountedTokenRef.current = activeToken;
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'uno:sandbox-mount', token: activeToken, html: doc },
+            '*'
+          );
+          return;
+        }
 
         if (msg.type === 'uno:runtime-error') {
           if (typeof msg.ackId === 'string') {
@@ -472,7 +466,10 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
               '*'
             );
           }
-          onRuntimeErrorRef.current?.(String(msg.message || 'Dashboard script error'));
+          const errMsg = String(msg.message || 'Dashboard script error');
+          if (lastErrorRef.current === errMsg) return;
+          lastErrorRef.current = errMsg;
+          onRuntimeErrorRef.current?.(errMsg);
           return;
         }
 
@@ -516,6 +513,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
           onLoadingChangeRef.current?.(true);
           try {
             const data = await onSdkQueryRef.current(msg.payload as AiSdkQueryRequest);
+            if (channelTokenRef.current !== activeToken) return;
             iframeRef.current?.contentWindow?.postMessage(
               {
                 type: 'uno:sdk-response',
@@ -527,6 +525,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
               '*'
             );
           } catch (err) {
+            if (channelTokenRef.current !== activeToken) return;
             const errMsg = err instanceof Error ? err.message : String(err);
             onRuntimeErrorRef.current?.(`Live data query failed: ${errMsg}`);
             iframeRef.current?.contentWindow?.postMessage(
@@ -540,9 +539,11 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
               '*'
             );
           } finally {
-            inFlightRef.current = Math.max(0, inFlightRef.current - 1);
-            if (inFlightRef.current === 0) {
-              onLoadingChangeRef.current?.(false);
+            if (channelTokenRef.current === activeToken) {
+              inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+              if (inFlightRef.current === 0) {
+                onLoadingChangeRef.current?.(false);
+              }
             }
           }
         }
@@ -566,7 +567,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         ref={iframeRef}
         title={title || 'AI Dashboard Preview'}
         sandbox="allow-scripts allow-modals"
-        srcDoc={compiledDoc}
+        src={`/api/ai-sandbox-host?t=${channelToken}`}
         style={{
           width: '100%',
           height: '100%',

@@ -312,7 +312,7 @@ describe('UNO Data P0 Security Hardening', () => {
     expect(() => normalizeStoreUrl('http://postgres.railway.internal')).toThrow(/private or internal/i);
   });
 
-  it('injects strict connect-src none CSP into sandboxed AI dashboard HTML', () => {
+  it('serves isolated sandbox CSP on /api/ai-sandbox-host while keeping strict script-src self on main app', async () => {
     const compiled = compileSandboxedHtml(
       '<!DOCTYPE html><html><head><title>Deck</title></head><body><script>UNO.reportData()</script></body></html>',
       'tok123'
@@ -321,6 +321,26 @@ describe('UNO Data P0 Security Hardening', () => {
     expect(compiled).toContain("connect-src 'none'");
     expect(compiled).toContain("form-action 'none'");
     expect(SANDBOX_CSP_POLICY).toContain("default-src 'none'");
+
+    const sandboxRes = await request(app).get('/api/ai-sandbox-host?t=0123456789abcdef01234567');
+    expect(sandboxRes.status).toBe(200);
+    expect(sandboxRes.headers['content-type']).toMatch(/text\/html/i);
+    expect(sandboxRes.headers['cache-control']).toBe('no-store');
+    expect(sandboxRes.headers['referrer-policy']).toBe('no-referrer');
+    expect(sandboxRes.headers['x-frame-options']).toBe('SAMEORIGIN');
+    const sandboxCsp = String(sandboxRes.headers['content-security-policy'] || '');
+    expect(sandboxCsp).toContain("script-src 'unsafe-inline' https://cdn.jsdelivr.net");
+    expect(sandboxCsp).toContain("connect-src 'none'");
+    expect(sandboxCsp).toContain("frame-ancestors 'self'");
+    expect(sandboxCsp).not.toContain("'unsafe-eval'");
+    expect(sandboxRes.text).toContain('uno:sandbox-ready');
+    expect(sandboxRes.text).toContain('uno:sandbox-mount');
+
+    const mainRes = await request(app).get('/privacy');
+    const mainCsp = String(mainRes.headers['content-security-policy'] || '');
+    expect(mainCsp).toContain("script-src 'self'");
+    expect(mainCsp).not.toContain("script-src 'self' 'unsafe-inline'");
+    expect(mainCsp).not.toContain("'unsafe-eval'");
   });
 
   it('rate-limits brute-force admin login, sets security headers, supports scrypt passcodes, and aligns /privacy policy', async () => {

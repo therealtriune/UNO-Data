@@ -1,5 +1,8 @@
 export type DashboardRenderMode = 'studio_widgets' | 'ai_html';
 
+export const AI_SANDBOX_CSP_POLICY =
+  "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none';";
+
 export type LlmProviderId =
   | 'openai'
   | 'anthropic'
