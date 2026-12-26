@@ -196,3 +196,33 @@ export interface AiSdkQueryRequest {
   reportingCurrency?: string;
   minSpend?: number;
 }
+
+/**
+ * Bodies of the inline scripts in a report, without external or empty ones.
+ * Scans forward once, so a malformed document cannot make it slow.
+ */
+export function extractInlineScripts(html: string): string[] {
+  const bodies: string[] = [];
+  const open = /<script\b/gi;
+  const close = /<\/script/gi;
+  while (open.exec(html)) {
+    const tagEnd = html.indexOf('>', open.lastIndex);
+    if (tagEnd === -1) break;
+    close.lastIndex = tagEnd + 1;
+    const end = close.exec(html);
+    if (!end) break;
+    const attrs = html.slice(open.lastIndex, tagEnd);
+    const body = html.slice(tagEnd + 1, end.index).trim();
+    if (body && !/\bsrc\s*=/i.test(attrs)) bodies.push(body);
+    open.lastIndex = close.lastIndex;
+  }
+  return bodies;
+}
+
+/**
+ * True when an inline script refers to window.UNO in any form, including UNO?.reportData(),
+ * destructuring and aliases. The server and the report frame share this check.
+ */
+export function usesLiveUnoSdk(html: string): boolean {
+  return /\bUNO\b/.test(extractInlineScripts(html).join('\n'));
+}
