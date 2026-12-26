@@ -268,6 +268,8 @@ describe('Looker Studio Community Connector & Windsor Field Compatibility', () =
         scope: 'mcp:read mcp:write',
       });
     expect(consent.status).toBe(200);
+    expect(String(consent.headers['content-security-policy'] || '')).toContain('form-action');
+    expect(String(consent.headers['content-security-policy'] || '')).toContain('https://script.google.com');
     expect(consent.text).toContain('Looker Studio is asking to read your marketing data');
     expect(consent.text).not.toContain('Read &amp; Write');
 

@@ -4,6 +4,7 @@ import { signSessionToken, timingSafeStringEqual } from '../crypto.js';
 import { DEFAULT_WORKSPACE_ID } from '../db/auth-repository.js';
 import { isBuiltInLookerClient, verifyPkceS256 } from '../db/mcp-oauth-repository.js';
 import type { Repository } from '../db/repository.js';
+import { buildMainCspHeader } from '../middleware/security.js';
 import { requireAdminOrOwner, resolveRequestAuth } from './auth.js';
 
 const USER_COOKIE_NAME = 'uno_user_session';
@@ -519,6 +520,18 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
           return `<option value="${escapeHtml(w.id)}"${selected}>${escapeHtml(w.name)} (${escapeHtml(roleNote)})</option>`;
         })
         .join('');
+
+      // Allow Chrome/Safari/Firefox form-action redirect to the validated OAuth callback origin or native scheme
+      try {
+        const parsedCb = new URL(redirectUri);
+        const target =
+          parsedCb.protocol === 'https:' || parsedCb.protocol === 'http:'
+            ? parsedCb.origin
+            : parsedCb.protocol;
+        res.setHeader('Content-Security-Policy', buildMainCspHeader({ extraFormAction: [target] }));
+      } catch {
+        // Default CSP already includes https://script.google.com
+      }
 
       return res.status(200).type('html').send(
         renderOAuthPage(

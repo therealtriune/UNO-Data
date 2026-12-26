@@ -13,7 +13,16 @@ export function requestCorrelationMiddleware(req: Request, res: Response, next: 
 }
 
 /** Strict Content-Security-Policy for the main Vite React SPA (AI dashboards execute in the isolated /api/ai-sandbox-host frame). */
-export function buildMainCspHeader(): string {
+export function buildMainCspHeader(options?: { extraFormAction?: string[] }): string {
+  const formActionSources = new Set([
+    "'self'",
+    'https://accounts.google.com',
+    'https://login.salesforce.com',
+    'https://script.google.com',
+  ]);
+  for (const src of options?.extraFormAction || []) {
+    if (src && !/[;\s'"]/.test(src)) formActionSources.add(src);
+  }
   return [
     "default-src 'self'",
     "script-src 'self'",
@@ -25,7 +34,7 @@ export function buildMainCspHeader(): string {
     "frame-ancestors 'self'",
     "base-uri 'none'",
     "object-src 'none'",
-    "form-action 'self' https://accounts.google.com https://login.salesforce.com",
+    `form-action ${Array.from(formActionSources).join(' ')}`,
   ].join('; ');
 }
 
