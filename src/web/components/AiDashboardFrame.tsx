@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AI_SANDBOX_CSP_POLICY, type AiSdkQueryRequest } from '../../shared/ai-dashboards';
+import { AI_SANDBOX_CSP_POLICY, usesLiveUnoSdk, type AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardLayoutMode } from '../../shared/dashboards';
 
 export interface AiDashboardFrameHandle {
@@ -457,20 +457,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         );
         return;
       }
-      // Extract inline script bodies to check for any window.UNO reference (supports UNO., UNO?., const uno = window.UNO, destructuring, etc.)
-      const inlineBodies: string[] = [];
-      const scriptScanRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-      let m: RegExpExecArray | null;
-      while ((m = scriptScanRe.exec(trimmed)) !== null) {
-        const attrs = m[1] || '';
-        const body = (m[2] || '').trim();
-        if (body && !/\bsrc\s*=/i.test(attrs)) {
-          inlineBodies.push(body);
-        }
-      }
-      const combinedInlineJs = inlineBodies.join('\n');
-      const usesUno = /\bUNO\b|['"]UNO['"]/.test(combinedInlineJs);
-      if (inlineBodies.length === 0 || !usesUno) {
+      if (!usesLiveUnoSdk(trimmed)) {
         onRuntimeErrorRef.current?.(
           'This report is missing its live window.UNO data script. Click "1-Click Auto-Fix with AI" to connect it to live data.'
         );

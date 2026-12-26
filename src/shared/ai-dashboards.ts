@@ -196,3 +196,23 @@ export interface AiSdkQueryRequest {
   reportingCurrency?: string;
   minSpend?: number;
 }
+
+/** Bodies of the inline scripts in a report, without external or empty ones. */
+export function extractInlineScripts(html: string): string[] {
+  const bodies: string[] = [];
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const body = match[2].trim();
+    if (body && !/\bsrc\s*=/i.test(match[1])) bodies.push(body);
+  }
+  return bodies;
+}
+
+/**
+ * True when an inline script refers to window.UNO in any form, including UNO?.reportData(),
+ * destructuring and aliases. The server and the report frame share this check.
+ */
+export function usesLiveUnoSdk(html: string): boolean {
+  return /\bUNO\b/.test(extractInlineScripts(html).join('\n'));
+}

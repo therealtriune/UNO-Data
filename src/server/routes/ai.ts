@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   LLM_PROVIDER_MAP,
   LLM_PROVIDER_PRESETS,
+  usesLiveUnoSdk,
   type AiChatMessage,
   type AiDashboardVersion,
   type LlmProviderId,
@@ -25,6 +26,7 @@ import {
   extractPatchBlocks,
   findInlineScriptSyntaxError,
   generateLlmCompletion,
+  hasPatchMarkers,
   isHtmlReplyIncomplete,
   restoreInlineDataImages,
   stitchContinuationText,
@@ -33,6 +35,7 @@ import {
   validateDashboardHtml,
   validateLlmBaseUrl,
   type LlmChatInputMessage,
+  type LlmCompletionResult,
 } from '../services/llm-client.js';
 import {
   completeChatGptOAuthSession,
@@ -641,11 +644,7 @@ try {
         const rawBaseHtml = (d.currentHtml !== undefined ? d.currentHtml : dashboard.htmlCode).trim();
         // Only reuse baseHtml if it is a complete, live-wired HTML document (prevents carrying forward a truncated skeleton!)
         const hasValidLiveScript =
-          rawBaseHtml.length > 0 &&
-          /<script\b/i.test(rawBaseHtml) &&
-          /<\/script>/i.test(rawBaseHtml) &&
-          /\bUNO\s*\./.test(rawBaseHtml) &&
-          !/```html/i.test(rawBaseHtml);
+          usesLiveUnoSdk(rawBaseHtml) && !/```html/i.test(rawBaseHtml) && !hasPatchMarkers(rawBaseHtml);
         // Replace ALL huge inlined data:image/... base64 URIs with compact placeholders before sending baseHtml to the LLM
         const strippedInline = hasValidLiveScript
           ? stripInlineDataImages(rawBaseHtml, activeLogoUrl, BRAND_LOGO_PLACEHOLDER)
@@ -761,63 +760,45 @@ try {
         let patchCount = 0;
 
         // Fast Path: apply surgical SEARCH / REPLACE patches directly to baseHtml!
-        const parsedPatches = baseHtml ? extractPatchBlocks(combinedText) : null;
-        if (baseHtml && parsedPatches && parsedPatches.patches.length > 0) {
-          onStage(`Applying ${parsedPatches.patches.length} surgical edit${parsedPatches.patches.length === 1 ? '' : 's'}…`);
-          const patchRes = applyHtmlPatches(baseHtml, parsedPatches.patches);
-          if (patchRes.applied > 0 && patchRes.failed === 0) {
-            const candidateHtml = restoreInlineDataImages(patchRes.html, strippedInline.replacements);
-            const syntaxErr = findInlineScriptSyntaxError(candidateHtml);
-            if (!syntaxErr) {
-              resolvedHtmlCode = candidateHtml;
-              resolvedSummary = parsedPatches.summary;
-              executionMode = 'patch';
-              patchCount = patchRes.applied;
-            } else {
-              // One fast self-healing patch retry if a script edit introduced a syntax error
-              onStage('Fixing script syntax in patch…');
-              const repairRes = await generateLlmCompletion(provider, {
-                systemPrompt,
-                messages: [
-                  ...messages,
-                  { role: 'assistant', content: combinedText },
-                  {
-                    role: 'user',
-                    content: `Applying your SEARCH/REPLACE patches produced a JavaScript SyntaxError: ${syntaxErr}. Return ONLY the corrected \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks against the original HTML so the script parses cleanly.`,
-                  },
-                ],
-                maxTokens: 12000,
-                temperature: 0.15,
-                appUrl: config.appUrl,
-                signal,
-              });
-              finalModel = repairRes.model || finalModel;
-              const repairedPatches = extractPatchBlocks(repairRes.text);
-              if (repairedPatches && repairedPatches.patches.length > 0) {
-                const retryPatch = applyHtmlPatches(baseHtml, repairedPatches.patches);
-                if (retryPatch.applied > 0 && retryPatch.failed === 0) {
-                  resolvedHtmlCode = restoreInlineDataImages(retryPatch.html, strippedInline.replacements);
-                  resolvedSummary = repairedPatches.summary;
-                  executionMode = 'patch';
-                  patchCount = retryPatch.applied;
-                } else {
-                  combinedText = repairRes.text;
-                }
-              } else {
-                combinedText = repairRes.text;
-              }
-            }
-          } else {
-            // If some SEARCH block didn't match cleanly, do 1 fast corrective retry
-            onStage('Refining edit match…');
-            const retryRes = await generateLlmCompletion(provider, {
+        // `problem` tells the model what to correct. `html` is set when the patches applied.
+        const tryPatchReply = (reply: LlmCompletionResult) => {
+          const parsed = extractPatchBlocks(reply.text);
+          if (!parsed) return null;
+          if (reply.truncated || parsed.incomplete || parsed.patches.length === 0) {
+            return {
+              problem: 'Your reply was cut off or had an unfinished SEARCH/REPLACE block, so none of it was applied.',
+            };
+          }
+          const patched = applyHtmlPatches(baseHtml, parsed.patches);
+          if (patched.failed > 0) {
+            return {
+              problem: `One or more SEARCH blocks did not match the current HTML verbatim (unmatched snippet: ${patched.failedSnippets[0] || 'unknown'}).`,
+            };
+          }
+          const html = restoreInlineDataImages(patched.html, strippedInline.replacements);
+          const syntaxErr = findInlineScriptSyntaxError(html);
+          return {
+            html,
+            summary: parsed.summary,
+            count: patched.applied,
+            problem: syntaxErr ? `Applying your patches produced a JavaScript SyntaxError: ${syntaxErr}.` : undefined,
+          };
+        };
+
+        let latestReply = completion;
+        if (baseHtml) {
+          onStage('Applying edits…');
+          let result = tryPatchReply(completion);
+          if (result?.problem) {
+            onStage('Refining edit…');
+            latestReply = await generateLlmCompletion(provider, {
               systemPrompt,
               messages: [
                 ...messages,
-                { role: 'assistant', content: combinedText },
+                { role: 'assistant', content: completion.text },
                 {
                   role: 'user',
-                  content: `One or more SEARCH blocks did not match the current HTML verbatim (unmatched snippet: ${patchRes.failedSnippets[0] || 'unknown'}). Return exact verbatim \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks copied directly from the current HTML (or a complete \`\`\`html document if easier).`,
+                  content: `${result.problem} Return ALL of the requested edits again as exact verbatim \`<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE\` blocks against the original HTML above (or a complete \`\`\`html document if easier).`,
                 },
               ],
               maxTokens: 16000,
@@ -826,27 +807,30 @@ try {
               signal,
               onProgress: (chars) => onStage(`Streaming refined edit (${formatKb(chars)})…`, chars),
             });
-            finalModel = retryRes.model || finalModel;
-            const retryPatches = extractPatchBlocks(retryRes.text);
-            if (retryPatches && retryPatches.patches.length > 0) {
-              const secondTry = applyHtmlPatches(baseHtml, retryPatches.patches);
-              if (secondTry.applied > 0 && secondTry.failed === 0) {
-                resolvedHtmlCode = restoreInlineDataImages(secondTry.html, strippedInline.replacements);
-                resolvedSummary = retryPatches.summary;
-                executionMode = 'patch';
-                patchCount = secondTry.applied;
-              } else {
-                combinedText = retryRes.text;
-              }
-            } else {
-              combinedText = retryRes.text;
+            finalModel = latestReply.model || finalModel;
+            combinedText = latestReply.text;
+            result = tryPatchReply(latestReply);
+            // Patch text is not a report, so it must never reach the full HTML path below
+            if (result && !result.html) {
+              throw new Error(
+                'The model could not apply this edit cleanly, so your previous report was kept intact. Please try again or describe the change in smaller steps.'
+              );
             }
+          }
+          // A remaining script error is repaired by the validation step below
+          if (result?.html) {
+            resolvedHtmlCode = result.html;
+            resolvedSummary = result.summary;
+            executionMode = 'patch';
+            patchCount = result.count;
           }
         }
 
         // Full HTML Path (new reports, explicit ground-up redesigns, or fallback if model returned full HTML)
         if (!resolvedHtmlCode) {
-          let stillTruncated = Boolean(completion.truncated) || isHtmlReplyIncomplete(combinedText);
+          const needsMore = (reply: LlmCompletionResult) =>
+            isHtmlReplyIncomplete(combinedText) || (Boolean(reply.truncated) && !/<\/html>/i.test(combinedText));
+          let stillTruncated = needsMore(latestReply);
 
           // Automatically continue seamlessly (up to 2 turns) if a rich multi-section dashboard hit max_tokens mid-output
           for (let cont = 0; cont < 2 && stillTruncated; cont += 1) {
@@ -871,12 +855,13 @@ try {
             });
             finalModel = nextPart.model || finalModel;
             combinedText = stitchContinuationText(combinedText, nextPart.text);
-            stillTruncated = Boolean(nextPart.truncated) || isHtmlReplyIncomplete(combinedText);
+            stillTruncated = needsMore(nextPart);
           }
 
           onStage('Validating script & saving live report…');
           const extracted = extractHtmlFromLlmResponse(combinedText, {
             truncated: stillTruncated,
+            requireFullDocument: Boolean(baseHtml),
           });
           resolvedHtmlCode = restoreInlineDataImages(extracted.htmlCode, strippedInline.replacements);
           resolvedSummary = extracted.summary;
@@ -908,18 +893,19 @@ try {
             finalModel = autoRepair.model || finalModel;
             const repairPatches = extractPatchBlocks(autoRepair.text);
             let candidateHtml = '';
-            if (repairPatches && repairPatches.patches.length > 0) {
+            if (repairPatches) {
               const patched = applyHtmlPatches(repairStripped.html, repairPatches.patches);
-              if (patched.applied > 0 && patched.failed === 0) {
-                candidateHtml = restoreInlineDataImages(patched.html, [
-                  ...repairStripped.replacements,
-                  ...strippedInline.replacements,
-                ]);
+              if (autoRepair.truncated || repairPatches.incomplete || patched.applied === 0 || patched.failed > 0) {
+                throw new Error('The repair patches did not apply.');
               }
-            }
-            if (!candidateHtml) {
+              candidateHtml = restoreInlineDataImages(patched.html, [
+                ...repairStripped.replacements,
+                ...strippedInline.replacements,
+              ]);
+            } else {
               const extractedRepair = extractHtmlFromLlmResponse(autoRepair.text, {
                 truncated: autoRepair.truncated,
+                requireFullDocument: true,
               });
               candidateHtml = restoreInlineDataImages(extractedRepair.htmlCode, [
                 ...repairStripped.replacements,

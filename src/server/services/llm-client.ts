@@ -2,6 +2,8 @@ import net from 'node:net';
 import vm from 'node:vm';
 import {
   LLM_PROVIDER_MAP,
+  extractInlineScripts,
+  usesLiveUnoSdk,
   type AiChatImageAttachment,
   type LlmAuthMode,
   type LlmProviderId,
@@ -328,7 +330,8 @@ async function generateChatGptResponsesStream(
   return {
     text,
     model: resolvedModel,
-    truncated,
+    // Only response.completed means success; a stream that just ends was cut off
+    truncated: truncated || !completed,
     usage: { inputTokens, outputTokens },
   };
 }
@@ -962,16 +965,19 @@ export async function discoverProviderModels(input: {
 /**
  * Extracts a standalone HTML document and a clean plain-text assistant summary
  * from an LLM response (handles ```html fences, bare <!DOCTYPE html>, or partial HTML).
+ * With `requireFullDocument`, a snippet is an error, so it cannot replace a whole existing report.
  */
 export function extractHtmlFromLlmResponse(
   rawText: string,
-  options?: { truncated?: boolean }
+  options?: { truncated?: boolean; requireFullDocument?: boolean }
 ): ExtractedDashboardOutput {
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error('The model returned an empty response. Please try again.');
   }
 
+  const snippetError =
+    'The model returned part of a report instead of the full HTML document, so your previous report was kept intact. Please try again.';
   let htmlCode = '';
   let summary = '';
 
@@ -1007,7 +1013,14 @@ export function extractHtmlFromLlmResponse(
         );
       }
 
+      if (hasPatchMarkers(trimmed)) {
+        throw new Error(
+          'The model returned edit instructions instead of a full report, so your previous report was kept intact. Please try again.'
+        );
+      }
+
       if (/<(?:div|main|section|header|style|script|article)\b/i.test(trimmed)) {
+        if (options?.requireFullDocument) throw new Error(snippetError);
         // 3. Fragment HTML fallback — wrap cleanly in a document shell
         htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${trimmed}\n</body>\n</html>`;
         summary = 'Generated live HTML dashboard.';
@@ -1036,6 +1049,7 @@ export function extractHtmlFromLlmResponse(
 
   // Ensure document shell if model returned a partial snippet inside ```html
   if (!/<html[\s>]/i.test(htmlCode)) {
+    if (options?.requireFullDocument) throw new Error(snippetError);
     htmlCode = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>\n<body>\n${htmlCode}\n</body>\n</html>`;
   }
 
@@ -1207,20 +1221,13 @@ export function validateDashboardHtml(html: string): string | null {
   if (openScripts > closeScripts) {
     return 'Generated HTML was cut off inside a <script> block before </script>.';
   }
-  const inlineBodies: string[] = [];
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(trimmed)) !== null) {
-    const attrs = match[1] || '';
-    const body = (match[2] || '').trim();
-    if (body && !/\bsrc\s*=/i.test(attrs)) {
-      inlineBodies.push(body);
-    }
+  if (hasPatchMarkers(trimmed)) {
+    return 'Generated HTML contains leftover SEARCH/REPLACE edit markers.';
   }
-  if (inlineBodies.length === 0) {
+  if (extractInlineScripts(trimmed).length === 0) {
     return 'Generated HTML has no inline <script> body to load live UNO Data.';
   }
-  if (!/\bUNO\b|['"]UNO['"]/.test(inlineBodies.join('\n'))) {
+  if (!usesLiveUnoSdk(trimmed)) {
     return 'Generated HTML script never calls window.UNO (for example UNO.reportData()).';
   }
   const syntaxErr = findInlineScriptSyntaxError(trimmed);
@@ -1235,32 +1242,61 @@ export interface HtmlPatchBlock {
   replace: string;
 }
 
+const PATCH_START = /<{5,9}\s*SEARCH\s*$/;
+const PATCH_DIVIDER = /^={5,9}\s*$/;
+const PATCH_END = /^\s*>{5,9}\s*REPLACE\b/;
+
+/** True when text holds SEARCH / REPLACE markers, which never belong in a saved report. */
+export function hasPatchMarkers(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => PATCH_START.test(line) || PATCH_END.test(line));
+}
+
 /**
  * Extracts surgical SEARCH / REPLACE diff blocks from an LLM edit reply.
  * Returns null if the reply does not contain any SEARCH / REPLACE blocks.
+ * `incomplete` means a block was cut off or malformed, so applying the rest would lose an edit.
  */
 export function extractPatchBlocks(rawText: string): {
   patches: HtmlPatchBlock[];
   summary: string;
+  incomplete: boolean;
 } | null {
-  const normalized = rawText.replace(/\r\n/g, '\n');
-  const blockRegex = /<{5,9}\s*SEARCH\s*\n([\s\S]*?)\n={5,9}\s*\n([\s\S]*?)\n>{5,9}\s*REPLACE/g;
+  if (!hasPatchMarkers(rawText)) return null;
+
   const patches: HtmlPatchBlock[] = [];
-  let summarySource = normalized;
-  let match: RegExpExecArray | null;
+  const outside: string[] = [];
+  let section: 'outside' | 'search' | 'replace' = 'outside';
+  let search: string[] = [];
+  let replace: string[] = [];
+  let incomplete = false;
 
-  while ((match = blockRegex.exec(normalized)) !== null) {
-    const search = match[1];
-    const replace = match[2];
-    if (search.trim().length > 0) {
-      patches.push({ search, replace });
+  for (const line of rawText.replace(/\r\n/g, '\n').split('\n')) {
+    if (PATCH_START.test(line)) {
+      if (section !== 'outside') incomplete = true;
+      section = 'search';
+      search = [];
+      replace = [];
+    } else if (section === 'search' && PATCH_DIVIDER.test(line)) {
+      section = 'replace';
+    } else if (PATCH_END.test(line)) {
+      if (section === 'replace' && search.join('').trim()) {
+        patches.push({ search: search.join('\n'), replace: replace.join('\n') });
+      } else {
+        incomplete = true;
+      }
+      section = 'outside';
+    } else if (section === 'search') {
+      search.push(line);
+    } else if (section === 'replace') {
+      replace.push(line);
+    } else {
+      outside.push(line);
     }
-    summarySource = summarySource.replace(match[0], '');
   }
+  if (section !== 'outside') incomplete = true;
 
-  if (patches.length === 0) return null;
-
-  const cleanSummary = summarySource
+  const cleanSummary = outside
+    .join('\n')
     .replace(/```[a-z]*\s*```/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/\n{3,}/g, '\n\n')
@@ -1270,6 +1306,7 @@ export function extractPatchBlocks(rawText: string): {
   return {
     patches,
     summary: cleanSummary || `Applied ${patches.length} targeted update${patches.length === 1 ? '' : 's'} to the report.`,
+    incomplete,
   };
 }
 
