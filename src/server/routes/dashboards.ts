@@ -103,8 +103,8 @@ const createDashboardSchema = z.object({
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
   htmlCode: z.string().max(2_000_000).optional(),
-  theme: z.record(z.unknown()).optional(),
-  pages: z.array(z.record(z.unknown())).optional(),
+  theme: z.record(z.string(), z.unknown()).optional(),
+  pages: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 const updateDashboardSchema = z.object({
@@ -116,12 +116,12 @@ const updateDashboardSchema = z.object({
   layoutMode: z.enum(['landscape_16_9', 'portrait_letter']).optional(),
   renderMode: z.enum(['studio_widgets', 'ai_html']).optional(),
   htmlCode: z.string().max(2_000_000).optional(),
-  chatHistory: z.array(z.record(z.unknown())).max(60).optional(),
-  versions: z.array(z.record(z.unknown())).max(30).optional(),
+  chatHistory: z.array(z.record(z.string(), z.unknown())).max(60).optional(),
+  versions: z.array(z.record(z.string(), z.unknown())).max(30).optional(),
   isPublicLink: z.boolean().optional(),
   passcode: z.string().max(80).nullable().optional(),
-  theme: z.record(z.unknown()).optional(),
-  pages: z.array(z.record(z.unknown())).optional(),
+  theme: z.record(z.string(), z.unknown()).optional(),
+  pages: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 const optStr = (maxLen?: number) =>

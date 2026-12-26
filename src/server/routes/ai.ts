@@ -126,7 +126,7 @@ const generateSchema = z
     prompt: z.string().max(8000).default(''),
     providerId: z.string().optional(),
     currentHtml: z.string().max(2_000_000).optional(),
-    brandTheme: z.record(z.unknown()).optional(),
+    brandTheme: z.record(z.string(), z.unknown()).optional(),
     runtimeError: z.string().max(2000).optional(),
     images: z.array(chatImageSchema).max(4).optional(),
     async: z.boolean().optional(),
@@ -139,7 +139,7 @@ const promptPackSchema = z.object({
   dashboardId: z.string().min(1),
   prompt: z.string().max(4000).optional(),
   includeCurrentHtml: z.boolean().optional(),
-  brandTheme: z.record(z.unknown()).optional(),
+  brandTheme: z.record(z.string(), z.unknown()).optional(),
 });
 
 const MAX_STORED_VERSIONS = 20;

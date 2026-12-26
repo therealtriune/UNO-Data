@@ -18,7 +18,7 @@ const createManualSchema = z.object({
   includeBreakdowns: z.boolean().optional(),
   currency: z.string().max(8).optional(),
   lookbackDays: z.number().int().min(1).max(1095).optional(),
-  credentials: z.record(z.unknown()).optional(),
+  credentials: z.record(z.string(), z.unknown()).optional(),
   syncNow: z.boolean().optional(),
   background: z.boolean().optional(),
 });

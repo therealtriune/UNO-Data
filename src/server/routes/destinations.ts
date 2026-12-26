@@ -14,8 +14,8 @@ import { auditFromRequest, recordAuditEvent } from '../services/audit-service.js
 const createDestSchema = z.object({
   type: z.enum(['google_sheets', 'postgres', 'bigquery', 'looker_studio']),
   name: z.string().min(1).max(120),
-  publicConfig: z.record(z.unknown()).default({}),
-  secretConfig: z.record(z.unknown()).default({}),
+  publicConfig: z.record(z.string(), z.unknown()).default({}),
+  secretConfig: z.record(z.string(), z.unknown()).default({}),
   sourceFilter: z.array(z.string()).default([]),
   datePreset: z
     .enum(['today', 'yesterday', 'last_7d', 'last_14d', 'last_30d', 'last_90d', 'this_month', 'last_month', 'this_year', 'last_12m', 'last_year', 'all_time'])
