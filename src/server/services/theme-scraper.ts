@@ -469,12 +469,15 @@ function buildHarmoniousPalette(
 // HTML & CSS Helpers
 // -----------------------------------------------------------------------------
 
+const SAFE_RASTER_DATA_URI_RE =
+  /^data:image\/(?:png|jpe?g|webp|avif|x-icon|vnd\.microsoft\.icon|bmp)(?:;charset=[^;,]+)?(?:;base64)?,/i;
+
 function resolveAssetUrl(raw: string | null | undefined, baseUrl: URL): string | null {
   if (!raw) return null;
   const cleaned = raw.trim().replace(/^['"]|['"]$/g, '');
-  if (!cleaned || cleaned.startsWith('data:image/gif') || cleaned.startsWith('javascript:')) return null;
-  if (cleaned.startsWith('data:image/')) {
-    return cleaned.length <= 250_000 ? cleaned : null;
+  if (!cleaned) return null;
+  if (/^data:/i.test(cleaned)) {
+    return SAFE_RASTER_DATA_URI_RE.test(cleaned) && cleaned.length <= 250_000 ? cleaned : null;
   }
   try {
     const resolved = new URL(cleaned, baseUrl);
@@ -658,9 +661,17 @@ function extractJsonLdInfo(html: string, baseUrl: URL): { logos: string[]; names
 // Inline SVG Logo Serializer
 // -----------------------------------------------------------------------------
 
+const UNSAFE_SVG_PATTERN =
+  /<\s*(?:script|foreignobject|iframe|object|embed|applet|meta|link|base)\b|[\s/]+on[a-z]+\s*=|(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/html|application\/xhtml)/i;
+
+function hasUnsafeSvgContent(svg: string): boolean {
+  return UNSAFE_SVG_PATTERN.test(svg);
+}
+
 function inlineSvgToDataUri(svgRaw: string, fallbackInkHex: string): string | null {
   const trimmed = svgRaw.trim();
   if (!trimmed.toLowerCase().startsWith('<svg') || trimmed.length > 90_000) return null;
+  if (hasUnsafeSvgContent(trimmed)) return null;
 
   const openTagMatch = /^<svg\b[^>]*>/i.exec(trimmed);
   if (!openTagMatch) return null;
@@ -681,10 +692,7 @@ function inlineSvgToDataUri(svgRaw: string, fallbackInkHex: string): string | nu
   const onlyUseRef = /<use\b/i.test(trimmed) && !/<(?:path|rect|circle|polygon|text)\b/i.test(trimmed);
   if (!hasPrimitives || onlyUseRef) return null;
 
-  let normalized = trimmed
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
-    .replace(/currentColor/gi, fallbackInkHex);
+  let normalized = trimmed.replace(/currentColor/gi, fallbackInkHex);
 
   if (!/xmlns\s*=/i.test(openTag)) {
     normalized = normalized.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
@@ -1921,8 +1929,9 @@ async function fetchImageBuffer(
     const buf = Buffer.from(ab);
 
     if (mime === 'image/svg+xml') {
-      const preview = buf.slice(0, 512).toString('utf-8').toLowerCase();
-      if (!preview.includes('<svg')) return null;
+      const svgText = buf.toString('utf-8');
+      if (!svgText.slice(0, 512).toLowerCase().includes('<svg')) return null;
+      if (hasUnsafeSvgContent(svgText)) return null;
     } else {
       const preview = buf.slice(0, 64).toString('utf-8').trim().toLowerCase();
       if (preview.startsWith('<!doctype') || preview.startsWith('<html')) return null;

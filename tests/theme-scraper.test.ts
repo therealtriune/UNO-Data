@@ -148,4 +148,37 @@ describe('Website brand theme scraper', () => {
     expect(res.theme.palette.length).toBe(6);
     expect(res.theme.palette[0]).toBe('#C80000');
   });
+
+  it('rejects inline SVG logos containing active content and unsafe asset URL schemes', () => {
+    const url = new URL('https://examplebrand.com/');
+    const htmlWithUnsafeSvgs = `
+      <html>
+        <head><title>Example Brand</title></head>
+        <body>
+          <header>
+            <img class="site-logo" src="JAVASCRIPT:alert(1)" alt="Bad scheme" />
+            <img class="site-logo" src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+" alt="Bad data svg" />
+            <svg class="brand-logo" viewBox="0 0 120 32" width="120" height="32">
+              <rect width="28" height="28" fill="#112233" />
+              <script>alert(1)</script>
+            </svg>
+            <svg class="brand-logo" viewBox="0 0 120 32" width="120" height="32" onclick="alert(1)">
+              <path d="M10 10 L40 20" stroke="#112233" />
+            </svg>
+            <svg class="brand-logo" viewBox="0 0 120 32" width="120" height="32">
+              <rect width="28" height="28" fill="#112233" />
+              <foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>
+            </svg>
+            <svg class="brand-logo" viewBox="0 0 120 32" width="120" height="32">
+              <a href="JaVaScRiPt:alert(1)"><path d="M10 10 L40 20" stroke="#112233" /></a>
+            </svg>
+          </header>
+        </body>
+      </html>
+    `;
+
+    const res = synthesizeThemeFromSource({ url, html: htmlWithUnsafeSvgs, stylesheets: [] });
+    expect(res.meta.logoUrl).toBeNull();
+    expect(res.theme.logoUrl).toBeUndefined();
+  });
 });

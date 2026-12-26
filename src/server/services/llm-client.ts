@@ -459,7 +459,7 @@ export async function generateLlmCompletion(
         anthropicBody.output_config = { effort: 'low' };
       }
 
-      const res = await fetch(`${baseUrl}/messages`, {
+      const res = await safeFetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -468,6 +468,9 @@ export async function generateLlmCompletion(
         },
         body: JSON.stringify(anthropicBody),
         signal: controller.signal,
+        requireHttps: true,
+        disallowIpLiterals: true,
+        maxRedirects: 2,
       });
 
       if (!res.ok) {
@@ -570,7 +573,7 @@ export async function generateLlmCompletion(
 
     if (provider.provider === 'gemini') {
       const endpoint = `${baseUrl}/models/${encodeURIComponent(provider.model)}:generateContent`;
-      const res = await fetch(endpoint, {
+      const res = await safeFetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -606,6 +609,9 @@ export async function generateLlmCompletion(
           },
         }),
         signal: controller.signal,
+        requireHttps: true,
+        disallowIpLiterals: true,
+        maxRedirects: 2,
       });
       const bodyText = await res.text();
       if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
@@ -845,12 +851,15 @@ export async function discoverProviderModels(input: {
 
   try {
     if (input.provider === 'anthropic') {
-      const res = await fetch(`${baseUrl}/models?limit=100`, {
+      const res = await safeFetch(`${baseUrl}/models?limit=100`, {
         headers: {
           'x-api-key': apiKey,
           'anthropic-version': '2023-06-01',
         },
         signal: controller.signal,
+        requireHttps: true,
+        disallowIpLiterals: true,
+        maxRedirects: 2,
       });
       const bodyText = await res.text();
       if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));
@@ -867,11 +876,14 @@ export async function discoverProviderModels(input: {
     }
 
     if (input.provider === 'gemini') {
-      const res = await fetch(`${baseUrl}/models?pageSize=100`, {
+      const res = await safeFetch(`${baseUrl}/models?pageSize=100`, {
         headers: {
           'x-goog-api-key': apiKey,
         },
         signal: controller.signal,
+        requireHttps: true,
+        disallowIpLiterals: true,
+        maxRedirects: 2,
       });
       const bodyText = await res.text();
       if (!res.ok) throw new Error(parseProviderError(res.status, bodyText));

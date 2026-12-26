@@ -244,6 +244,8 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
         currentHeaders = new Headers(currentHeaders);
         currentHeaders.delete('authorization');
         currentHeaders.delete('cookie');
+        currentHeaders.delete('x-api-key');
+        currentHeaders.delete('x-goog-api-key');
       }
 
       currentUrl = nextUrl;

@@ -272,10 +272,16 @@ describe('UNO Data P0 Security Hardening', () => {
       })
     ).rejects.toThrow(/private or internal/i);
 
-    // Cross-origin redirect strips Authorization header
+    // Cross-origin redirect strips Authorization and provider API key headers
     let capturedAuthHeader: string | null = 'not-called';
+    let capturedAnthropicKey: string | null = 'not-called';
+    let capturedGeminiKey: string | null = 'not-called';
     await safeFetch('https://origin-a.example.com/start', {
-      headers: { Authorization: 'Bearer top-secret' },
+      headers: {
+        Authorization: 'Bearer top-secret',
+        'x-api-key': 'sk-ant-secret',
+        'x-goog-api-key': 'goog-secret',
+      },
       lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
       fetchFn: async (url, init) => {
         if (String(url).startsWith('https://origin-a.example.com')) {
@@ -284,11 +290,16 @@ describe('UNO Data P0 Security Hardening', () => {
             headers: { location: 'https://origin-b.example.com/target' },
           });
         }
-        capturedAuthHeader = new Headers(init?.headers).get('authorization');
+        const h = new Headers(init?.headers);
+        capturedAuthHeader = h.get('authorization');
+        capturedAnthropicKey = h.get('x-api-key');
+        capturedGeminiKey = h.get('x-goog-api-key');
         return new Response('ok', { status: 200 });
       },
     });
     expect(capturedAuthHeader).toBeNull();
+    expect(capturedAnthropicKey).toBeNull();
+    expect(capturedGeminiKey).toBeNull();
 
     // Shopify & WooCommerce domain guards
     expect(validateShopifyDomain('https://uno-shop.myshopify.com/admin')).toBe('uno-shop.myshopify.com');
