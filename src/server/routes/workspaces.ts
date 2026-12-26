@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { WorkspaceRole } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
+import { auditFromRequest, listAuditLogs, recordAuditEvent } from '../services/audit-service.js';
 import { sendWorkspaceInviteEmail } from '../services/email-service.js';
 import {
   buildAuthStatus,
@@ -10,6 +11,14 @@ import {
   requireAuth,
   requireNonClient,
 } from './auth.js';
+
+const securityPolicySchema = z.object({
+  requireMfaForAdmins: z.boolean().optional(),
+  allowExternalAi: z.boolean().optional(),
+  allowMcpAccess: z.boolean().optional(),
+  allowQueryApiKey: z.boolean().optional(),
+  allowedEmailDomains: z.array(z.string().trim().max(120)).max(25).optional(),
+});
 
 const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required').max(120),
@@ -23,6 +32,7 @@ const updateWorkspaceSchema = z.object({
   brandColor: z.string().trim().max(24).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
   themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
+  securityPolicy: securityPolicySchema.optional(),
 });
 
 const inviteSchema = z.object({
@@ -79,6 +89,16 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
         await repo.auth.updateSessionWorkspace(auth.sessionId, workspace.id);
       }
 
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'workspace.created', {
+          workspaceId: workspace.id,
+          targetType: 'workspace',
+          targetId: workspace.id,
+          metadata: { name: workspace.name },
+        })
+      );
+
       const status = await buildAuthStatus(req, repo, config);
       return res.status(201).json({ workspace, auth: status });
     } catch (err) {
@@ -94,9 +114,37 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       }
       const updated = await repo.auth.updateWorkspace(req.auth!.workspaceId, parsed.data);
       if (!updated) return res.status(404).json({ error: 'Workspace not found' });
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, parsed.data.securityPolicy ? 'workspace.policy_updated' : 'workspace.updated', {
+          targetType: 'workspace',
+          targetId: req.auth!.workspaceId,
+          metadata: {
+            fields: Object.keys(parsed.data),
+            ...(parsed.data.securityPolicy ? { securityPolicy: parsed.data.securityPolicy } : {}),
+          },
+        })
+      );
       return res.json({ workspace: updated });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update workspace' });
+    }
+  });
+
+  router.get('/current/audit-logs', requireAdminOrOwner(), async (req, res) => {
+    try {
+      const limit = Number(req.query.limit || 100);
+      const offset = Number(req.query.offset || 0);
+      const actionPrefix = typeof req.query.action === 'string' ? req.query.action : undefined;
+      const logs = await listAuditLogs(repo.db, {
+        workspaceId: req.auth!.workspaceId,
+        limit,
+        offset,
+        actionPrefix,
+      });
+      return res.json({ logs });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load audit logs' });
     }
   });
 

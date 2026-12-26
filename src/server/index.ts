@@ -34,7 +34,8 @@ async function main() {
     console.log(`[uno-data] Server running on http://0.0.0.0:${config.port} (db=${db.driver})`);
     console.log(`[uno-data] Public URL: ${config.appUrl}`);
     if (defaultKey.created && defaultKey.rawKey) {
-      console.log(`[uno-data] Created initial Windsor API key: ${defaultKey.rawKey}`);
+      const prefix = defaultKey.rawKey.slice(0, 12);
+      console.log(`[uno-data] Created initial Windsor API key (prefix: ${prefix}...). View or rotate it in Settings -> API Keys.`);
     }
     if (!config.encryptionKey) {
       console.warn('[uno-data] Warning: ENCRYPTION_KEY is not set; using local dev key in ./data/.dev-encryption-key');

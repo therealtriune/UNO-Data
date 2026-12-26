@@ -334,18 +334,18 @@ const MCP_RESOURCES = [
   },
 ];
 
-function extractApiKey(req: Request): string | null {
+function extractApiKey(req: Request): { value: string; fromQuery: boolean } | null {
   const auth = req.headers.authorization;
   if (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')) {
     const token = auth.slice(7).trim();
-    if (token) return token;
+    if (token) return { value: token, fromQuery: false };
   }
   const headerKey = req.headers['x-api-key'];
   if (typeof headerKey === 'string' && headerKey.trim()) {
-    return headerKey.trim();
+    return { value: headerKey.trim(), fromQuery: false };
   }
   if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
-    return req.query.api_key.trim();
+    return { value: req.query.api_key.trim(), fromQuery: true };
   }
   return null;
 }
@@ -439,8 +439,8 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
 
   async function authenticate(req: Request, res: Response): Promise<VerifiedApiKey | null> {
     const metadataUrl = `${config.appUrl.replace(/\/+$/, '')}/.well-known/oauth-protected-resource`;
-    const rawKey = extractApiKey(req);
-    if (!rawKey) {
+    const extracted = extractApiKey(req);
+    if (!extracted) {
       res.setHeader(
         'WWW-Authenticate',
         `Bearer resource_metadata="${metadataUrl}", scope="mcp:read"`
@@ -457,6 +457,20 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       return null;
     }
 
+    if (extracted.fromQuery && !config.allowQueryApiKey) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message:
+            'Query parameter ?api_key= is deprecated for security. Send Authorization: Bearer YOUR_API_KEY or the x-api-key header.',
+        },
+      });
+      return null;
+    }
+
+    const rawKey = extracted.value;
     const verified =
       (await repo.verifyApiKey(rawKey)) ||
       (await repo.mcpOAuth.verifyAccessToken(rawKey));
@@ -472,6 +486,31 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         error: {
           code: -32001,
           message: 'Invalid, expired, or revoked UNO Data MCP token or API key.',
+        },
+      });
+      return null;
+    }
+
+    const policy = await repo.auth.getWorkspaceSecurityPolicy(verified.workspaceId);
+    if (policy.allowMcpAccess === false) {
+      res.status(403).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32003,
+          message: 'MCP access is disabled by this workspace security policy.',
+        },
+      });
+      return null;
+    }
+    if (extracted.fromQuery && !policy.allowQueryApiKey) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message:
+            'Query parameter ?api_key= is disabled for this workspace. Send Authorization: Bearer YOUR_API_KEY or the x-api-key header.',
         },
       });
       return null;

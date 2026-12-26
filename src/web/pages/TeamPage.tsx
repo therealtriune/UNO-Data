@@ -4,9 +4,12 @@ import {
   Building2,
   Check,
   Copy,
+  History,
   KeyRound,
+  Laptop,
   Mail,
   Shield,
+  ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
@@ -14,10 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AuditLogEntry,
   AuthStatusResponse,
+  SessionSummary,
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
+  WorkspaceSecurityPolicy,
   WorkspaceThemePreset,
 } from '../../shared/types';
 import { api } from '../api';
@@ -121,17 +127,39 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [savingPassword, setSavingPassword] = useState(false);
   const [resendingVerify, setResendingVerify] = useState(false);
 
+  // MFA enrollment & disable state
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [mfaCodeInput, setMfaCodeInput] = useState('');
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[] | null>(null);
+  const [mfaDisablePassword, setMfaDisablePassword] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+
+  // Active sessions & workspace security policy + audit logs
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [policy, setPolicy] = useState<WorkspaceSecurityPolicy>(auth.activeWorkspace?.securityPolicy || {});
+  const [allowedDomainsText, setAllowedDomainsText] = useState(
+    (auth.activeWorkspace?.securityPolicy?.allowedEmailDomains || []).join(', ')
+  );
+  const [savingPolicy, setSavingPolicy] = useState(false);
+
   useEffect(() => {
     setWsName(auth.activeWorkspace?.name || '');
     setWsBrandColor(auth.activeWorkspace?.brandColor || '#1F6B5C');
     setWsThemePreset(auth.activeWorkspace?.themePreset === 'keck_usc' ? 'keck_usc' : 'default');
     setWsLogoUrl(auth.activeWorkspace?.logoUrl || '');
+    const p = auth.activeWorkspace?.securityPolicy || {};
+    setPolicy(p);
+    setAllowedDomainsText((p.allowedEmailDomains || []).join(', '));
   }, [
     auth.activeWorkspace?.id,
     auth.activeWorkspace?.name,
     auth.activeWorkspace?.brandColor,
     auth.activeWorkspace?.themePreset,
     auth.activeWorkspace?.logoUrl,
+    auth.activeWorkspace?.securityPolicy,
   ]);
 
   useEffect(() => {
@@ -153,9 +181,37 @@ export const TeamPage: React.FC<TeamPageProps> = ({
     }
   }, [isClientUser, onToast]);
 
+  const loadSessions = useCallback(async () => {
+    if (!auth.user) return;
+    setLoadingSessions(true);
+    try {
+      const res = await api.listSessions();
+      setSessions(res.sessions);
+    } catch {
+      // silent
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [auth.user]);
+
+  const loadAuditLogs = useCallback(async () => {
+    if (!canManageTeam || isClientUser) return;
+    setLoadingAudit(true);
+    try {
+      const res = await api.listWorkspaceAuditLogs(50);
+      setAuditLogs(res.logs);
+    } catch {
+      // silent
+    } finally {
+      setLoadingAudit(false);
+    }
+  }, [canManageTeam, isClientUser]);
+
   useEffect(() => {
     void loadTeam();
-  }, [loadTeam, auth.activeWorkspace?.id]);
+    void loadSessions();
+    void loadAuditLogs();
+  }, [loadTeam, loadSessions, loadAuditLogs, auth.activeWorkspace?.id]);
 
   const handleSaveWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -895,6 +951,455 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                 </button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {/* TWO-FACTOR AUTHENTICATION (MFA) & ACTIVE SESSIONS */}
+      {auth.user && (
+        <div className="team-grid-2">
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box accent">
+                  <ShieldCheck size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Two-Factor Authentication (MFA)</h2>
+                  <p className="panel-desc">
+                    Protect your account with a TOTP authenticator app and single-use recovery codes.
+                  </p>
+                </div>
+              </div>
+              <span className={`badge ${auth.user.mfaEnabled ? 'badge-ok' : 'badge-warn'}`}>
+                {auth.user.mfaEnabled ? 'Enabled' : 'Not Enabled'}
+              </span>
+            </div>
+            <div className="panel-body-rich" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {auth.mfaEnrollmentRequired && !auth.user.mfaEnabled && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid #C8553D',
+                    background: '#FEF3F2',
+                    color: '#7A271A',
+                    fontSize: 12.5,
+                  }}
+                >
+                  This workspace requires administrators and owners to enable MFA.
+                </div>
+              )}
+
+              {mfaRecoveryCodes && mfaRecoveryCodes.length > 0 && (
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 8,
+                    border: '1px solid #1F6B5C',
+                    background: '#F0F9F6',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: 13, color: '#14443B' }}>
+                    Save these 10 single-use recovery codes in a secure password manager:
+                  </strong>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gap: 6,
+                      fontFamily: 'monospace',
+                      fontSize: 12.5,
+                      color: '#1C1613',
+                    }}
+                  >
+                    {mfaRecoveryCodes.map((code) => (
+                      <code key={code} style={{ background: '#FFFFFF', padding: '4px 8px', borderRadius: 4, border: '1px solid #D8E8E3' }}>
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ alignSelf: 'flex-start' }}
+                    onClick={() => setMfaRecoveryCodes(null)}
+                  >
+                    I saved my recovery codes
+                  </button>
+                </div>
+              )}
+
+              {!auth.user.mfaEnabled ? (
+                !mfaSetup ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ alignSelf: 'flex-start' }}
+                    disabled={mfaBusy}
+                    onClick={async () => {
+                      setMfaBusy(true);
+                      try {
+                        const res = await api.enrollMfa();
+                        setMfaSetup({ secret: res.secret, otpauthUri: res.otpauthUri });
+                        setMfaCodeInput('');
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Unable to start MFA setup', 'error');
+                      } finally {
+                        setMfaBusy(false);
+                      }
+                    }}
+                  >
+                    <ShieldCheck size={14} /> {mfaBusy ? 'Starting...' : 'Set Up Authenticator App'}
+                  </button>
+                ) : (
+                  <form
+                    style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setMfaBusy(true);
+                      try {
+                        const res = await api.verifyMfaEnroll(mfaCodeInput.trim());
+                        setMfaRecoveryCodes(res.recoveryCodes);
+                        setMfaSetup(null);
+                        setMfaCodeInput('');
+                        await onAuthRefresh();
+                        await loadAuditLogs();
+                        onToast('Two-factor authentication enabled.', 'success');
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Invalid authenticator code', 'error');
+                      } finally {
+                        setMfaBusy(false);
+                      }
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, color: '#4B413B' }}>
+                      Add this setup key to Google Authenticator, 1Password, or Authy:
+                    </div>
+                    <code
+                      style={{
+                        display: 'block',
+                        padding: '8px 10px',
+                        borderRadius: 6,
+                        background: '#F5EDE4',
+                        border: '1px solid #E2D5C8',
+                        fontSize: 12.5,
+                        wordBreak: 'break-all',
+                        color: '#1C1613',
+                      }}
+                    >
+                      {mfaSetup.secret}
+                    </code>
+                    <div style={{ fontSize: 11.5, color: '#6E625B', wordBreak: 'break-all' }}>
+                      URI: {mfaSetup.otpauthUri}
+                    </div>
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="mfa-verify-code">6-Digit Code</label>
+                      <input
+                        id="mfa-verify-code"
+                        type="text"
+                        className="input"
+                        value={mfaCodeInput}
+                        onChange={(e) => setMfaCodeInput(e.target.value)}
+                        placeholder="123456"
+                        required
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={mfaBusy}>
+                        {mfaBusy ? 'Verifying...' : 'Confirm & Enable MFA'}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMfaSetup(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )
+              ) : (
+                <form
+                  style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setMfaBusy(true);
+                    try {
+                      await api.disableMfa(mfaCodeInput.trim(), mfaDisablePassword || undefined);
+                      setMfaCodeInput('');
+                      setMfaDisablePassword('');
+                      await onAuthRefresh();
+                      await loadAuditLogs();
+                      onToast('Two-factor authentication disabled.', 'success');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to disable MFA', 'error');
+                    } finally {
+                      setMfaBusy(false);
+                    }
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, color: '#4B413B' }}>
+                    To disable MFA, enter a current authenticator code or recovery code{auth.user.hasPassword ? ' and your password' : ''}.
+                  </div>
+                  {auth.user.hasPassword && (
+                    <input
+                      type="password"
+                      className="input"
+                      value={mfaDisablePassword}
+                      onChange={(e) => setMfaDisablePassword(e.target.value)}
+                      placeholder="Current password"
+                      required
+                    />
+                  )}
+                  <input
+                    type="text"
+                    className="input"
+                    value={mfaCodeInput}
+                    onChange={(e) => setMfaCodeInput(e.target.value)}
+                    placeholder="6-digit code or recovery code"
+                    required
+                  />
+                  <button type="submit" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={mfaBusy}>
+                    {mfaBusy ? 'Disabling...' : 'Disable MFA'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </section>
+
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box ink">
+                  <Laptop size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Active Sessions</h2>
+                  <p className="panel-desc">Sessions expire automatically after inactivity or 7 days.</p>
+                </div>
+              </div>
+              {sessions.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={async () => {
+                    try {
+                      const res = await api.revokeOtherSessions();
+                      onToast(`Signed out ${res.revokedCount} other session(s).`, 'success');
+                      await loadSessions();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to revoke sessions', 'error');
+                    }
+                  }}
+                >
+                  Revoke Others
+                </button>
+              )}
+            </div>
+            <div className="panel-body-rich" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {loadingSessions ? (
+                <div className="muted" style={{ fontSize: 13 }}>Loading sessions...</div>
+              ) : sessions.length === 0 ? (
+                <div className="muted" style={{ fontSize: 13 }}>No active sessions found.</div>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #E8DCD0',
+                      background: '#FFFCF8',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: '#1C1613' }}>
+                        {s.current ? 'Current device' : 'Signed-in device'}{' '}
+                        {s.ipAddress ? `(${s.ipAddress})` : ''}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#6E625B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 280 }}>
+                        {s.userAgent || 'Browser session'}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#8A7E75' }}>
+                        Last seen {new Date(s.lastSeenAt).toLocaleString()}
+                      </div>
+                    </div>
+                    {s.current ? (
+                      <span className="badge badge-ok">This session</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={async () => {
+                          try {
+                            await api.revokeSession(s.id);
+                            onToast('Session revoked.', 'success');
+                            await loadSessions();
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to revoke session', 'error');
+                          }
+                        }}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* WORKSPACE SECURITY & AI/MCP POLICIES + AUDIT LOG */}
+      {!isClientUser && canManageTeam && auth.activeWorkspace && (
+        <div className="team-grid-2">
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box accent">
+                  <Shield size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Security &amp; AI/MCP Policy</h2>
+                  <p className="panel-desc">
+                    Control MFA requirements, external AI access, MCP servers, and approved email domains.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <form
+              className="panel-body-rich"
+              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingPolicy(true);
+                try {
+                  const domains = allowedDomainsText
+                    .split(',')
+                    .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+                    .filter((d) => Boolean(d) && d.includes('.'));
+                  await api.updateCurrentWorkspace({
+                    securityPolicy: {
+                      requireMfaForAdmins: Boolean(policy.requireMfaForAdmins),
+                      allowExternalAi: policy.allowExternalAi !== false,
+                      allowMcpAccess: policy.allowMcpAccess !== false,
+                      allowQueryApiKey: Boolean(policy.allowQueryApiKey),
+                      allowedEmailDomains: domains,
+                    },
+                  });
+                  await onAuthRefresh();
+                  await loadAuditLogs();
+                  onToast('Workspace security policy updated.', 'success');
+                } catch (err) {
+                  onToast(err instanceof Error ? err.message : 'Failed to update security policy', 'error');
+                } finally {
+                  setSavingPolicy(false);
+                }
+              }}
+            >
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(policy.requireMfaForAdmins)}
+                  onChange={(e) => setPolicy((p) => ({ ...p, requireMfaForAdmins: e.target.checked }))}
+                />
+                Require MFA for workspace admins and owners
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={policy.allowExternalAi !== false}
+                  onChange={(e) => setPolicy((p) => ({ ...p, allowExternalAi: e.target.checked }))}
+                />
+                Allow external AI dashboard generation (LLM providers)
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={policy.allowMcpAccess !== false}
+                  onChange={(e) => setPolicy((p) => ({ ...p, allowMcpAccess: e.target.checked }))}
+                />
+                Allow external MCP assistant access (/mcp)
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(policy.allowQueryApiKey)}
+                  onChange={(e) => setPolicy((p) => ({ ...p, allowQueryApiKey: e.target.checked }))}
+                />
+                Allow legacy ?api_key= query param (not recommended; server flag also required)
+              </label>
+              <div className="field-group">
+                <label className="field-label" htmlFor="ws-allowed-domains">
+                  Allowed Email Domains (comma-separated, optional)
+                </label>
+                <input
+                  id="ws-allowed-domains"
+                  type="text"
+                  className="input"
+                  value={allowedDomainsText}
+                  onChange={(e) => setAllowedDomainsText(e.target.value)}
+                  placeholder="med.usc.edu, unomarketing.net"
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={savingPolicy}>
+                {savingPolicy ? 'Saving...' : 'Save Security Policy'}
+              </button>
+            </form>
+          </section>
+
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box ink">
+                  <History size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Security Audit Log</h2>
+                  <p className="panel-desc">Recent append-only security and access events for this workspace.</p>
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadAuditLogs()}>
+                Refresh
+              </button>
+            </div>
+            <div className="panel-body-rich" style={{ maxHeight: 280, overflowY: 'auto' }}>
+              {loadingAudit ? (
+                <div className="muted" style={{ fontSize: 13 }}>Loading audit log...</div>
+              ) : auditLogs.length === 0 ? (
+                <div className="muted" style={{ fontSize: 13 }}>No audit events recorded yet.</div>
+              ) : (
+                <table className="data-table" style={{ fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Action</th>
+                      <th>Actor</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{new Date(log.createdAt).toLocaleString()}</td>
+                        <td><code>{log.action}</code></td>
+                        <td>{log.actorEmail || log.actorMode || 'system'}</td>
+                        <td>
+                          <span className={`badge ${log.outcome === 'success' ? 'badge-ok' : log.outcome === 'denied' ? 'badge-warn' : 'badge-err'}`}>
+                            {log.outcome}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </section>
         </div>
       )}

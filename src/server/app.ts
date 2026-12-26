@@ -8,6 +8,13 @@ import type { AppConfig } from './config.js';
 import type { Repository } from './db/repository.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
 import {
+  buildMainCspHeader,
+  createCsrfOriginGuard,
+  finalErrorHandler,
+  productionErrorSanitizer,
+  requestCorrelationMiddleware,
+} from './middleware/security.js';
+import {
   sendWaitlistAdminNotificationEmail,
   sendWaitlistConfirmationEmail,
 } from './services/email-service.js';
@@ -63,8 +70,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  // Baseline security headers
+  app.use(requestCorrelationMiddleware);
+  app.use(productionErrorSanitizer);
+
+  // Baseline security headers including Content-Security-Policy
+  const mainCsp = buildMainCspHeader();
   app.use((_req, res, next) => {
+    res.setHeader('Content-Security-Policy', mainCsp);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -105,45 +117,73 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     return restrictedCors(req, res, next);
   });
 
-  app.use(express.json({ limit: '15mb' }));
+  // Defense-in-depth CSRF origin guard on cookie-authenticated state-changing routes
+  app.use(createCsrfOriginGuard(allowedOrigins));
 
-  // Tiered rate limiters
+  // Tight default JSON limit (1mb); larger 15mb limit scoped only to AI dashboard/image payload routes
+  const largeJsonParser = express.json({ limit: '15mb' });
+  const defaultJsonParser = express.json({ limit: '1mb' });
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith('/api/ai/dashboards') ||
+      req.path === '/api/dashboards/extract-theme-from-image'
+    ) {
+      return largeJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+  });
+
+  // Tiered rate limiters backed by shared PostgreSQL rate_limit_buckets table
   const authLoginLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'auth_login',
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
   });
   const authSignupLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'auth_signup',
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: 'Too many registration attempts. Please wait 15 minutes and try again.',
   });
   const authForgotLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'auth_forgot',
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: 'Too many password reset requests. Please wait 15 minutes and try again.',
   });
+  const authVerifyLimiter = createRateLimiter({
+    db: repo.db,
+    keyPrefix: 'auth_verify',
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: 'Too many email verification attempts. Please wait 15 minutes and try again.',
+  });
   const otpRequestLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'dash_otp_req',
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: 'Too many sign-in code requests. Please wait a few minutes and try again.',
   });
   const otpVerifyLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'dash_otp_verify',
     windowMs: 15 * 60 * 1000,
     max: 15,
     message: 'Too many verification attempts. Please wait 15 minutes and try again.',
   });
   const publicDashboardLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'dash_public',
     windowMs: 60 * 1000,
     max: 120,
   });
   const windsorApiLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'windsor_v1',
     windowMs: 60 * 1000,
     max: 300,
@@ -160,11 +200,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     },
   });
   const mcpLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'mcp',
     windowMs: 60 * 1000,
     max: 120,
   });
   const aiGenerateLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'ai_generate',
     windowMs: 15 * 60 * 1000,
     max: 30,
@@ -225,9 +267,11 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
 <h2>5. Data Protection &amp; Security</h2>
 <ul>
-  <li>All OAuth access tokens and refresh tokens are encrypted at rest using <strong>AES-256-GCM</strong> authenticated encryption inside our private PostgreSQL database.</li>
-  <li>All data in transit between Google APIs, UNO Data, and connected reporting tools is encrypted over <strong>HTTPS / TLS</strong>.</li>
-  <li>Workspace access is protected by HMAC-signed HttpOnly session cookies, rate limiting, and scoped API keys stored strictly as one-way <strong>SHA-256</strong> hashes.</li>
+  <li>All OAuth access tokens, refresh tokens, and TOTP MFA secrets are encrypted at rest using <strong>AES-256-GCM</strong> authenticated encryption inside our private PostgreSQL database.</li>
+  <li>All data in transit between connected APIs, PostgreSQL, UNO Data, and reporting tools is encrypted over <strong>HTTPS / TLS</strong> with certificate verification enabled by default (<code>rejectUnauthorized: true</code>).</li>
+  <li>Workspace access supports <strong>TOTP Multi-Factor Authentication (MFA)</strong> with single-use recovery codes, idle and absolute session timeouts, active session revocation, and HttpOnly SameSite=Lax cookies with strict Origin/CSRF checks and Content-Security-Policy (CSP) headers.</li>
+  <li>API keys are accepted via <code>Authorization: Bearer</code> or <code>x-api-key</code> headers only (query-string <code>?api_key=</code> is deprecated by default) and stored strictly as one-way <strong>SHA-256</strong> hashes. Security events are recorded in an append-only audit log with secret redaction, and database-backed rate limiting protects public and auth endpoints.</li>
+  <li>Workspace administrators can configure per-workspace security policies, including mandatory admin MFA, allowed email domains, and toggles to enable or disable external AI and MCP access.</li>
   <li>Sandboxed AI dashboards execute inside opaque-origin iframes with strict Content Security Policy (<code>connect-src 'none'</code>) to prevent unauthorized outbound network exfiltration.</li>
 </ul>
 
@@ -255,6 +299,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   });
 
   const waitlistLimiter = createRateLimiter({
+    db: repo.db,
     keyPrefix: 'waitlist_public',
     windowMs: 15 * 60 * 1000,
     max: 10,
@@ -377,10 +422,11 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     });
   });
 
-  // Auth routes (public, with brute-force rate limits on login, signup, and password reset)
+  // Auth routes (public, with brute-force rate limits on login, signup, password reset, and email verify)
   app.use('/api/auth/login', authLoginLimiter);
   app.use('/api/auth/signup', authSignupLimiter);
   app.use('/api/auth/forgot-password', authForgotLimiter);
+  app.use('/api/auth/verify-email', authVerifyLimiter);
   app.use('/api/auth', createAuthRouter(repo, config));
 
   // Workspace invitation preview (public) & acceptance (authenticated)
@@ -453,9 +499,15 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
       ) {
         return next();
       }
+      if (req.path.replace(/\/+$/, '').toLowerCase() === '/verify-email') {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+      }
       res.sendFile(path.join(webDist, 'index.html'));
     });
   }
+
+  app.use(finalErrorHandler);
 
   return { app, syncEngine, scheduler };
 }

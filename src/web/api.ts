@@ -2,12 +2,14 @@ import type {
   AnomalyAndPacingData,
   ApiKeySummary,
   AttributionSummaryData,
+  AuditLogEntry,
   AuthStatusResponse,
   ConnectionSummary,
   CreativeFatigueData,
   DestinationSummary,
   OverviewData,
   ScheduleRecord,
+  SessionSummary,
   SuperAdminOverviewData,
   SyncRunRecord,
   UserSummary,
@@ -16,6 +18,7 @@ import type {
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
+  WorkspaceSecurityPolicy,
   WorkspaceSummary,
 } from '../shared/types';
 
@@ -94,10 +97,34 @@ export const api = {
       body: JSON.stringify(body),
     }),
   login: (payload: string | { email?: string; password: string; inviteToken?: string }) =>
-    request<AuthStatusResponse & { ok: boolean }>('/api/auth/login', {
+    request<AuthStatusResponse & { ok: boolean; mfaRequired?: boolean; mfaTicket?: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(typeof payload === 'string' ? { password: payload } : payload),
     }),
+  verifyMfaLogin: (mfaTicket: string, code: string) =>
+    request<AuthStatusResponse & { ok: boolean; usedRecoveryCode?: boolean }>('/api/auth/mfa/verify-login', {
+      method: 'POST',
+      body: JSON.stringify({ mfaTicket, code }),
+    }),
+  enrollMfa: () =>
+    request<{ ok: boolean; secret: string; otpauthUri: string }>('/api/auth/mfa/enroll', {
+      method: 'POST',
+    }),
+  verifyMfaEnroll: (code: string) =>
+    request<{ ok: boolean; mfaEnabled: boolean; recoveryCodes: string[] }>('/api/auth/mfa/verify-enroll', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  disableMfa: (code: string, password?: string) =>
+    request<{ ok: boolean; mfaEnabled: boolean }>('/api/auth/mfa/disable', {
+      method: 'POST',
+      body: JSON.stringify({ code, ...(password ? { password } : {}) }),
+    }),
+  listSessions: () => request<{ sessions: SessionSummary[] }>('/api/auth/sessions'),
+  revokeSession: (id: string) =>
+    request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  revokeOtherSessions: () =>
+    request<{ ok: boolean; revokedCount: number }>('/api/auth/sessions/revoke-others', { method: 'POST' }),
   claimOwner: (body: {
     name: string;
     email: string;
@@ -127,11 +154,56 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
-  verifyEmail: (token: string) =>
-    request<{ ok: boolean; verified: boolean }>('/api/auth/verify-email', {
+  verifyEmail: async (
+    token: string
+  ): Promise<{
+    ok: boolean;
+    verified: boolean;
+    alreadyVerified: boolean;
+    status: 'verified' | 'already_verified' | 'expired' | 'superseded' | 'used' | 'invalid';
+    message?: string;
+    error?: string;
+  }> => {
+    const res = await fetch('/api/auth/verify-email', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
-    }),
+    });
+    const text = await res.text();
+    let data: Record<string, unknown> = {};
+    if (text) {
+      try {
+        data = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        data = {};
+      }
+    }
+    const rawStatus = String(data.status || '');
+    const status =
+      rawStatus === 'verified' ||
+      rawStatus === 'already_verified' ||
+      rawStatus === 'expired' ||
+      rawStatus === 'superseded' ||
+      rawStatus === 'used' ||
+      rawStatus === 'invalid'
+        ? rawStatus
+        : res.ok
+          ? 'verified'
+          : 'invalid';
+    return {
+      ok: res.ok && Boolean(data.ok),
+      verified: Boolean(data.verified),
+      alreadyVerified: Boolean(data.alreadyVerified),
+      status,
+      message: typeof data.message === 'string' ? data.message : undefined,
+      error:
+        typeof data.error === 'string'
+          ? data.error
+          : !res.ok
+            ? `Verification failed (HTTP ${res.status}).`
+            : undefined,
+    };
+  },
   resendVerification: () =>
     request<{ ok: boolean; sent?: boolean; alreadyVerified?: boolean; warning?: string }>(
       '/api/auth/resend-verification',
@@ -170,11 +242,14 @@ export const api = {
     brandColor?: string | null;
     logoUrl?: string | null;
     themePreset?: 'default' | 'keck_usc' | null;
+    securityPolicy?: WorkspaceSecurityPolicy;
   }) =>
     request<{ workspace: WorkspaceSummary }>('/api/workspaces/current', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  listWorkspaceAuditLogs: (limit = 100) =>
+    request<{ logs: AuditLogEntry[] }>(`/api/workspaces/current/audit-logs?limit=${encodeURIComponent(String(limit))}`),
   deleteCurrentWorkspace: () =>
     request<{ ok: boolean; deletedWorkspaceId: string; auth: AuthStatusResponse }>('/api/workspaces/current', {
       method: 'DELETE',

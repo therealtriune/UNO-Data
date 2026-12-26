@@ -40,11 +40,40 @@ describe('read-only reporting login', () => {
     ).toThrow(/at least 12/);
   });
 
-  it('reads settings from env with a safe default user', () => {
+  it('reads settings from env with a safe default user and cross-tenant disabled', () => {
     expect(readReportingReaderSettings({ LOOKER_READER_PASSWORD: ' secret-value-123 ' } as NodeJS.ProcessEnv)).toEqual({
       user: 'looker_reader',
       password: 'secret-value-123',
+      allowCrossTenant: false,
     });
+    expect(
+      readReportingReaderSettings({
+        LOOKER_READER_PASSWORD: 'secret-value-123',
+        LOOKER_READER_ALLOW_CROSS_TENANT: 'true',
+      } as NodeJS.ProcessEnv).allowCrossTenant
+    ).toBe(true);
+  });
+
+  it('disables cross-tenant reader by default on postgres without granting access', async () => {
+    const queries: string[] = [];
+    const fakeDb = {
+      driver: 'postgres',
+      async query(sql: string) {
+        queries.push(sql);
+        if (sql.includes('pg_roles')) return { rows: [{ rolname: 'looker_reader' }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      },
+    } as unknown as Parameters<typeof ensureReportingReader>[0];
+    const status = await ensureReportingReader(fakeDb, {
+      user: 'looker_reader',
+      password: 'long-enough-password',
+      allowCrossTenant: false,
+    });
+    expect(status.enabled).toBe(false);
+    expect(status.reason).toMatch(/multi-tenant isolation/i);
+    expect(queries.some((q) => /REVOKE ALL ON ALL TABLES/i.test(q))).toBe(true);
+    expect(queries.some((q) => /ALTER ROLE "looker_reader" NOLOGIN/i.test(q))).toBe(true);
+    expect(queries.some((q) => /GRANT SELECT/i.test(q))).toBe(false);
   });
 
   it('is a no-op on PGlite', async () => {

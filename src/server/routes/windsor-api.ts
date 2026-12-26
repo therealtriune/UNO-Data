@@ -22,17 +22,17 @@ import {
 import { LOOKER_CONNECTOR_FIELDS } from '../../shared/looker-fields.js';
 import { isRequestAuthenticated } from './auth.js';
 
-function extractApiKey(req: Request): string | null {
-  if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
-    return req.query.api_key.trim();
-  }
+function extractApiKey(req: Request): { value: string; fromQuery: boolean } | null {
   const headerKey = req.headers['x-api-key'];
   if (typeof headerKey === 'string' && headerKey.trim()) {
-    return headerKey.trim();
+    return { value: headerKey.trim(), fromQuery: false };
   }
   const auth = req.headers.authorization;
   if (auth && auth.startsWith('Bearer ')) {
-    return auth.slice(7).trim();
+    return { value: auth.slice(7).trim(), fromQuery: false };
+  }
+  if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
+    return { value: req.query.api_key.trim(), fromQuery: true };
   }
   return null;
 }
@@ -57,8 +57,16 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
     | { mode: 'api_key'; workspaceId: string; key: VerifiedApiKey }
     | null
   > {
-    const rawKey = extractApiKey(req);
-    if (rawKey) {
+    const extracted = extractApiKey(req);
+    if (extracted) {
+      if (extracted.fromQuery && !config.allowQueryApiKey) {
+        res.status(401).json({
+          error:
+            'Query parameter ?api_key= is deprecated for security. Send your key in Authorization: Bearer YOUR_KEY or the x-api-key header instead.',
+        });
+        return null;
+      }
+      const rawKey = extracted.value;
       // OAuth access tokens (uno_oat_*) come from connected apps such as the Looker Studio connector.
       const isOAuthToken = rawKey.startsWith('uno_oat_');
       const verified = isOAuthToken
@@ -68,9 +76,19 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
         res.status(401).json({
           error: isOAuthToken
             ? 'Your UNO Data sign-in has expired or was revoked. Reconnect to continue.'
-            : 'Invalid or revoked API key. Pass Authorization: Bearer YOUR_KEY or ?api_key=YOUR_KEY.',
+            : 'Invalid or revoked API key. Pass Authorization: Bearer YOUR_KEY or x-api-key.',
         });
         return null;
+      }
+      if (extracted.fromQuery) {
+        const policy = await repo.auth.getWorkspaceSecurityPolicy(verified.workspaceId);
+        if (!policy.allowQueryApiKey) {
+          res.status(401).json({
+            error:
+              'Query parameter ?api_key= is disabled for this workspace. Send your key in Authorization: Bearer YOUR_KEY or the x-api-key header instead.',
+          });
+          return null;
+        }
       }
       if (!hasApiKeyPermission(verified.scopes, 'metrics:read')) {
         res.status(403).json({
@@ -93,7 +111,7 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
     }
 
     res.status(401).json({
-      error: 'Invalid or missing API key. Pass ?api_key=YOUR_KEY or Authorization: Bearer YOUR_KEY.',
+      error: 'Invalid or missing API key. Pass Authorization: Bearer YOUR_KEY or x-api-key.',
     });
     return null;
   }
@@ -417,13 +435,28 @@ export function createWindsorApiRouter(repo: Repository, config: AppConfig): Rou
 
   async function handleSurveyIngest(req: Request, res: Response) {
     try {
-      const rawKey = extractApiKey(req);
+      const extracted = extractApiKey(req);
       let allowedClients: string[] = [];
       let workspaceId = 'ws_default';
-      if (rawKey) {
-        const verified = await repo.verifyApiKey(rawKey);
+      if (extracted) {
+        if (extracted.fromQuery && !config.allowQueryApiKey) {
+          return res.status(401).json({
+            error:
+              'Query parameter ?api_key= is deprecated for security. Send Authorization: Bearer YOUR_WRITE_KEY or the x-api-key header.',
+          });
+        }
+        const verified = await repo.verifyApiKey(extracted.value);
         if (!verified) {
           return res.status(401).json({ error: 'Invalid or revoked API key.' });
+        }
+        if (extracted.fromQuery) {
+          const policy = await repo.auth.getWorkspaceSecurityPolicy(verified.workspaceId);
+          if (!policy.allowQueryApiKey) {
+            return res.status(401).json({
+              error:
+                'Query parameter ?api_key= is disabled for this workspace. Send Authorization: Bearer YOUR_WRITE_KEY or the x-api-key header.',
+            });
+          }
         }
         if (!hasApiKeyPermission(verified.scopes, 'sync:write')) {
           return res.status(403).json({

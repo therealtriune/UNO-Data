@@ -192,7 +192,8 @@ SELECT
   m.sessions,
   m.users,
   m.pageviews,
-  COALESCE(c.client_name, '') AS client_name
+  COALESCE(c.client_name, '') AS client_name,
+  COALESCE(c.workspace_id, 'ws_default') AS workspace_id
 FROM metrics_daily m
 LEFT JOIN connections c ON c.id = m.connection_id;
 
@@ -273,7 +274,8 @@ SELECT
   b.shares,
   b.video_views,
   b.position_sum,
-  CASE WHEN b.impressions > 0 THEN ROUND((b.position_sum / b.impressions)::numeric, 2)::double precision ELSE 0 END AS avg_position
+  CASE WHEN b.impressions > 0 THEN ROUND((b.position_sum / b.impressions)::numeric, 2)::double precision ELSE 0 END AS avg_position,
+  COALESCE(c.workspace_id, 'ws_default') AS workspace_id
 FROM metrics_breakdowns b
 LEFT JOIN connections c ON c.id = b.connection_id;
 
@@ -715,6 +717,42 @@ ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_token_hash TEX
 ALTER TABLE mcp_oauth_tokens ADD COLUMN IF NOT EXISTS prev_access_expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_prev_access ON mcp_oauth_tokens (prev_access_token_hash);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret_enc TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_recovery_hashes JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at TIMESTAMPTZ;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS security_policy JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Append-only security & compliance audit log
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT,
+  actor_user_id TEXT,
+  actor_email TEXT,
+  actor_mode TEXT,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id TEXT,
+  outcome TEXT NOT NULL DEFAULT 'success',
+  ip_address TEXT,
+  user_agent TEXT,
+  request_id TEXT,
+  metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_ws_created ON audit_logs (workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created ON audit_logs (action, created_at DESC);
+
+-- Shared PostgreSQL-backed rate limiting buckets
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limit_buckets_reset ON rate_limit_buckets (reset_at);
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [
@@ -728,6 +766,23 @@ const LEGACY_FOOTER_DEFAULTS = [
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.exec(SCHEMA_SQL);
+
+  // Enforce immutability of audit_logs via database trigger on PostgreSQL deployments.
+  if (db.driver === 'postgres') {
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION prevent_audit_log_mutation()
+      RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'audit_logs is append-only; % operations are prohibited', TG_OP;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS audit_logs_immutable ON audit_logs;
+      CREATE TRIGGER audit_logs_immutable
+        BEFORE UPDATE OR DELETE ON audit_logs
+        FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_mutation();
+    `);
+  }
 
   // One-time cleanup: strip old autopopulated brandName/footerText from dashboards created before presets were cleared
   const migId = '20261215_clear_legacy_dashboard_brand_footer';

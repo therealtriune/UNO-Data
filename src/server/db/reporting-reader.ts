@@ -10,13 +10,14 @@ const IDENT_RE = /^[a-z_][a-z0-9_]{0,62}$/;
 export interface ReportingReaderSettings {
   user: string;
   password: string | null;
+  allowCrossTenant?: boolean;
 }
 
 export interface ReportingReaderStatus {
   enabled: boolean;
   user: string;
   views: string[];
-  /** Why the login is not active (missing password, PGlite dev database, error, ...). */
+  /** Why the login is not active (missing password, tenant isolation, PGlite dev database, error, ...). */
   reason?: string;
 }
 
@@ -35,6 +36,7 @@ export function readReportingReaderSettings(env: NodeJS.ProcessEnv = process.env
   return {
     user: (env.LOOKER_READER_USER?.trim().toLowerCase() || DEFAULT_READER_USER),
     password: env.LOOKER_READER_PASSWORD?.trim() || null,
+    allowCrossTenant: env.LOOKER_READER_ALLOW_CROSS_TENANT === 'true',
   };
 }
 
@@ -81,6 +83,9 @@ export function buildReportingReaderStatements(opts: {
  * Creates/refreshes the read-only reporting login. Runs on every startup right after the
  * reporting views are recreated (DROP VIEW wipes grants), so access survives redeploys.
  * Never throws: failures are logged and surfaced via getReportingReaderStatus().
+ *
+ * Security default: disabled unless LOOKER_READER_ALLOW_CROSS_TENANT=true is explicitly set,
+ * because PostgreSQL reporting views span all workspaces under the owner role.
  */
 export async function ensureReportingReader(
   db: Database,
@@ -89,6 +94,28 @@ export async function ensureReportingReader(
   const base = { user: settings.user, views: [...REPORTING_VIEWS] };
   if (db.driver !== 'postgres') {
     lastStatus = { ...base, enabled: false, reason: 'Only available on the production PostgreSQL database' };
+    return lastStatus;
+  }
+  if (!settings.allowCrossTenant) {
+    if (IDENT_RE.test(settings.user)) {
+      try {
+        const existing = await db.query<{ rolname: string }>('SELECT rolname FROM pg_roles WHERE rolname = $1', [
+          settings.user,
+        ]);
+        if (existing.rows.length > 0) {
+          const role = quoteIdent(settings.user);
+          await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${role}`);
+          await db.query(`ALTER ROLE ${role} NOLOGIN`);
+        }
+      } catch (err) {
+        console.warn('[reporting-reader] Could not revoke legacy cross-tenant role:', err instanceof Error ? err.message : String(err));
+      }
+    }
+    lastStatus = {
+      ...base,
+      enabled: false,
+      reason: 'Disabled by default for multi-tenant isolation. Use workspace-scoped OAuth Looker Studio connector instead (or set LOOKER_READER_ALLOW_CROSS_TENANT=true only for single-tenant deployments).',
+    };
     return lastStatus;
   }
   if (!settings.password) {
@@ -119,7 +146,7 @@ export async function ensureReportingReader(
       }
     }
     lastStatus = { ...base, enabled: true };
-    console.log(`[reporting-reader] Read-only login "${settings.user}" ready for ${REPORTING_VIEWS.join(', ')}`);
+    console.warn(`[reporting-reader] WARNING: Cross-tenant read-only login "${settings.user}" enabled (LOOKER_READER_ALLOW_CROSS_TENANT=true).`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     lastStatus = { ...base, enabled: false, reason: message };

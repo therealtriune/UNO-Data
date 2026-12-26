@@ -586,7 +586,7 @@ export const OverviewPage: React.FC<Props> = ({
           <div>
             <div className="eyebrow">UNO DATA</div>
             <h2>
-              All Your Data <em>In One Place.</em>
+              All Your Data, <em>Safely In One Place.</em>
             </h2>
             <p>
               Connect live Meta Ads, Google Ads, Microsoft Ads, GA4, Google Search Console, TikTok, LinkedIn, Shopify,

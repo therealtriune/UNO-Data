@@ -168,6 +168,26 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
   const generationJobs = new Map<string, AiGenerationJob>();
 
+  const requireExternalAiAllowed = async (
+    req: import('express').Request,
+    res: import('express').Response,
+    next: import('express').NextFunction
+  ) => {
+    try {
+      const wsId = req.auth?.workspaceId;
+      if (!wsId) return next();
+      const policy = await repo.auth.getWorkspaceSecurityPolicy(wsId);
+      if (policy.allowExternalAi === false) {
+        return res.status(403).json({
+          error: 'External AI provider features are disabled by this workspace security policy.',
+        });
+      }
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+
   const pruneExpiredJobs = () => {
     const now = Date.now();
     for (const [id, job] of generationJobs) {
@@ -185,7 +205,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
   // OAuth Flows: Sign in with ChatGPT (Plan Usage) & OpenRouter 1-Click PKCE
   // ---------------------------------------------------------------------------
 
-  router.post('/oauth/chatgpt/start', async (req, res) => {
+  router.post('/oauth/chatgpt/start', requireExternalAiAllowed, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -403,7 +423,7 @@ try {
   });
 
   // POST /api/ai/providers/discover-models — fetches live models using an unsaved key (or public OpenRouter list)
-  router.post('/providers/discover-models', async (req, res) => {
+  router.post('/providers/discover-models', requireExternalAiAllowed, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -448,7 +468,7 @@ try {
   });
 
   // POST /api/ai/providers/:id/test — verifies stored API key or OAuth session server-side
-  router.post('/providers/:id/test', async (req, res) => {
+  router.post('/providers/:id/test', requireExternalAiAllowed, async (req, res) => {
     try {
       let provider = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
@@ -542,7 +562,7 @@ try {
   });
 
   // POST /api/ai/dashboards/:id/generate — invokes user's encrypted LLM provider (API key or OAuth) to generate/edit HTML dashboard
-  router.post('/dashboards/:id/generate', async (req, res) => {
+  router.post('/dashboards/:id/generate', requireExternalAiAllowed, async (req, res) => {
     try {
       if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
         return res.status(403).json({ error: 'Read-only access.' });

@@ -19,7 +19,7 @@ export const WORKSPACE_THEMES: Record<WorkspaceThemePreset, WorkspaceThemeDefini
     brandColor: '#1F6B5C',
     secondaryColor: '#FA6F61',
     logoUrl: null,
-    coBrandBadge: 'All Your Data In One Place',
+    coBrandBadge: 'All Your Data, Safely In One Place',
     footerCredit: '',
   },
   keck_usc: {

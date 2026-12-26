@@ -540,7 +540,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             <a
               href="/"
               className="ps-logo-anchor"
-              aria-label="UNO Data | All Your Data In One Place"
+              aria-label="UNO Data | All Your Data, Safely In One Place"
               onClick={(e) => {
                 if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                   e.preventDefault();
@@ -550,7 +550,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             >
               <img
                 src="/uno-data-logo-light.png"
-                alt="UNO Data | All Your Data In One Place"
+                alt="UNO Data | All Your Data, Safely In One Place"
                 className="ps-header-logo"
               />
             </a>
@@ -1841,7 +1841,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>TRUST &amp; GOVERNANCE</span></div>
-              <h1 className="ps-h1-sub">Strict read-only security for <em>every authorized account.</em></h1>
+              <h1 className="ps-h1-sub">Hardened security for <em>every authorized workspace.</em></h1>
               <p className="ps-hero-sub">
                 UNO Data accesses exclusively the reporting accounts authorized by workspace administrators, encrypts every credential at rest, and never alters live campaigns or resells client data.
               </p>
@@ -1883,7 +1883,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     ))}
                   </div>
                   <span className="ps-sec-status mono">
-                    <i /> TLS 1.3 · ZERO-WRITE ENFORCED
+                    <i /> VERIFIED TLS · MFA &amp; AUDIT LOGGED
                   </span>
                 </div>
 
@@ -2086,24 +2086,24 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
             <div className="ps-container">
               <div className="ps-metrics-grid ps-trust-grid">
                 <div className="ps-metric-cell">
-                  <span className="mono ps-hc-idx">ENCRYPTION</span>
-                  <h3>Encrypted Credential Vault</h3>
-                  <p>Every platform token, refresh credential, and API secret is encrypted at rest before storage.</p>
+                  <span className="mono ps-hc-idx">ENCRYPTION &amp; TLS</span>
+                  <h3>Encrypted Vault &amp; Verified TLS</h3>
+                  <p>OAuth tokens, refresh credentials, and TOTP MFA secrets are encrypted at rest with AES-256-GCM. Outbound and PostgreSQL connections verify TLS certificates by default and block internal SSRF targets.</p>
                 </div>
                 <div className="ps-metric-cell">
-                  <span className="mono ps-hc-idx">ACCESS KEYS</span>
-                  <h3>One-Way Key Hashing</h3>
-                  <p>Workspace access keys are shown once at creation and stored strictly as irreversible cryptographic hashes.</p>
+                  <span className="mono ps-hc-idx">ACCESS KEYS &amp; MFA</span>
+                  <h3>MFA &amp; Header-Only API Keys</h3>
+                  <p>Accounts support TOTP two-factor authentication with single-use recovery codes and revocable sessions. API keys use Bearer or x-api-key headers only (?api_key= is deprecated) and are stored as SHA-256 hashes.</p>
                 </div>
                 <div className="ps-metric-cell">
-                  <span className="mono ps-hc-idx">PERMISSIONS</span>
-                  <h3>Reporting-Only Access</h3>
-                  <p>Requests reporting permissions only. UNO Data cannot edit ad budgets, bids, creatives, or campaign targeting.</p>
+                  <span className="mono ps-hc-idx">AUDIT &amp; GOVERNANCE</span>
+                  <h3>Append-Only Audit Logs</h3>
+                  <p>Authentication, MFA, API key, destination, and policy changes are captured in an append-only audit log with automatic secret redaction, paired with CSP headers, CSRF Origin checks, and DB-backed rate limits.</p>
                 </div>
                 <div className="ps-metric-cell">
-                  <span className="mono ps-hc-idx">ISOLATION</span>
-                  <h3>Zero Data Sharing</h3>
-                  <p>Client datasets are never sold, pooled across accounts, or shared with brokers. Revoke access anytime.</p>
+                  <span className="mono ps-hc-idx">ISOLATION &amp; POLICIES</span>
+                  <h3>Tenant Isolation &amp; AI/MCP Controls</h3>
+                  <p>Cross-tenant database reader access is disabled by default. Workspaces enforce domain allowlists, mandatory admin MFA, and independent toggles for external AI and MCP access. Data is never sold or pooled.</p>
                 </div>
               </div>
             </div>
@@ -2698,7 +2698,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               >
                 <img
                   src="/uno-data-logo-light.png"
-                  alt="UNO Data | All Your Data In One Place"
+                  alt="UNO Data | All Your Data, Safely In One Place"
                   className="ps-footer-logo"
                 />
               </a>
@@ -2744,7 +2744,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
           </div>
 
           <div className="ps-footer-bottom">
-            <span>&copy; {new Date().getFullYear()} UNO Data &middot; All Your Data In One Place</span>
+            <span>&copy; {new Date().getFullYear()} UNO Data &middot; All Your Data, Safely In One Place</span>
             <div className="ps-footer-links">
               <a href="/privacy">Privacy Policy</a>
               <span>&middot;</span>

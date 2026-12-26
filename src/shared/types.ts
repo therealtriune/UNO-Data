@@ -694,12 +694,21 @@ export interface UserSummary {
   isSuperAdmin: boolean;
   hasPassword: boolean;
   hasGoogle: boolean;
+  mfaEnabled?: boolean;
   preferences?: UserPreferences;
   createdAt: string;
   lastLoginAt: string | null;
 }
 
 export type WorkspaceThemePreset = 'default' | 'keck_usc';
+
+export interface WorkspaceSecurityPolicy {
+  requireMfaForAdmins?: boolean;
+  allowExternalAi?: boolean;
+  allowMcpAccess?: boolean;
+  allowQueryApiKey?: boolean;
+  allowedEmailDomains?: string[];
+}
 
 export interface WorkspaceSummary {
   id: string;
@@ -709,6 +718,7 @@ export interface WorkspaceSummary {
   brandColor: string | null;
   logoUrl: string | null;
   themePreset?: WorkspaceThemePreset | null;
+  securityPolicy?: WorkspaceSecurityPolicy;
   role: WorkspaceRole;
   clientScope: string | null;
   memberCount?: number;
@@ -716,6 +726,34 @@ export interface WorkspaceSummary {
   dashboardCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  activeWorkspaceId: string | null;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  workspaceId: string | null;
+  actorUserId: string | null;
+  actorEmail: string | null;
+  actorMode: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  outcome: 'success' | 'failure' | 'denied';
+  ipAddress: string | null;
+  userAgent: string | null;
+  requestId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface WorkspaceMemberSummary {
@@ -757,6 +795,7 @@ export interface AuthStatusResponse {
   legacyAdminEnabled: boolean;
   needsOwnerClaim: boolean;
   emailDeliveryConfigured: boolean;
+  mfaEnrollmentRequired?: boolean;
 }
 
 export interface SuperAdminWorkspaceRow {

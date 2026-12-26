@@ -716,6 +716,20 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
         }
       }
 
+      if (!isBuiltInLookerClient(client.clientId)) {
+        const policy = await repo.auth.getWorkspaceSecurityPolicy(workspaceId);
+        if (policy.allowMcpAccess === false) {
+          return res.redirect(
+            302,
+            buildRedirectWithParams(redirectUri, {
+              error: 'access_denied',
+              error_description: 'MCP access is disabled by this workspace security policy.',
+              state,
+            })
+          );
+        }
+      }
+
       const allowWrite =
         auth.isSuperAdmin || (effectiveRole !== 'viewer' && effectiveRole !== 'client');
       const wantsWrite = !isBuiltInLookerClient(client.clientId) && /\bmcp:write\b/i.test(requestedScope);

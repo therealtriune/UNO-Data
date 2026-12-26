@@ -3,8 +3,17 @@ import { z } from 'zod';
 import type { WorkspaceRole } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
+import { auditFromRequest, listAuditLogs, recordAuditEvent } from '../services/audit-service.js';
 import { sendWorkspaceInviteEmail } from '../services/email-service.js';
 import { buildAuthStatus, requireSuperAdmin } from './auth.js';
+
+const securityPolicyAdminSchema = z.object({
+  requireMfaForAdmins: z.boolean().optional(),
+  allowExternalAi: z.boolean().optional(),
+  allowMcpAccess: z.boolean().optional(),
+  allowQueryApiKey: z.boolean().optional(),
+  allowedEmailDomains: z.array(z.string().trim().max(120)).max(25).optional(),
+});
 
 const updateUserAdminSchema = z.object({
   isSuperAdmin: z.boolean().optional(),
@@ -12,10 +21,11 @@ const updateUserAdminSchema = z.object({
 });
 
 const updateWorkspaceAdminSchema = z.object({
-  name: z.string().trim().min(1, 'Workspace name is required').max(120),
+  name: z.string().trim().min(1, 'Workspace name is required').max(120).optional(),
   brandColor: z.string().trim().max(24).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
   themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
+  securityPolicy: securityPolicyAdminSchema.optional(),
 });
 
 const updateWaitlistSchema = z.object({
@@ -32,6 +42,21 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
   const router = Router();
   router.use(requireSuperAdmin());
 
+  router.get('/audit-logs', async (req, res) => {
+    try {
+      const workspaceId = typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim()
+        ? req.query.workspaceId.trim()
+        : undefined;
+      const actionPrefix = typeof req.query.action === 'string' ? req.query.action : undefined;
+      const limit = Number(req.query.limit || 100);
+      const offset = Number(req.query.offset || 0);
+      const logs = await listAuditLogs(repo.db, { workspaceId, actionPrefix, limit, offset });
+      return res.json({ logs });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load audit logs' });
+    }
+  });
+
   router.get('/overview', async (_req, res) => {
     try {
       const data = await repo.auth.getSuperAdminOverview();
@@ -45,21 +70,31 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
     try {
       const parsed = updateWorkspaceAdminSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid workspace name.' });
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid workspace update.' });
       }
       const updated = await repo.auth.updateWorkspace(req.params.id, {
-        name: parsed.data.name,
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.brandColor !== undefined ? { brandColor: parsed.data.brandColor } : {}),
         ...(parsed.data.logoUrl !== undefined ? { logoUrl: parsed.data.logoUrl } : {}),
         ...(parsed.data.themePreset !== undefined ? { themePreset: parsed.data.themePreset } : {}),
+        ...(parsed.data.securityPolicy !== undefined ? { securityPolicy: parsed.data.securityPolicy } : {}),
       });
       if (!updated) {
         return res.status(404).json({ error: 'Workspace not found.' });
       }
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'super_admin.workspace_updated', {
+          workspaceId: req.params.id,
+          targetType: 'workspace',
+          targetId: req.params.id,
+          metadata: { fields: Object.keys(parsed.data) },
+        })
+      );
       const status = await buildAuthStatus(req, repo, config);
       return res.json({ ok: true, workspace: updated, auth: status });
     } catch (err) {
-      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to rename workspace' });
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update workspace' });
     }
   });
 

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type {
+  SessionSummary,
   SuperAdminOverviewData,
   UserPreferences,
   UserSummary,
@@ -8,12 +9,40 @@ import type {
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
   WorkspaceRole,
+  WorkspaceSecurityPolicy,
   WorkspaceSummary,
 } from '../../shared/types.js';
 import { createId, hashApiKey, hashPasscode, verifyPasscode } from '../crypto.js';
 import type { Database } from './index.js';
 
 export const DEFAULT_WORKSPACE_ID = 'ws_default';
+
+export function parseSecurityPolicy(raw: unknown): WorkspaceSecurityPolicy {
+  let obj: Record<string, unknown> = {};
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      obj = {};
+    }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+  const policy: WorkspaceSecurityPolicy = {};
+  if (typeof obj.requireMfaForAdmins === 'boolean') policy.requireMfaForAdmins = obj.requireMfaForAdmins;
+  if (typeof obj.allowExternalAi === 'boolean') policy.allowExternalAi = obj.allowExternalAi;
+  if (typeof obj.allowMcpAccess === 'boolean') policy.allowMcpAccess = obj.allowMcpAccess;
+  if (typeof obj.allowQueryApiKey === 'boolean') policy.allowQueryApiKey = obj.allowQueryApiKey;
+  if (Array.isArray(obj.allowedEmailDomains)) {
+    policy.allowedEmailDomains = obj.allowedEmailDomains
+      .map((d) => String(d || '').trim().toLowerCase().replace(/^@/, ''))
+      .filter((d) => Boolean(d) && d.includes('.'));
+  }
+  return policy;
+}
 
 function toIso(val: unknown): string | null {
   if (!val) return null;
@@ -36,11 +65,19 @@ export interface StoredUserRecord extends UserSummary {
   googleSub: string | null;
 }
 
+export interface UserMfaState {
+  mfaEnabled: boolean;
+  mfaSecretEnc: string | null;
+  mfaRecoveryHashes: string[];
+  mfaEnrolledAt: string | null;
+}
+
 export interface SessionRecord {
   id: string;
   userId: string;
   activeWorkspaceId: string | null;
   expiresAt: string;
+  lastSeenAt?: string;
 }
 
 export interface InvitationPreview {
@@ -82,6 +119,7 @@ export class AuthRepository {
       isSuperAdmin: Boolean(r.is_super_admin),
       hasPassword: Boolean(r.password_hash),
       hasGoogle: Boolean(r.google_sub),
+      mfaEnabled: Boolean(r.mfa_enabled),
       preferences,
       createdAt: toIso(r.created_at) || new Date().toISOString(),
       lastLoginAt: toIso(r.last_login_at),
@@ -109,6 +147,7 @@ export class AuthRepository {
       brandColor: r.brand_color ? String(r.brand_color) : null,
       logoUrl: r.logo_url ? String(r.logo_url) : null,
       themePreset: r.theme_preset === 'keck_usc' ? 'keck_usc' : 'default',
+      securityPolicy: parseSecurityPolicy(r.security_policy),
       role,
       clientScope: r.client_scope ? String(r.client_scope) : null,
       memberCount: r.member_count !== undefined ? Number(r.member_count || 0) : undefined,
@@ -257,6 +296,73 @@ export class AuthRepository {
     return this.findUserById(userId);
   }
 
+  async getUserMfaState(userId: string): Promise<UserMfaState | null> {
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT mfa_enabled, mfa_secret_enc, mfa_recovery_hashes, mfa_enrolled_at FROM users WHERE id = $1 LIMIT 1',
+      [userId]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    const rawHashes = r.mfa_recovery_hashes;
+    let recoveryHashes: string[] = [];
+    if (Array.isArray(rawHashes)) {
+      recoveryHashes = rawHashes.map((v) => String(v));
+    } else if (typeof rawHashes === 'string' && rawHashes.trim()) {
+      try {
+        const parsed = JSON.parse(rawHashes) as unknown;
+        if (Array.isArray(parsed)) recoveryHashes = parsed.map((v) => String(v));
+      } catch {
+        recoveryHashes = [];
+      }
+    }
+    return {
+      mfaEnabled: Boolean(r.mfa_enabled),
+      mfaSecretEnc: r.mfa_secret_enc ? String(r.mfa_secret_enc) : null,
+      mfaRecoveryHashes: recoveryHashes,
+      mfaEnrolledAt: toIso(r.mfa_enrolled_at),
+    };
+  }
+
+  async setPendingMfaSecret(userId: string, encryptedSecret: string): Promise<void> {
+    await this.db.query(
+      'UPDATE users SET mfa_secret_enc = $2, mfa_enabled = FALSE, updated_at = NOW() WHERE id = $1',
+      [userId, encryptedSecret]
+    );
+  }
+
+  async enableMfa(userId: string, encryptedSecret: string, recoveryHashes: string[]): Promise<void> {
+    await this.db.query(
+      `UPDATE users
+       SET mfa_enabled = TRUE,
+           mfa_secret_enc = $2,
+           mfa_recovery_hashes = $3::jsonb,
+           mfa_enrolled_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [userId, encryptedSecret, JSON.stringify(recoveryHashes)]
+    );
+  }
+
+  async updateMfaRecoveryHashes(userId: string, recoveryHashes: string[]): Promise<void> {
+    await this.db.query(
+      'UPDATE users SET mfa_recovery_hashes = $2::jsonb, updated_at = NOW() WHERE id = $1',
+      [userId, JSON.stringify(recoveryHashes)]
+    );
+  }
+
+  async disableMfa(userId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE users
+       SET mfa_enabled = FALSE,
+           mfa_secret_enc = NULL,
+           mfa_recovery_hashes = '[]'::jsonb,
+           mfa_enrolled_at = NULL,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [userId]
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Workspaces & Memberships
   // ---------------------------------------------------------------------------
@@ -342,9 +448,24 @@ export class AuthRepository {
     return ws;
   }
 
+  async getWorkspaceSecurityPolicy(workspaceId: string): Promise<WorkspaceSecurityPolicy> {
+    if (!workspaceId) return {};
+    const res = await this.db.query<{ security_policy: unknown }>(
+      'SELECT security_policy FROM workspaces WHERE id = $1 LIMIT 1',
+      [workspaceId]
+    );
+    return res.rows[0] ? parseSecurityPolicy(res.rows[0].security_policy) : {};
+  }
+
   async updateWorkspace(
     workspaceId: string,
-    patch: { name?: string; brandColor?: string | null; logoUrl?: string | null; themePreset?: string | null }
+    patch: {
+      name?: string;
+      brandColor?: string | null;
+      logoUrl?: string | null;
+      themePreset?: string | null;
+      securityPolicy?: WorkspaceSecurityPolicy;
+    }
   ): Promise<WorkspaceSummary | null> {
     const sets: string[] = ['updated_at = NOW()'];
     const params: unknown[] = [workspaceId];
@@ -363,6 +484,12 @@ export class AuthRepository {
     if (patch.themePreset !== undefined) {
       params.push(patch.themePreset || null);
       sets.push(`theme_preset = $${params.length}`);
+    }
+    if (patch.securityPolicy !== undefined) {
+      const current = await this.getWorkspaceSecurityPolicy(workspaceId);
+      const merged = parseSecurityPolicy({ ...current, ...patch.securityPolicy });
+      params.push(JSON.stringify(merged));
+      sets.push(`security_policy = $${params.length}::jsonb`);
     }
     const res = await this.db.query(`UPDATE workspaces SET ${sets.join(', ')} WHERE id = $1`, params);
     if (res.rowCount === 0) return null;
@@ -645,10 +772,11 @@ export class AuthRepository {
     const id = createId('sess');
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashApiKey(rawToken);
-    const expiresAt = new Date(Date.now() + (input.ttlDays || 14) * 86_400_000);
+    const expiresAt = new Date(Date.now() + (input.ttlDays || 7) * 86_400_000);
+    const nowIso = new Date().toISOString();
     await this.db.query(
-      `INSERT INTO user_sessions (id, user_id, active_workspace_id, token_hash, user_agent, ip_address, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      `INSERT INTO user_sessions (id, user_id, active_workspace_id, token_hash, user_agent, ip_address, expires_at, last_seen_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())`,
       [
         id,
         input.userId,
@@ -666,15 +794,16 @@ export class AuthRepository {
         userId: input.userId,
         activeWorkspaceId: input.activeWorkspaceId,
         expiresAt: expiresAt.toISOString(),
+        lastSeenAt: nowIso,
       },
     };
   }
 
-  async getSessionByRawToken(rawToken: string | undefined): Promise<SessionRecord | null> {
+  async getSessionByRawToken(rawToken: string | undefined, idleHours = 24): Promise<SessionRecord | null> {
     if (!rawToken || rawToken.length < 16) return null;
     const tokenHash = hashApiKey(rawToken);
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, user_id, active_workspace_id, expires_at
+      `SELECT id, user_id, active_workspace_id, expires_at, last_seen_at
        FROM user_sessions
        WHERE token_hash = $1 AND expires_at > NOW()
        LIMIT 1`,
@@ -682,16 +811,67 @@ export class AuthRepository {
     );
     const r = res.rows[0];
     if (!r) return null;
+    const lastSeenIso = toIso(r.last_seen_at);
+    const lastSeenMs = lastSeenIso ? new Date(lastSeenIso).getTime() : Date.now();
+    if (idleHours > 0 && Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs > idleHours * 3_600_000) {
+      await this.db.query('DELETE FROM user_sessions WHERE id = $1', [String(r.id)]).catch(() => {});
+      return null;
+    }
+    // Throttle last_seen_at updates to at most once every 5 minutes to avoid write churn.
+    if (!lastSeenIso || Date.now() - lastSeenMs > 5 * 60_000) {
+      void this.db.query('UPDATE user_sessions SET last_seen_at = NOW() WHERE id = $1', [String(r.id)]).catch(() => {});
+    }
     return {
       id: String(r.id),
       userId: String(r.user_id),
       activeWorkspaceId: r.active_workspace_id ? String(r.active_workspace_id) : null,
       expiresAt: toIso(r.expires_at) || new Date().toISOString(),
+      lastSeenAt: lastSeenIso || new Date().toISOString(),
     };
   }
 
+  async listUserSessions(userId: string, currentSessionId?: string | null): Promise<SessionSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, active_workspace_id, user_agent, ip_address, created_at, last_seen_at, expires_at
+       FROM user_sessions
+       WHERE user_id = $1 AND expires_at > NOW()
+       ORDER BY last_seen_at DESC, created_at DESC
+       LIMIT 50`,
+      [userId]
+    );
+    return res.rows.map((r) => {
+      const id = String(r.id);
+      return {
+        id,
+        activeWorkspaceId: r.active_workspace_id ? String(r.active_workspace_id) : null,
+        userAgent: r.user_agent ? String(r.user_agent) : null,
+        ipAddress: r.ip_address ? String(r.ip_address) : null,
+        createdAt: toIso(r.created_at) || new Date().toISOString(),
+        lastSeenAt: toIso(r.last_seen_at) || toIso(r.created_at) || new Date().toISOString(),
+        expiresAt: toIso(r.expires_at) || new Date().toISOString(),
+        current: Boolean(currentSessionId && id === currentSessionId),
+      };
+    });
+  }
+
+  async revokeSessionById(userId: string, sessionId: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM user_sessions WHERE user_id = $1 AND id = $2', [userId, sessionId]);
+    return res.rowCount > 0;
+  }
+
+  async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
+    const res = await this.db.query('DELETE FROM user_sessions WHERE user_id = $1 AND id <> $2', [
+      userId,
+      currentSessionId,
+    ]);
+    return res.rowCount;
+  }
+
   async updateSessionWorkspace(sessionId: string, workspaceId: string): Promise<void> {
-    await this.db.query('UPDATE user_sessions SET active_workspace_id = $2 WHERE id = $1', [sessionId, workspaceId]);
+    await this.db.query('UPDATE user_sessions SET active_workspace_id = $2, last_seen_at = NOW() WHERE id = $1', [
+      sessionId,
+      workspaceId,
+    ]);
   }
 
   async deleteSessionByRawToken(rawToken: string | undefined): Promise<void> {
@@ -739,6 +919,144 @@ export class AuthRepository {
       [tokenHash, purpose]
     );
     return res.rows[0]?.user_id ? String(res.rows[0].user_id) : null;
+  }
+
+  /**
+   * Verifies an email verification token without exposing any account PII.
+   *
+   * - Missing/short/unknown tokens always return `invalid`.
+   * - Valid active tokens are atomically consumed (single-use) and mark the user verified,
+   *   returning `already_verified` if the user was verified beforehand (e.g. via Google OAuth
+   *   or Super Admin) and `verified` otherwise.
+   * - Already-used or expired tokens return `already_verified` when the owning user is now
+   *   verified (handles duplicate clicks, concurrent tabs, and superseded links gracefully),
+   *   or `superseded` / `used` / `expired` when the user is still unverified.
+   */
+  async verifyEmailToken(
+    rawToken: string
+  ): Promise<{
+    status: 'verified' | 'already_verified' | 'expired' | 'superseded' | 'used' | 'invalid';
+    verified: boolean;
+    alreadyVerified: boolean;
+    message?: string;
+    error?: string;
+  }> {
+    const trimmed = typeof rawToken === 'string' ? rawToken.trim() : '';
+    if (!trimmed || trimmed.length < 16) {
+      return {
+        status: 'invalid',
+        verified: false,
+        alreadyVerified: false,
+        error: 'This verification link is invalid. Sign in and request a new verification email.',
+      };
+    }
+
+    const tokenHash = hashApiKey(trimmed);
+
+    // Attempt atomic single-use consumption first while capturing prior verification state.
+    const consumedRes = await this.db.query<{ user_id: string; was_verified: boolean }>(
+      `UPDATE auth_tokens t
+       SET used_at = NOW()
+       FROM users u
+       WHERE t.user_id = u.id
+         AND t.token_hash = $1
+         AND t.purpose = 'email_verify'
+         AND t.used_at IS NULL
+         AND t.expires_at > NOW()
+       RETURNING t.user_id, u.email_verified AS was_verified`,
+      [tokenHash]
+    );
+
+    const consumed = consumedRes.rows[0];
+    if (consumed) {
+      const userId = String(consumed.user_id);
+      const wasVerified = Boolean(consumed.was_verified);
+      if (!wasVerified) {
+        await this.markEmailVerified(userId);
+        return {
+          status: 'verified',
+          verified: true,
+          alreadyVerified: false,
+          message: 'Your email address has been verified.',
+        };
+      }
+      return {
+        status: 'already_verified',
+        verified: true,
+        alreadyVerified: true,
+        message: 'Your email address is already verified. No further action is needed.',
+      };
+    }
+
+    // Read-only classification for non-consumable tokens (never leaks email, name, or user ID).
+    const inspectRes = await this.db.query<{
+      used_at: Date | string | null;
+      is_expired: boolean;
+      email_verified: boolean;
+      has_newer: boolean;
+    }>(
+      `SELECT
+         t.used_at,
+         (t.expires_at <= NOW()) AS is_expired,
+         u.email_verified,
+         EXISTS (
+           SELECT 1 FROM auth_tokens t2
+           WHERE t2.user_id = t.user_id
+             AND t2.purpose = 'email_verify'
+             AND t2.id <> t.id
+             AND t2.created_at > t.created_at
+         ) AS has_newer
+       FROM auth_tokens t
+       INNER JOIN users u ON u.id = t.user_id
+       WHERE t.token_hash = $1 AND t.purpose = 'email_verify'
+       LIMIT 1`,
+      [tokenHash]
+    );
+
+    const row = inspectRes.rows[0];
+    if (!row) {
+      return {
+        status: 'invalid',
+        verified: false,
+        alreadyVerified: false,
+        error: 'This verification link is invalid. Sign in and request a new verification email.',
+      };
+    }
+
+    if (row.email_verified) {
+      return {
+        status: 'already_verified',
+        verified: true,
+        alreadyVerified: true,
+        message: row.is_expired
+          ? 'This verification link has expired, but your email address is already verified. No further action is needed.'
+          : 'This verification link was already used, and your email address is already verified. No further action is needed.',
+      };
+    }
+
+    if (row.used_at !== null) {
+      if (row.has_newer) {
+        return {
+          status: 'superseded',
+          verified: false,
+          alreadyVerified: false,
+          error: 'This verification link has been replaced by a newer verification email. Please open your most recent email or request a new link.',
+        };
+      }
+      return {
+        status: 'used',
+        verified: false,
+        alreadyVerified: false,
+        error: 'This verification link has already been used. If your account is still unverified, sign in and request a new verification email.',
+      };
+    }
+
+    return {
+      status: 'expired',
+      verified: false,
+      alreadyVerified: false,
+      error: 'This verification link has expired. Sign in and click Resend Verification to get a new link.',
+    };
   }
 
   // ---------------------------------------------------------------------------

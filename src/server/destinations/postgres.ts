@@ -1,5 +1,7 @@
 import { Client } from 'pg';
+import { resolvePgSslConfig } from '../db/index.js';
 import type { StoredDestination } from '../db/repository.js';
+import { assertPublicHostname } from '../services/ssrf-guard.js';
 
 export interface WarehouseSyncScope {
   dateFrom?: string;
@@ -89,11 +91,26 @@ function quoteIdent(ident: string): string {
   return `"${ident}"`;
 }
 
+export async function validatePostgresDestinationConnectionString(connectionString: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString.trim());
+  } catch {
+    throw new Error('PostgreSQL connectionString must be a valid postgres:// or postgresql:// URL.');
+  }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new Error('PostgreSQL connectionString must use the postgres:// or postgresql:// scheme.');
+  }
+  if (!parsed.hostname) {
+    throw new Error('PostgreSQL connectionString must include a valid host.');
+  }
+  // Reject loopback, RFC1918, cloud metadata (169.254.0.0/16), CGNAT, and internal hostnames.
+  await assertPublicHostname(parsed.hostname);
+  return parsed;
+}
+
 function buildPgClient(connectionString: string): Client {
-  const ssl =
-    connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
-      ? undefined
-      : { rejectUnauthorized: false };
+  const ssl = resolvePgSslConfig(connectionString);
   return new Client({ connectionString, ssl, connectionTimeoutMillis: 10000 });
 }
 
@@ -114,6 +131,7 @@ export function extractPostgresRowValues(r: Record<string, unknown>): unknown[] 
 export async function testPostgresDestination(dest: StoredDestination): Promise<{ ok: boolean; message: string }> {
   const connectionString = String(dest.secretConfig.connectionString || '').trim();
   if (!connectionString) throw new Error('PostgreSQL connectionString is required.');
+  await validatePostgresDestinationConnectionString(connectionString);
 
   const client = buildPgClient(connectionString);
   await client.connect();
@@ -133,6 +151,7 @@ export async function syncToPostgres(
 ): Promise<number> {
   const connectionString = String(dest.secretConfig.connectionString || '').trim();
   if (!connectionString) throw new Error('PostgreSQL connectionString is required.');
+  await validatePostgresDestinationConnectionString(connectionString);
 
   const schemaName = String(dest.config.schema || 'public').trim();
   const tableName = String(dest.config.tableName || 'uno_marketing_metrics').trim();

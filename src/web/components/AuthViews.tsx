@@ -75,14 +75,25 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError || null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [mfaTicket, setMfaTicket] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('mfa_ticket');
+    } catch {
+      return null;
+    }
+  });
+  const [mfaCode, setMfaCode] = useState('');
 
   // Invite landing state
   const [inviteInfo, setInviteInfo] = useState<InvitationPreview | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteSubMode, setInviteSubMode] = useState<'signup' | 'login'>('signup');
 
-  // Email verification state
-  const [verifyState, setVerifyState] = useState<'idle' | 'verifying' | 'ok' | 'error'>('idle');
+  // Email verification state (never consume token on passive page load or link preview)
+  const [verifyState, setVerifyState] = useState<
+    'confirm' | 'verifying' | 'verified' | 'already_verified' | 'expired' | 'superseded' | 'used' | 'invalid'
+  >(actionToken ? 'confirm' : 'invalid');
+  const [verifyInFlight, setVerifyInFlight] = useState(false);
 
   useEffect(() => {
     setError(initialError || null);
@@ -119,32 +130,50 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     };
   }, [inviteToken]);
 
-  // Auto-verify email when visiting /verify-email?token=...
+  // Prepare confirmation state when visiting /verify-email?token=... without consuming the token
   useEffect(() => {
     if (mode !== 'verify') return;
     if (!actionToken) {
-      setVerifyState('error');
+      setVerifyState('invalid');
       setError('Verification token is missing from the link.');
+      setSuccessMsg(null);
       return;
     }
-    let cancelled = false;
-    setVerifyState('verifying');
-    api
-      .verifyEmail(actionToken)
-      .then(() => {
-        if (cancelled) return;
-        setVerifyState('ok');
-        setSuccessMsg('Your email address has been verified. You can now sign in to UNO Data.');
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setVerifyState('error');
-        setError(err instanceof Error ? err.message : 'Verification link is invalid or expired.');
-      });
-    return () => {
-      cancelled = true;
-    };
+    setVerifyState('confirm');
+    setError(null);
+    setSuccessMsg(null);
   }, [mode, actionToken]);
+
+  const handleConfirmVerifyEmail = async () => {
+    if (!actionToken || verifyInFlight) return;
+    setVerifyInFlight(true);
+    setVerifyState('verifying');
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await api.verifyEmail(actionToken);
+      if (window.location.search.includes('token=')) {
+        window.history.replaceState({}, '', '/verify-email');
+      }
+      if (res.verified) {
+        setVerifyState(res.status === 'already_verified' ? 'already_verified' : 'verified');
+        setSuccessMsg(
+          res.message ||
+            (res.alreadyVerified
+              ? 'Your email address is already verified. No further action is needed.'
+              : 'Your email address has been verified. You can now sign in to UNO Data.')
+        );
+      } else {
+        setVerifyState(res.status);
+        setError(res.error || 'This verification link is invalid or has expired.');
+      }
+    } catch (err) {
+      setVerifyState('invalid');
+      setError(err instanceof Error ? err.message : 'Unable to verify email right now. Please try again.');
+    } finally {
+      setVerifyInFlight(false);
+    }
+  };
 
   const startGoogleAuth = () => {
     const params = new URLSearchParams();
@@ -165,9 +194,34 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             password,
             ...(inviteToken ? { inviteToken } : {}),
           });
+      if (res.mfaRequired && res.mfaTicket) {
+        setMfaTicket(res.mfaTicket);
+        setMfaCode('');
+        return;
+      }
       onAuthenticated(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMfaVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaTicket || !mfaCode.trim()) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await api.verifyMfaLogin(mfaTicket, mfaCode.trim());
+      if (window.location.search.includes('mfa_ticket=')) {
+        window.history.replaceState({}, '', '/login');
+      }
+      setMfaTicket(null);
+      setMfaCode('');
+      onAuthenticated(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid verification code.');
     } finally {
       setBusy(false);
     }
@@ -262,7 +316,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
         <div className="ps-login-left-inner">
           <img
             src="/uno-data-logo-dark.png"
-            alt="UNO Data | All Your Data In One Place"
+            alt="UNO Data | All Your Data, Safely In One Place"
             className="ps-footer-logo"
           />
           <div>
@@ -323,15 +377,30 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
               <div>
                 <div className="ps-kicker dark"><i /><span>EMAIL VERIFICATION</span></div>
                 <h2>
-                  {verifyState === 'verifying'
-                    ? 'Verifying your email...'
-                    : verifyState === 'ok'
-                      ? 'Email Verified'
-                      : 'Verification Issue'}
+                  {verifyState === 'confirm'
+                    ? 'Confirm your email address'
+                    : verifyState === 'verifying'
+                      ? 'Verifying your email...'
+                      : verifyState === 'verified'
+                        ? 'Email Verified'
+                        : verifyState === 'already_verified'
+                          ? 'Already Verified'
+                          : verifyState === 'expired'
+                            ? 'Verification Link Expired'
+                            : verifyState === 'superseded'
+                              ? 'Newer Verification Link Issued'
+                              : verifyState === 'used'
+                                ? 'Verification Link Already Used'
+                                : 'Invalid Verification Link'}
                 </h2>
+                {verifyState === 'confirm' && (
+                  <p>
+                    Click the button below to confirm your email address. Opening this link alone does not use it, so email security scanners cannot consume it.
+                  </p>
+                )}
               </div>
 
-              {verifyState === 'ok' && (
+              {(verifyState === 'verified' || verifyState === 'already_verified') && successMsg && (
                 <div className="auth-alert auth-alert-success">
                   <CheckCircle2 size={16} />
                   <span>{successMsg}</span>
@@ -344,10 +413,23 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 </div>
               )}
 
+              {(verifyState === 'confirm' || verifyState === 'verifying') && (
+                <button
+                  type="button"
+                  className="ps-btn-ink"
+                  disabled={verifyInFlight || !actionToken}
+                  style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+                  onClick={() => void handleConfirmVerifyEmail()}
+                >
+                  <CheckCircle2 size={14} />
+                  {verifyInFlight ? 'Confirming...' : 'Confirm Email Verification'}
+                </button>
+              )}
+
               <button
                 type="button"
-                className="ps-btn-ink"
-                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+                className={verifyState === 'confirm' || verifyState === 'verifying' ? 'auth-subtle-btn' : 'ps-btn-ink'}
+                style={{ width: '100%', justifyContent: 'center', padding: verifyState === 'confirm' || verifyState === 'verifying' ? '8px 12px' : '13px 20px' }}
                 onClick={() => onSwitchMode('login', '/login')}
               >
                 Continue to Sign In <ArrowRight size={14} />
@@ -518,8 +600,66 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             </div>
           )}
 
+          {/* MFA CHALLENGE VIEW */}
+          {mfaTicket && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && (
+            <form className="auth-stack" onSubmit={handleMfaVerifySubmit}>
+              <div>
+                <div className="ps-kicker dark"><i /><span>TWO-FACTOR VERIFICATION</span></div>
+                <h2>Enter verification code</h2>
+                <p>Enter the 6-digit code from your authenticator app, or use a single-use recovery code.</p>
+              </div>
+
+              {error && (
+                <div className="auth-alert auth-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-mfa-code">Authenticator or Recovery Code</label>
+                <input
+                  id="auth-mfa-code"
+                  type="text"
+                  className="input"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="123456 or ABCDE-12345"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || !mfaCode.trim()}
+                className="ps-btn-ink"
+                style={{ width: '100%', justifyContent: 'center', padding: '13px 20px' }}
+              >
+                <ShieldCheck size={14} /> {busy ? 'Verifying...' : 'Verify & Sign In'}
+              </button>
+
+              <button
+                type="button"
+                className="auth-subtle-btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => {
+                  setMfaTicket(null);
+                  setMfaCode('');
+                  setError(null);
+                  if (window.location.search.includes('mfa_ticket=')) {
+                    window.history.replaceState({}, '', '/login');
+                  }
+                }}
+              >
+                Back to Sign In
+              </button>
+            </form>
+          )}
+
           {/* SIGN IN VIEW (or Login Tab inside Invite Landing) */}
-          {effectiveFormMode === 'login' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && mode !== 'signup' && (
+          {!mfaTicket && effectiveFormMode === 'login' && mode !== 'verify' && mode !== 'forgot' && mode !== 'reset' && mode !== 'signup' && (
             <form className="auth-stack" onSubmit={handleLoginSubmit}>
               <div>
                 <div className="ps-kicker dark"><i /><span>INVITE-ONLY ACCESS</span></div>

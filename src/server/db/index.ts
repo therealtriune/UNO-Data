@@ -32,15 +32,47 @@ export function hashAdvisoryKey32(key: string): number {
   return hash | 0;
 }
 
+export function resolvePgSslConfig(
+  connectionString: string,
+  env: NodeJS.ProcessEnv = process.env
+): { rejectUnauthorized: boolean; ca?: string } | undefined {
+  let hostname = '';
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    hostname = '';
+  }
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  ) {
+    return undefined;
+  }
+  const allowInsecure = env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false';
+  if (allowInsecure) {
+    console.warn('[db] WARNING: DATABASE_SSL_REJECT_UNAUTHORIZED=false disables PostgreSQL TLS certificate verification.');
+    return { rejectUnauthorized: false };
+  }
+  const rawCa = (env.DATABASE_SSL_CA || env.PGSSLROOTCERT || '').trim();
+  let ca: string | undefined;
+  if (rawCa) {
+    if (rawCa.includes('BEGIN CERTIFICATE')) {
+      ca = rawCa.replace(/\\n/g, '\n');
+    } else if (fs.existsSync(rawCa)) {
+      ca = fs.readFileSync(rawCa, 'utf8');
+    }
+  }
+  return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
+}
+
 export async function createDatabase(options: {
   databaseUrl?: string | null;
   pgliteDir?: string;
 }): Promise<Database> {
   if (options.databaseUrl && /^postgres(ql)?:\/\//i.test(options.databaseUrl)) {
-    const ssl =
-      options.databaseUrl.includes('localhost') || options.databaseUrl.includes('127.0.0.1')
-        ? undefined
-        : { rejectUnauthorized: false };
+    const ssl = resolvePgSslConfig(options.databaseUrl);
     const pool = new Pool({
       connectionString: options.databaseUrl,
       ssl,

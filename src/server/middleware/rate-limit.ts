@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { Database } from '../db/index.js';
 
 export interface RateLimitOptions {
   windowMs: number;
@@ -6,6 +7,7 @@ export interface RateLimitOptions {
   message?: string;
   keyPrefix: string;
   keyGenerator?: (req: Request) => string;
+  db?: Database;
 }
 
 interface Bucket {
@@ -40,19 +42,23 @@ export function createRateLimiter(options: RateLimitOptions) {
     }
   };
 
-  return (req: Request, res: Response, next: NextFunction) => {
-    const now = Date.now();
+  const applyMemory = (key: string, now: number): { count: number; resetAt: number } => {
     prune(now);
-
-    const rawKey = options.keyGenerator ? options.keyGenerator(req) : getClientIp(req);
-    const key = `${options.keyPrefix}:${rawKey}`;
     let entry = buckets.get(key);
     if (!entry || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + options.windowMs };
       buckets.set(key, entry);
     }
-
     entry.count += 1;
+    return entry;
+  };
+
+  const respond = (
+    res: Response,
+    next: NextFunction,
+    entry: { count: number; resetAt: number },
+    now: number
+  ) => {
     const remaining = Math.max(0, options.max - entry.count);
     const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
 
@@ -68,5 +74,46 @@ export function createRateLimiter(options: RateLimitOptions) {
     }
 
     return next();
+  };
+
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    const rawKey = options.keyGenerator ? options.keyGenerator(req) : getClientIp(req);
+    const key = `${options.keyPrefix}:${rawKey}`;
+
+    if (!options.db) {
+      return respond(res, next, applyMemory(key, now), now);
+    }
+
+    const db = options.db;
+    const nextResetAt = new Date(now + options.windowMs).toISOString();
+
+    if (now - lastPruneAt >= Math.max(options.windowMs, 60_000)) {
+      lastPruneAt = now;
+      void db.query('DELETE FROM rate_limit_buckets WHERE reset_at <= NOW()').catch(() => {});
+    }
+
+    void db
+      .query<{ count: number; reset_at: Date | string }>(
+        `INSERT INTO rate_limit_buckets (key, count, reset_at)
+         VALUES ($1, 1, $2::timestamptz)
+         ON CONFLICT (key) DO UPDATE SET
+           count = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN 1 ELSE rate_limit_buckets.count + 1 END,
+           reset_at = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN $2::timestamptz ELSE rate_limit_buckets.reset_at END
+         RETURNING count, reset_at`,
+        [key, nextResetAt]
+      )
+      .then((result) => {
+        const row = result.rows[0];
+        if (!row) {
+          return respond(res, next, applyMemory(key, now), now);
+        }
+        const resetMs =
+          row.reset_at instanceof Date ? row.reset_at.getTime() : new Date(String(row.reset_at)).getTime();
+        return respond(res, next, { count: Number(row.count || 1), resetAt: resetMs || now + options.windowMs }, now);
+      })
+      .catch(() => {
+        return respond(res, next, applyMemory(key, now), now);
+      });
   };
 }

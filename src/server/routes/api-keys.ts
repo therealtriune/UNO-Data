@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { VALID_API_KEY_SCOPES } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import { normalizeRestrictionList, normalizeScopeList } from '../services/api-key-auth.js';
+import { auditFromRequest, recordAuditEvent } from '../services/audit-service.js';
 
 const scopeSchema = z.enum(VALID_API_KEY_SCOPES as [string, ...string[]]);
 
@@ -45,6 +46,18 @@ export function createApiKeysRouter(repo: Repository): Router {
         allowedAccounts: normalizeRestrictionList(parsed.data.allowedAccounts),
       }
     );
+    await recordAuditEvent(
+      repo.db,
+      auditFromRequest(req, 'api_key.created', {
+        targetType: 'api_key',
+        targetId: created.summary.id,
+        metadata: {
+          name: created.summary.name,
+          prefix: created.summary.keyPrefix,
+          scopes: created.summary.scopes,
+        },
+      })
+    );
     return res.status(201).json({
       key: created.summary,
       rawKey: created.rawKey,
@@ -81,12 +94,28 @@ export function createApiKeysRouter(repo: Repository): Router {
       req.auth?.workspaceId
     );
     if (!updated) return res.status(404).json({ error: 'API key not found' });
+    await recordAuditEvent(
+      repo.db,
+      auditFromRequest(req, 'api_key.updated', {
+        targetType: 'api_key',
+        targetId: updated.id,
+        metadata: { scopes: updated.scopes },
+      })
+    );
     return res.json({ key: updated });
   });
 
   router.post('/:id/rotate', async (req, res) => {
     const rotated = await repo.rotateApiKey(req.params.id, req.auth?.workspaceId);
     if (!rotated) return res.status(404).json({ error: 'API key not found' });
+    await recordAuditEvent(
+      repo.db,
+      auditFromRequest(req, 'api_key.rotated', {
+        targetType: 'api_key',
+        targetId: rotated.summary.id,
+        metadata: { prefix: rotated.summary.keyPrefix },
+      })
+    );
     return res.json({
       key: rotated.summary,
       rawKey: rotated.rawKey,
@@ -98,10 +127,18 @@ export function createApiKeysRouter(repo: Repository): Router {
     if (permanent) {
       const deleted = await repo.deleteApiKey(req.params.id, req.auth?.workspaceId);
       if (!deleted) return res.status(404).json({ error: 'API key not found' });
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'api_key.deleted', { targetType: 'api_key', targetId: req.params.id })
+      );
       return res.json({ ok: true, deleted: true });
     }
     const revoked = await repo.revokeApiKey(req.params.id, req.auth?.workspaceId);
     if (!revoked) return res.status(404).json({ error: 'API key not found or already revoked' });
+    await recordAuditEvent(
+      repo.db,
+      auditFromRequest(req, 'api_key.revoked', { targetType: 'api_key', targetId: req.params.id })
+    );
     return res.json({ ok: true });
   });
 

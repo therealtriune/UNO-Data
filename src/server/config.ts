@@ -10,6 +10,10 @@ export interface AppConfig {
   encryptionKey: string | null;
   adminPassword: string | null;
   superAdminEmail?: string | null;
+  allowLegacyAdmin?: boolean;
+  allowQueryApiKey?: boolean;
+  sessionTtlDays?: number;
+  sessionIdleHours?: number;
   enableEmbeddedWorker: boolean;
   syncAlertWebhookUrl: string | null;
   email: {
@@ -49,6 +53,15 @@ export function loadConfig(): AppConfig {
     encryptionKey: process.env.ENCRYPTION_KEY?.trim() || null,
     adminPassword: process.env.ADMIN_PASSWORD?.trim() || null,
     superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() || null,
+    allowLegacyAdmin:
+      process.env.ALLOW_LEGACY_ADMIN === 'true'
+        ? true
+        : process.env.ALLOW_LEGACY_ADMIN === 'false'
+          ? false
+          : process.env.NODE_ENV !== 'production',
+    allowQueryApiKey: process.env.ALLOW_QUERY_API_KEY === 'true',
+    sessionTtlDays: Math.min(Math.max(Number(process.env.SESSION_TTL_DAYS || 7), 1), 30),
+    sessionIdleHours: Math.min(Math.max(Number(process.env.SESSION_IDLE_HOURS || 24), 1), 720),
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
     syncAlertWebhookUrl: process.env.SYNC_ALERT_WEBHOOK_URL?.trim() || null,
     email: {

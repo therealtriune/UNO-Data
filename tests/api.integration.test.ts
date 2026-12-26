@@ -78,7 +78,8 @@ describe('UNO Data full API integration', () => {
     // JSON query on /api/v1/all
     const allRes = await request(app)
       .get('/api/v1/all')
-      .query({ api_key: apiKey, date_preset: 'last_7d', fields: 'date,source,campaign,spend,revenue,roas,ctr' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_7d', fields: 'date,source,campaign,spend,revenue,roas,ctr' });
     expect(allRes.status).toBe(200);
     expect(Array.isArray(allRes.body.data)).toBe(true);
     expect(allRes.body.data.length).toBeGreaterThan(10);
@@ -98,7 +99,8 @@ describe('UNO Data full API integration', () => {
     // CSV export for Google Sheets =IMPORTDATA()
     const csvRes = await request(app)
       .get('/api/v1/all')
-      .query({ api_key: apiKey, date_preset: 'last_7d', fields: 'date,source,spend,revenue', format: 'csv' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_7d', fields: 'date,source,spend,revenue', format: 'csv' });
     expect(csvRes.status).toBe(200);
     expect(csvRes.headers['content-type']).toContain('text/csv');
     expect(csvRes.text.startsWith('date,source,spend,revenue')).toBe(true);
@@ -140,7 +142,7 @@ describe('UNO Data full API integration', () => {
     const createdRaw = keyRes.body.rawKey as string;
     const createdId = keyRes.body.key.id as string;
 
-    const authed = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
+    const authed = await request(app).get('/api/v1/all?limit=2').set('Authorization', `Bearer ${createdRaw}`);
     expect(authed.status).toBe(200);
 
     const renameRes = await request(app).patch(`/api/api-keys/${createdId}`).send({ name: 'Hermes MCP Key' });
@@ -153,13 +155,13 @@ describe('UNO Data full API integration', () => {
     expect(rotatedRaw).not.toBe(createdRaw);
 
     // Old secret is invalidated immediately; rotated secret works
-    const oldRejected = await request(app).get(`/api/v1/all?api_key=${createdRaw}&limit=2`);
+    const oldRejected = await request(app).get('/api/v1/all?limit=2').set('Authorization', `Bearer ${createdRaw}`);
     expect(oldRejected.status).toBe(401);
-    const newAuthed = await request(app).get(`/api/v1/all?api_key=${rotatedRaw}&limit=2`);
+    const newAuthed = await request(app).get('/api/v1/all?limit=2').set('Authorization', `Bearer ${rotatedRaw}`);
     expect(newAuthed.status).toBe(200);
 
     await request(app).delete(`/api/api-keys/${createdId}`);
-    const revoked = await request(app).get(`/api/v1/all?api_key=${rotatedRaw}&limit=2`);
+    const revoked = await request(app).get('/api/v1/all?limit=2').set('Authorization', `Bearer ${rotatedRaw}`);
     expect(revoked.status).toBe(401);
 
     const permDel = await request(app).delete(`/api/api-keys/${createdId}?permanent=1`);
@@ -190,8 +192,8 @@ describe('UNO Data full API integration', () => {
 
     const apiRes = await request(app)
       .get('/api/v1/all')
+      .set('Authorization', `Bearer ${apiKey}`)
       .query({
-        api_key: apiKey,
         date_preset: 'last_7d',
         client: 'Keck Medicine USC',
         fields: 'date,client_name,source,spend',
@@ -219,7 +221,8 @@ describe('UNO Data full API integration', () => {
     // Verify Klaviyo sends & opens flow through /api/v1/klaviyo
     const klRes = await request(app)
       .get('/api/v1/klaviyo')
-      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'date,source,campaign,sends,opens,clicks,revenue' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', fields: 'date,source,campaign,sends,opens,clicks,revenue' });
     expect(klRes.status).toBe(200);
     expect(klRes.body.data.length).toBeGreaterThan(0);
     expect(klRes.body.data[0].sends).toBeGreaterThan(0);
@@ -228,8 +231,8 @@ describe('UNO Data full API integration', () => {
     // Verify /api/v1/breakdowns returns search_term with avg_position for GSC
     const gscBdRes = await request(app)
       .get('/api/v1/breakdowns')
+      .set('Authorization', `Bearer ${apiKey}`)
       .query({
-        api_key: apiKey,
         source: 'google_search_console',
         breakdown_type: 'search_term',
         date_preset: 'last_14d',
@@ -243,7 +246,8 @@ describe('UNO Data full API integration', () => {
     // Verify /api/v1/breakdowns CSV export across geo / device / placement / age_gender / search_term
     const csvBdRes = await request(app)
       .get('/api/v1/breakdowns')
-      .query({ api_key: apiKey, date_preset: 'last_14d', format: 'csv' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', format: 'csv' });
     expect(csvBdRes.status).toBe(200);
     expect(csvBdRes.headers['content-type']).toContain('text/csv');
     expect(csvBdRes.text).toContain('breakdown_type');
@@ -394,7 +398,8 @@ describe('UNO Data full API integration', () => {
 
       const queryRes = await request(app)
         .get(`/api/v1/${connectorId}`)
-        .query({ api_key: apiKey, date_preset: 'last_14d', group_by: 'source' });
+        .set('Authorization', `Bearer ${apiKey}`)
+        .query({ date_preset: 'last_14d', group_by: 'source' });
       expect(queryRes.status).toBe(200);
       expect(queryRes.body.data.length).toBe(1);
       expect(queryRes.body.data[0].source).toBe(connectorId);
@@ -403,25 +408,29 @@ describe('UNO Data full API integration', () => {
     // Spot-check channel-specific telemetry
     const mcRes = await request(app)
       .get('/api/v1/mailchimp')
-      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,sends,opens,clicks,revenue', group_by: 'source' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', fields: 'source,sends,opens,clicks,revenue', group_by: 'source' });
     expect(mcRes.body.data[0].sends).toBeGreaterThan(0);
     expect(mcRes.body.data[0].opens).toBeGreaterThan(0);
 
     const crRes = await request(app)
       .get('/api/v1/callrail')
-      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,leads,clicks,conversions,revenue', group_by: 'source' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', fields: 'source,leads,clicks,conversions,revenue', group_by: 'source' });
     expect(crRes.body.data[0].leads).toBeGreaterThan(0);
     expect(crRes.body.data[0].conversions).toBeGreaterThan(0);
 
     const ytRes = await request(app)
       .get('/api/v1/youtube_analytics')
-      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,video_views,reactions,follows', group_by: 'source' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', fields: 'source,video_views,reactions,follows', group_by: 'source' });
     expect(ytRes.body.data[0].video_views).toBeGreaterThan(0);
     expect(ytRes.body.data[0].follows).toBeGreaterThan(0);
 
     const amzRes = await request(app)
       .get('/api/v1/amazon_ads')
-      .query({ api_key: apiKey, date_preset: 'last_14d', fields: 'source,spend,revenue,roas', group_by: 'source' });
+      .set('Authorization', `Bearer ${apiKey}`)
+      .query({ date_preset: 'last_14d', fields: 'source,spend,revenue,roas', group_by: 'source' });
     expect(amzRes.body.data[0].spend).toBeGreaterThan(0);
     expect(amzRes.body.data[0].revenue).toBeGreaterThan(0);
   });

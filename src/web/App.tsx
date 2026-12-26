@@ -252,6 +252,14 @@ const WorkspaceApp: React.FC = () => {
   const [pendingInvite, setPendingInvite] = useState<{ token: string; preview: InvitationPreview } | null>(null);
   const [acceptingInvite, setAcceptingInvite] = useState(false);
 
+  // Pending email verification confirmation for already-signed-in user (never auto-consumed on load)
+  const [pendingVerify, setPendingVerify] = useState<{
+    token: string | null;
+    status: 'confirm' | 'already_verified_session' | 'verifying' | 'verified' | 'already_verified' | 'other_account' | 'expired' | 'superseded' | 'used' | 'invalid';
+    message?: string;
+  } | null>(null);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+
   // Workspace data
   const [datePreset, setDatePreset] = useState('last_30d');
   const [customDateFrom, setCustomDateFrom] = useState('');
@@ -426,21 +434,27 @@ const WorkspaceApp: React.FC = () => {
       .then(async (res) => {
         setAuthState({ checked: true, ...res });
         if (res.authenticated) {
-          // Handle email verification while already logged in
+          // Handle email verification while already logged in (require explicit confirmation click)
           if (pathLower === '/verify-email') {
-            const token = params.get('token');
-            if (token) {
-              try {
-                await api.verifyEmail(token);
-                pushToast('Your email address has been verified.', 'success');
-                const refreshed = await api.authStatus();
-                setAuthState({ checked: true, ...refreshed });
-              } catch (err) {
-                pushToast(err instanceof Error ? err.message : 'Verification link is invalid or expired.', 'error');
-              }
+            const token = params.get('token')?.trim() || null;
+            if (!token) {
+              setPendingVerify({
+                token: null,
+                status: 'invalid',
+                message: 'Verification token is missing from the link.',
+              });
+            } else if (res.user?.emailVerified) {
+              setPendingVerify({
+                token,
+                status: 'already_verified_session',
+                message: 'Your currently signed-in account is already verified. No further action is needed.',
+              });
+            } else {
+              setPendingVerify({
+                token,
+                status: 'confirm',
+              });
             }
-            window.history.replaceState({}, '', '/');
-            setActiveTab('overview');
           }
 
           // Handle workspace invitation link while already logged in
@@ -641,6 +655,59 @@ const WorkspaceApp: React.FC = () => {
       }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to send verification email', 'error');
+    }
+  };
+
+  const handleConfirmSignedInVerify = async () => {
+    if (!pendingVerify?.token || verifyingEmail) return;
+    const token = pendingVerify.token;
+    setVerifyingEmail(true);
+    setPendingVerify({ token, status: 'verifying' });
+    try {
+      const res = await api.verifyEmail(token);
+      if (window.location.search.includes('token=')) {
+        window.history.replaceState({}, '', '/');
+      }
+      const refreshed = await api.authStatus();
+      setAuthState({ checked: true, ...refreshed });
+      if (res.verified) {
+        if (refreshed.user?.emailVerified) {
+          setPendingVerify({
+            token: null,
+            status: res.status === 'already_verified' ? 'already_verified' : 'verified',
+            message:
+              res.message ||
+              (res.alreadyVerified
+                ? 'Your email address is already verified. No further action is needed.'
+                : 'Your email address has been verified.'),
+          });
+          pushToast(
+            res.alreadyVerified ? 'Your email address is already verified.' : 'Your email address has been verified.',
+            'success'
+          );
+        } else {
+          setPendingVerify({
+            token: null,
+            status: 'other_account',
+            message:
+              'Verification succeeded for a different account than the one currently signed in here. Your signed-in account was not changed.',
+          });
+        }
+      } else {
+        setPendingVerify({
+          token: null,
+          status: res.status,
+          message: res.error || 'This verification link is invalid or has expired.',
+        });
+      }
+    } catch (err) {
+      setPendingVerify({
+        token: null,
+        status: 'invalid',
+        message: err instanceof Error ? err.message : 'Unable to verify email right now. Please try again.',
+      });
+    } finally {
+      setVerifyingEmail(false);
     }
   };
 
@@ -846,7 +913,7 @@ const WorkspaceApp: React.FC = () => {
           ) : (
             <img
               src="/uno-data-logo-dark.png"
-              alt="UNO Data | All Your Data In One Place"
+              alt="UNO Data | All Your Data, Safely In One Place"
               className="sidebar-brand-lockup"
             />
           )}
@@ -1158,7 +1225,7 @@ const WorkspaceApp: React.FC = () => {
                 Powered by <strong>UNO Data</strong>
               </span>
             ) : (
-              <span className="eyebrow">All Your Data In One Place</span>
+              <span className="eyebrow">All Your Data, Safely In One Place</span>
             )}
           </div>
         </header>
@@ -1539,6 +1606,158 @@ const WorkspaceApp: React.FC = () => {
                   </button>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EXPLICIT EMAIL VERIFICATION MODAL FOR ALREADY-LOGGED-IN USER */}
+      {pendingVerify && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Email Verification">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3>
+                <Mail size={16} />{' '}
+                {pendingVerify.status === 'confirm'
+                  ? 'Confirm Email Verification'
+                  : pendingVerify.status === 'already_verified_session'
+                    ? 'Email Already Verified'
+                    : pendingVerify.status === 'verifying'
+                      ? 'Verifying Email...'
+                      : pendingVerify.status === 'verified'
+                        ? 'Email Verified'
+                        : pendingVerify.status === 'already_verified'
+                          ? 'Already Verified'
+                          : pendingVerify.status === 'other_account'
+                            ? 'Verified Another Account'
+                            : pendingVerify.status === 'expired'
+                              ? 'Verification Link Expired'
+                              : pendingVerify.status === 'superseded'
+                                ? 'Newer Link Issued'
+                                : pendingVerify.status === 'used'
+                                  ? 'Link Already Used'
+                                  : 'Invalid Verification Link'}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setPendingVerify(null);
+                  window.history.replaceState({}, '', '/');
+                  setActiveTab('overview');
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+              {pendingVerify.status === 'confirm' && (
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+                  Click the button below to confirm your email address. Opening this link alone does not use it, so email security scanners cannot consume it.
+                </p>
+              )}
+              {pendingVerify.status === 'already_verified_session' && (
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+                  {pendingVerify.message} If you opened this link for a different account, you can verify it without changing your current session.
+                </p>
+              )}
+              {(pendingVerify.status === 'verified' ||
+                pendingVerify.status === 'already_verified' ||
+                pendingVerify.status === 'other_account') && (
+                <div className="badge badge-ok" style={{ whiteSpace: 'normal', lineHeight: 1.5, padding: '10px 12px' }}>
+                  {pendingVerify.message}
+                </div>
+              )}
+              {(pendingVerify.status === 'expired' ||
+                pendingVerify.status === 'superseded' ||
+                pendingVerify.status === 'used' ||
+                pendingVerify.status === 'invalid') && (
+                <div className="badge badge-err" style={{ whiteSpace: 'normal', lineHeight: 1.5, padding: '10px 12px' }}>
+                  {pendingVerify.message}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                {pendingVerify.status === 'confirm' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setPendingVerify(null);
+                        window.history.replaceState({}, '', '/');
+                        setActiveTab('overview');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={verifyingEmail}
+                      onClick={() => void handleConfirmSignedInVerify()}
+                    >
+                      {verifyingEmail ? 'Confirming...' : 'Confirm Email Verification'}
+                    </button>
+                  </>
+                )}
+                {pendingVerify.status === 'already_verified_session' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={verifyingEmail}
+                      onClick={() => void handleConfirmSignedInVerify()}
+                    >
+                      Verify Link Anyway
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setPendingVerify(null);
+                        window.history.replaceState({}, '', '/');
+                        setActiveTab('overview');
+                      }}
+                    >
+                      Go to Overview
+                    </button>
+                  </>
+                )}
+                {(pendingVerify.status === 'expired' ||
+                  pendingVerify.status === 'superseded' ||
+                  pendingVerify.status === 'used' ||
+                  pendingVerify.status === 'invalid') &&
+                  authState.user &&
+                  !authState.user.emailVerified && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => void handleResendVerificationStrip()}
+                    >
+                      Resend Verification Email
+                    </button>
+                  )}
+                {(pendingVerify.status === 'verified' ||
+                  pendingVerify.status === 'already_verified' ||
+                  pendingVerify.status === 'other_account' ||
+                  pendingVerify.status === 'expired' ||
+                  pendingVerify.status === 'superseded' ||
+                  pendingVerify.status === 'used' ||
+                  pendingVerify.status === 'invalid') && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setPendingVerify(null);
+                      window.history.replaceState({}, '', '/');
+                      setActiveTab('overview');
+                    }}
+                  >
+                    Go to Overview
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

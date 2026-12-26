@@ -73,8 +73,18 @@ export function buildAutoViewSql(spec: AutoViewSpec): string {
 }
 
 let lastViews: string[] = [];
+let lastViewWorkspaces = new Map<string, Set<string>>();
+
 export function getAutoReportingViews(): string[] {
   return lastViews;
+}
+
+/** Returns only auto-generated reporting view names belonging to the specified workspace. */
+export function getAutoReportingViewsForWorkspace(workspaceId: string): string[] {
+  if (!workspaceId) return [];
+  const wsSet = lastViewWorkspaces.get(workspaceId);
+  if (!wsSet) return [];
+  return [...wsSet].sort((a, b) => a.localeCompare(b));
 }
 
 /**
@@ -83,14 +93,25 @@ export function getAutoReportingViews(): string[] {
  */
 export async function refreshAutoReportingViews(db: Database): Promise<string[]> {
   try {
-    const pairsRes = await db.query<{ source: string; client: string }>(
-      `SELECT DISTINCT m.source AS source, COALESCE(c.client_name, '') AS client
+    const pairsRes = await db.query<{ source: string; client: string; workspace_id: string }>(
+      `SELECT DISTINCT m.source AS source, COALESCE(c.client_name, '') AS client, COALESCE(c.workspace_id, 'ws_default') AS workspace_id
        FROM (SELECT DISTINCT connection_id, source FROM metrics_daily) m
        LEFT JOIN connections c ON c.id = m.connection_id
        WHERE m.source IS NOT NULL AND m.source <> ''`
     );
     const desired = planAutoViews(pairsRes.rows);
     const desiredNames = new Set(desired.map((d) => d.name));
+
+    const wsViews = new Map<string, Set<string>>();
+    for (const row of pairsRes.rows) {
+      const wsId = row.workspace_id || 'ws_default';
+      const rowSpecs = planAutoViews([{ source: row.source, client: row.client }]);
+      if (!wsViews.has(wsId)) wsViews.set(wsId, new Set());
+      const bucket = wsViews.get(wsId)!;
+      for (const spec of rowSpecs) {
+        bucket.add(spec.name);
+      }
+    }
 
     const existingRes = await db.query<{ name: string }>(
       `SELECT c.relname AS name
@@ -107,7 +128,7 @@ export async function refreshAutoReportingViews(db: Database): Promise<string[]>
     }
 
     const reader = readReportingReaderSettings();
-    const grantReader = db.driver === 'postgres' && getReportingReaderStatus().enabled;
+    const grantReader = db.driver === 'postgres' && getReportingReaderStatus().enabled && Boolean(reader.allowCrossTenant);
     const created: string[] = [];
     for (const spec of desired) {
       try {
@@ -138,6 +159,7 @@ export async function refreshAutoReportingViews(db: Database): Promise<string[]>
       }
     }
     lastViews = created;
+    lastViewWorkspaces = wsViews;
     return created;
   } catch (err) {
     console.warn(`[reporting-views] Refresh failed: ${err instanceof Error ? err.message : String(err)}`);
