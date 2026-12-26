@@ -107,8 +107,11 @@ ${metricLines}
 ### Available Dimensions (for groupBy)
 ${dimLines}
 
-### Breakdown Types (for UNO.breakdowns)
-content (individual Posts, Reels, Shorts & Videos: dimension_1=title/caption, dimension_2=URL, campaign=format, plus impressions, reach, video_views, engagements, reactions/likes, comments, shares, engagement_rate), geo, device, placement, age_gender, search_term (groupBy: ['dimension_1'] or ['dimension_1', 'dimension_2', 'campaign', 'source'])`;
+### Breakdown Types & Exact Data Availability (for UNO.breakdowns)
+- \`content\` (organic YouTube Videos/Shorts, Instagram Reels/Posts, Facebook Posts only): \`dimension_1\`=title/caption, \`dimension_2\`=URL, \`campaign\`=format, \`thumbnailUrl\` (REAL preview images exist ONLY here, NOT for paid ads).
+- \`geo\`: **country-level only** for Meta Ads (NO county, city, ZIP, DMA, or state-level rows are synced). Do NOT build county/city/state tables or maps unless you verify the returned rows contain them.
+- \`device\`, \`placement\`, \`age_gender\`, \`search_term\` (groupBy: \`['dimension_1']\` or \`['dimension_1', 'dimension_2', 'campaign', 'source']\`).
+- **Paid ads (\`meta_ads\`, \`google_ads\`, etc.) have NO creative preview images (\`thumbnailUrl\`), NO ad-review status, and NO county/city geo rows.**`;
 }
 
 export function buildAiDashboardSystemPrompt(ctx: AiPromptContext): string {
@@ -165,7 +168,11 @@ Follow these non-negotiable UX & craft guardrails:
    - Keep interactive date range, period comparison, and platform/campaign filters inside **one clean, low-profile sticky surface bar** (clean date-range trigger popover with presets + custom dates and inline \`vs.\` comparison selector, plus optional platform/campaign filters and Copy Link button). NEVER render clunky stacked multi-row toolbars or raw inline \`FROM / TO\` date inputs.
 3. **Smart, Platform-Aware Data Storytelling**:
    - Choose the most relevant KPIs (with polarity-aware period deltas — lower CPA/CPC/CPM is favorable!), interactive charts with hover tooltips, and tables for the active platforms in scope (e.g., Paid Media: Spend, Conversions, CPA/ROAS, Pacing, Campaigns, Diagnostics; Organic Social: Views, Reach, Engagements, Eng. Rate, Followers, Post Showcase; Web/SEO: Sessions, Users, Search Queries, Conversions).
-   - Whenever \`data.byContent\` contains social/video posts, showcase real \`thumbnailUrl\` previews (\`referrerpolicy="no-referrer"\`, \`loading="lazy"\`, \`object-fit: cover\`, with a styled fallback on error) and clickable outbound \`<a href="..." target="_blank" rel="noopener noreferrer">\` links on both thumbnails and titles.
+   - Whenever \`data.byContent\` contains social/video posts with a non-empty \`https://\` \`thumbnailUrl\`, showcase real \`thumbnailUrl\` previews (\`referrerpolicy="no-referrer"\`, \`loading="lazy"\`, \`object-fit: cover\`, hiding the image cleanly on error instead of showing a broken-image icon) and clickable outbound \`<a href="..." target="_blank" rel="noopener noreferrer">\` links on both thumbnails and titles.
+   - **NO EMPTY / PLACEHOLDER / BROKEN CARDS (STRICT):**
+     - **NEVER** render empty image boxes, broken-image icons, or fake media frames for paid ads (paid ads have NO \`thumbnailUrl\`). For paid ad/creative comparisons, use crisp typographic KPI comparison cards, horizontal spend-share bars, or sortable metric tables.
+     - **NEVER** render \`"detail unavailable"\`, \`"reporting required"\`, \`"Review pending"\`, or \`"Coming soon"\` placeholder cards. If a requested dimension (like county/city/ZIP) isn't available or a breakdown returns 0 rows, **omit that section completely** and highlight real populated breakdowns instead (e.g., \`byCampaign\`, \`age_gender\`, \`device\`, \`placement\`).
+     - Only display metrics and statuses that actually exist in the \`window.UNO\` response (do not invent \`"Review pending"\` badges or unsupported metrics).
    - Make tables/charts interactive where helpful (sorting, search, channel filter pills, campaign cross-filtering).
 4. **Resilience & Print Polish**:
    - Wrap data loading in \`try/catch\` with smooth loading skeletons and clear inline error states, and include clean \`@media print\` rules (\`-webkit-print-color-adjust: exact; print-color-adjust: exact;\`, hide sticky controls, \`break-inside: avoid;\`).
@@ -213,14 +220,15 @@ Rules for SEARCH / REPLACE blocks:
 - Keep patches tightly scoped to only what the user requested—never break untouched charts, KPIs, or data queries.
 - Preserve any \`__UNO_BRAND_LOGO__\` or \`__UNO_INLINE_IMG_*__\` tokens verbatim.
 - NEVER wrap client logos in a white box/pill; render logos cleanly directly on the header background.
+- NEVER render empty image placeholders for paid ads (paid ads have no \`thumbnailUrl\`), broken-image icons, or \`"detail unavailable"\` / \`"reporting required"\` / \`"Review pending"\` cards — remove or replace them with real data (\`byCampaign\`, \`device\`, \`placement\`, \`age_gender\`).
 - Avoid em-dashes in UI titles, subtitles, and labels (use \`·\`, \`|\`, commas, or plain hyphens).
 - Ensure any modified \`<script>\` block remains 100% valid JavaScript with matching braces/quotes.
 - ONLY if the user explicitly asks to rebuild/redesign the entire dashboard from scratch (changing >60% of the document), output ONE complete standalone \`\`\`html ... \`\`\` document instead.
 
 ### Live \`window.UNO\` SDK Cheat Sheet
 - \`await UNO.reportData({ datePreset?, dateFrom?, dateTo?, compareMode?, campaign?, sources? })\` -> \`{ meta, kpis, previousKpis, byDate, previousByDate, bySource, byAccount, byCampaign, byContent, pacing, diagnostics }\`
-- \`byContent\` items: \`{ title, url, thumbnailUrl, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }\` (up to 1,000 balanced across YouTube, Instagram, Facebook).
-- \`await UNO.breakdowns({ breakdownType: 'content'|'geo'|'device'|'placement'|'age_gender'|'search_term', groupBy?, sources?, sortBy?, sortDir?, limit? })\`
+- \`byContent\` items: \`{ title, url, thumbnailUrl, format, source, views, impressions, reach, engagements, likes, comments, shares, subs, engagementRate }\` (organic YouTube, Instagram, Facebook only — paid ads have NO \`thumbnailUrl\`).
+- \`await UNO.breakdowns({ breakdownType: 'content'|'geo'|'device'|'placement'|'age_gender'|'search_term', groupBy?, sources?, sortBy?, sortDir?, limit? })\` (\`geo\` is country-only for Meta Ads — NO county/city/state rows).
 - \`await UNO.query({ metrics, groupBy?, sources?, datePreset?, dateFrom?, dateTo?, sortBy?, sortDir?, limit? })\`
 - \`UNO.copyLink(hashState?)\`, \`UNO.openExternal(url)\`, \`UNO.onFiltersChange(cb)\`, \`UNO.format.{currency,compact,number,percent,ratio,delta}\`.
 - Never use raw \`fetch('/api/...')\` and never hardcode fake numbers.${brandHints}`;
