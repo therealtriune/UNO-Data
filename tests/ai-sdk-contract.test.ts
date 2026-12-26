@@ -349,7 +349,8 @@ describe('sandbox SDK row results', () => {
   /** Runs the injected bootstrap in a fake window and answers its query with `data`. */
   async function call(method: 'query' | 'breakdowns', data: unknown): Promise<any> {
     const html = compileSandboxedHtml('<html><head></head><body></body></html>', 'tok');
-    const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+    const start = html.indexOf('<script>') + '<script>'.length;
+    const script = html.slice(start, html.indexOf('</script>', start));
     const listeners: Array<(e: unknown) => void> = [];
     const window: Row = {
       addEventListener: (type: string, fn: (e: unknown) => void) => type === 'message' && listeners.push(fn),
