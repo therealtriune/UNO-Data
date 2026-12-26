@@ -200,7 +200,7 @@ export interface AiSdkQueryRequest {
 /** Bodies of the inline scripts in a report, without external or empty ones. */
 export function extractInlineScripts(html: string): string[] {
   const bodies: string[] = [];
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = scriptRegex.exec(html)) !== null) {
     const body = match[2].trim();
