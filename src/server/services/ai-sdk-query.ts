@@ -1,12 +1,24 @@
 import type { AiSdkQueryRequest } from '../../shared/ai-dashboards.js';
 import type { DashboardLayoutMode } from '../../shared/dashboards.js';
-import { formatIsoDate, resolveDateRange } from '../../shared/fields.js';
-import { isConnectorId } from '../../shared/connectors.js';
+import { FIELD_CATALOG, formatIsoDate, resolveDateRange } from '../../shared/fields.js';
 import type { ConnectorId, DatePreset } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import { AttributionService } from './attribution-service.js';
 import { resolveQueryFx, type FxResolution } from './fx-service.js';
-import { QueryService } from './query-service.js';
+import {
+  isDimensionId,
+  resolveBreakdownGroupBy,
+  resolveQueryFields,
+  resolveQueryGroupBy,
+  resolveSdkBreakdownType,
+  resolveSdkCampaign,
+  resolveSdkDatePreset,
+  resolveSdkSources,
+  resolveSortKey,
+  type ResolvedField,
+} from './ai-sdk-normalize.js';
+import { attachDerivedMetrics, QueryService } from './query-service.js';
+import { appendScopeFilters } from './scope-filters.js';
 
 export interface DashboardScopeInfo {
   id: string;
@@ -200,33 +212,7 @@ function buildWhereClause(
   const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
   const params: unknown[] = [from, to, workspaceId];
 
-  const validSources = (filters.sources || []).filter((s) => s && s.toLowerCase() !== 'all' && isConnectorId(s));
-  const validAccounts = (filters.accounts || [])
-    .map((a) => a.trim().toLowerCase())
-    .filter((a) => a && a !== 'all');
-  const validClients = (filters.clients || [])
-    .map((c) => c.trim().toLowerCase())
-    .filter((c) => c && c !== 'all');
-  const cleanCampaign = filters.campaign?.trim();
-
-  if (validSources.length > 0) {
-    params.push(validSources);
-    where.push(`m.source = ANY($${params.length}::text[])`);
-  }
-  if (validAccounts.length > 0) {
-    params.push(validAccounts);
-    where.push(
-      `(LOWER(TRIM(COALESCE(m.account_id, ''))) = ANY($${params.length}::text[]) OR LOWER(TRIM(COALESCE(m.account_name, ''))) = ANY($${params.length}::text[]))`
-    );
-  }
-  if (validClients.length > 0) {
-    params.push(validClients);
-    where.push(`LOWER(TRIM(COALESCE(c.client_name, ''))) = ANY($${params.length}::text[])`);
-  }
-  if (cleanCampaign && !/^(all|all\s+campaigns|all\s+channels|all\s+sources)$/i.test(cleanCampaign)) {
-    params.push(cleanCampaign);
-    where.push(`m.campaign = $${params.length}`);
-  }
+  appendScopeFilters(where, params, 'm', filters);
 
   return {
     whereSql: where.join(' AND '),
@@ -290,9 +276,6 @@ async function executeFastSummary(
   const revenueSql = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
   const kpiAgg = buildKpiAggSelect(spendSql, revenueSql);
 
-  const validSources = (filters.sources || []).filter((s) => s && s !== 'all' && isConnectorId(s));
-  const validAccounts = (filters.accounts || []).filter((a) => a && a !== 'all');
-  const validClients = (filters.clients || []).filter((c) => c && c !== 'all');
   const canUseRollups = !filters.campaign?.trim();
 
   const [kpiRes, prevKpiRes, byDateRes, prevByDateRes, bySourceRes, byAccountRes, periodRollups] = await Promise.all([
@@ -329,9 +312,9 @@ async function executeFastSummary(
           workspaceId: filters.workspaceId,
           dateFrom,
           dateTo,
-          sources: validSources.length > 0 ? validSources : undefined,
-          accounts: validAccounts.length > 0 ? validAccounts : undefined,
-          clients: validClients.length > 0 ? validClients : undefined,
+          sources: filters.sources,
+          accounts: filters.accounts,
+          clients: filters.clients,
         })
       : Promise.resolve([]),
   ]);
@@ -427,6 +410,13 @@ async function executeReportData(
     clients: filters.clients,
   });
 
+  // Ignores the report's own source and campaign filters so its dropdowns keep every option
+  const scopeClause = buildWhereClause(dateFrom, dateTo, {
+    workspaceId: filters.workspaceId,
+    accounts: filters.accounts,
+    clients: filters.clients,
+  });
+
   const fx = await resolveScopeFx(repo, allCampaignsClause, filters.reportingCurrency);
   const spendSql = fx.fxApplied ? `(m.spend * ${fx.sqlMultiplierExpr})` : 'm.spend';
   const revenueSql = fx.fxApplied ? `(m.revenue * ${fx.sqlMultiplierExpr})` : 'm.revenue';
@@ -440,6 +430,7 @@ async function executeReportData(
     mtdRes,
     priorMonthRes,
     latestDateRes,
+    scopeAccountsRes,
   ] = await Promise.all([
     executeFastSummary(repo, dateFrom, dateTo, filters, compareMode, fx),
     compareMode === 'none'
@@ -486,6 +477,14 @@ async function executeReportData(
     repo.db.query<{ max_date: string | null }>(
       `SELECT MAX(m.date) AS max_date FROM metrics_daily m ${allCampaignsClause.joinSql} WHERE ${allCampaignsClause.whereSql}`,
       allCampaignsClause.params
+    ),
+    repo.db.query<Record<string, unknown>>(
+      `SELECT m.source, m.account_id, m.account_name
+       FROM metrics_daily m ${scopeClause.joinSql}
+       WHERE ${scopeClause.whereSql}
+       GROUP BY m.source, m.account_id, m.account_name
+       ORDER BY SUM(m.spend) DESC, SUM(m.revenue) DESC`,
+      scopeClause.params
     ),
   ]);
 
@@ -737,11 +736,11 @@ async function executeReportData(
       campaign: filters.campaign?.trim() || null,
       clientScope: ctx.enforcedClientScope || null,
       accountScope: filters.accounts || [],
-      availableSources: Array.from(new Set(summaryData.byAccount.map((a) => a.source))),
-      availableAccounts: summaryData.byAccount.map((a) => ({
-        source: a.source,
-        accountId: a.accountId,
-        accountName: a.accountName,
+      availableSources: Array.from(new Set(scopeAccountsRes.rows.map((a) => String(a.source)))),
+      availableAccounts: scopeAccountsRes.rows.map((a) => ({
+        source: String(a.source),
+        accountId: String(a.account_id || ''),
+        accountName: String(a.account_name || a.account_id || ''),
       })),
       availableCampaigns: byCampaign.map((c) => c.campaign),
     },
@@ -760,6 +759,150 @@ async function executeReportData(
   };
 }
 
+interface SdkRowScope {
+  workspaceId: string;
+  sources?: string[];
+  accounts?: string[];
+  clients?: string[];
+  campaign?: string;
+  dateFrom: string;
+  dateTo: string;
+  reportingCurrency?: string;
+}
+
+/** Rows read from SQL before sorting by a report's own key, so top-N lists are really the top N. */
+const SORT_POOL_ROWS = 10_000;
+
+/** Added to every UNO.query row, as the SDK reference promises. */
+const AUTO_DERIVED_METRICS = ['ctr', 'cpc', 'cpm', 'cpa', 'cpl', 'roas', 'conversion_rate', 'engagement_rate'];
+const DEFAULT_QUERY_METRICS = ['spend', 'impressions', 'clicks', 'conversions', 'revenue'];
+const BASE_METRIC_IDS = FIELD_CATALOG.filter((f) => f.kind === 'metric').map((f) => f.id);
+
+/** Repeats a value under the name the report used, so `row.videoViews` and `row.device` work. */
+function withRequestedNames(row: Record<string, unknown>, fields: ResolvedField[]): Record<string, unknown> {
+  const out = { ...row };
+  for (const f of fields) {
+    if (!(f.requested in out)) out[f.requested] = row[f.id];
+  }
+  return out;
+}
+
+function uniqueIds(fields: ResolvedField[]): string[] {
+  return Array.from(new Set(fields.map((f) => f.id)));
+}
+
+async function executeBreakdowns(
+  qs: QueryService,
+  req: AiSdkQueryRequest,
+  scope: SdkRowScope
+): Promise<Record<string, unknown>> {
+  const breakdownType = resolveSdkBreakdownType(req.breakdownType);
+  const requestedGroups = resolveBreakdownGroupBy(req.groupBy);
+  const groupBy = requestedGroups.length > 0 ? uniqueIds(requestedGroups) : ['dimension_1'];
+  // Without a type, rows of every type come back; label them so they are not mixed together
+  if (!breakdownType && !groupBy.includes('breakdown_type')) groupBy.push('breakdown_type');
+  const sortKey = resolveSortKey(req.sortBy, requestedGroups);
+  const limit = Math.min(1000, Math.max(1, Number(req.limit || (groupBy.includes('date') ? 1000 : 25))));
+
+  const res = await qs.queryBreakdowns({
+    workspaceId: scope.workspaceId,
+    breakdownTypes: breakdownType ? [breakdownType] : undefined,
+    sources: scope.sources,
+    accounts: scope.accounts,
+    clients: scope.clients,
+    // Content rows store the post format in the campaign column
+    campaign: breakdownType === 'content' ? undefined : scope.campaign,
+    dateFrom: scope.dateFrom,
+    dateTo: scope.dateTo,
+    groupBy,
+    limit: sortKey || groupBy.includes('date') ? SORT_POOL_ROWS : limit + 1,
+  });
+
+  const rows = res.rows.map((r) =>
+    withRequestedNames(
+      {
+        ...r,
+        cpm: safeDiv(Number(r.spend), Number(r.impressions), 1000),
+        cpa: safeDiv(Number(r.spend), Number(r.conversions)),
+        cpl: safeDiv(Number(r.spend), Number(r.leads)),
+        conversion_rate: safeDiv(Number(r.conversions), Number(r.clicks) || Number(r.sessions), 100),
+      },
+      requestedGroups
+    )
+  );
+  const sorted = sortRows(rows, sortKey, req.sortDir || 'desc', groupBy).slice(0, limit);
+  return {
+    rows: sorted,
+    dateRange: { from: scope.dateFrom, to: scope.dateTo },
+    rowCount: sorted.length,
+    truncated: rows.length > limit,
+  };
+}
+
+async function executeQuery(
+  qs: QueryService,
+  req: AiSdkQueryRequest,
+  scope: SdkRowScope
+): Promise<Record<string, unknown>> {
+  const requestedFields = resolveQueryFields(req.fields?.length ? req.fields : req.metrics);
+  const requestedGroups = resolveQueryGroupBy(req.groupBy);
+  const labelFields = requestedFields.filter((f) => isDimensionId(f.id));
+  const allRequested = [...requestedGroups, ...requestedFields];
+
+  const groupBy = uniqueIds([...requestedGroups, ...labelFields]);
+  const metrics = uniqueIds(requestedFields.filter((f) => !isDimensionId(f.id)));
+  const sortKey = resolveSortKey(req.sortBy, requestedGroups);
+  const fields = Array.from(
+    new Set([
+      ...groupBy,
+      ...(metrics.length > 0 ? metrics : DEFAULT_QUERY_METRICS),
+      ...AUTO_DERIVED_METRICS,
+      ...(sortKey && !isDimensionId(sortKey) ? [sortKey] : []),
+    ])
+  );
+
+  // A year of daily rows must fit by default; other groupings stay short
+  const limit = Math.min(1000, Math.max(1, Number(req.limit || (groupBy.includes('date') ? 1000 : 100))));
+  const isTotal = groupBy.length === 0;
+
+  const res = await qs.queryMetrics({
+    workspaceId: scope.workspaceId,
+    sources: scope.sources,
+    accounts: scope.accounts,
+    clients: scope.clients,
+    campaign: scope.campaign,
+    dateFrom: scope.dateFrom,
+    dateTo: scope.dateTo,
+    fields: isTotal ? BASE_METRIC_IDS : fields,
+    groupBy: isTotal ? ['source'] : groupBy,
+    limit: isTotal || sortKey ? SORT_POOL_ROWS : limit + 1,
+    reportingCurrency: scope.reportingCurrency,
+  });
+
+  let baseRows = res.rows;
+  if (isTotal && res.rows.length > 0) {
+    // No grouping means one total row, with ratios computed from the totals
+    const sums: Record<string, unknown> = {};
+    for (const id of BASE_METRIC_IDS) sums[id] = res.rows.reduce((sum, r) => sum + Number(r[id] || 0), 0);
+    const total = attachDerivedMetrics(sums);
+    baseRows = [Object.fromEntries(fields.map((f) => [f, total[f]]))];
+  }
+
+  const rows = baseRows.map((r) => withRequestedNames(r, allRequested));
+  const sorted = sortRows(rows, sortKey, req.sortDir || 'desc', groupBy).slice(0, limit);
+  return {
+    rows: sorted,
+    dateRange: { from: res.dateFrom, to: res.dateTo },
+    rowCount: sorted.length,
+    truncated: rows.length > limit,
+    currency: {
+      reportingCurrency: res.reportingCurrency,
+      currenciesDetected: res.currenciesDetected,
+      fxApplied: res.fxApplied,
+    },
+  };
+}
+
 export async function executeAiSdkQuery(
   repo: Repository,
   req: AiSdkQueryRequest,
@@ -767,21 +910,25 @@ export async function executeAiSdkQuery(
 ): Promise<Record<string, unknown>> {
   const qs = new QueryService(repo);
   const workspaceId = ctx.workspaceId || ctx.dashboard.workspaceId || 'ws_default';
-  const datePreset = req.datePreset || ctx.datePreset || ctx.dashboard.defaultDatePreset || 'last_30d';
-  const dateFromInput = req.dateFrom || ctx.dateFrom;
-  const dateToInput = req.dateTo || ctx.dateTo;
+  let dateFromInput = req.dateFrom || ctx.dateFrom;
+  let dateToInput = req.dateTo || ctx.dateTo;
+  if (dateFromInput && dateToInput && dateFromInput > dateToInput) {
+    [dateFromInput, dateToInput] = [dateToInput, dateFromInput];
+  }
+  // Explicit dates win over the preset, which is then only a label
+  const requestedPreset = req.datePreset || ctx.datePreset;
+  const datePreset =
+    dateFromInput && dateToInput
+      ? requestedPreset || ctx.dashboard.defaultDatePreset || 'last_30d'
+      : resolveSdkDatePreset(requestedPreset, ctx.dashboard.defaultDatePreset);
   const { dateFrom, dateTo } = resolveDateRange(datePreset, dateFromInput, dateToInput);
   const compareMode = req.compareMode || 'previous_period';
 
   // Strict server-side isolation: NEVER allow iframe to escape enforced clientScope or accountScope
   const clients = ctx.enforcedClientScope?.trim() ? [ctx.enforcedClientScope.trim()] : undefined;
   const accounts = resolveScopedAccounts(ctx.enforcedAccountScope, req.accounts);
-  const sources = Array.isArray(req.sources)
-    ? req.sources.map((s) => String(s).trim()).filter((s) => s && s !== 'all')
-    : undefined;
-  const campaign = typeof req.campaign === 'string' && req.campaign.trim() && req.campaign !== 'all'
-    ? req.campaign.trim()
-    : undefined;
+  const sources = resolveSdkSources(req.sources);
+  const campaign = resolveSdkCampaign(req.campaign);
   const reportingCurrency = typeof req.reportingCurrency === 'string' && req.reportingCurrency.trim()
     ? req.reportingCurrency.trim().toUpperCase()
     : undefined;
@@ -868,66 +1015,7 @@ export async function executeAiSdkQuery(
     );
   }
 
-  if (req.action === 'breakdowns') {
-    const limit = Math.min(1000, Math.max(1, Number(req.limit || 25)));
-    const breakdownTypes = req.breakdownType?.trim() ? [req.breakdownType.trim()] : undefined;
-    const groupBy =
-      Array.isArray(req.groupBy) && req.groupBy.length > 0 ? req.groupBy.map((g) => String(g).trim()) : ['dimension_1'];
-
-    const res = await qs.queryBreakdowns({
-      workspaceId,
-      breakdownTypes,
-      sources,
-      accounts,
-      clients,
-      dateFrom,
-      dateTo,
-      groupBy,
-      limit: Math.min(1500, limit * 3),
-    });
-
-    const sorted = sortRows(res.rows, req.sortBy, req.sortDir || 'desc', groupBy).slice(0, limit);
-    return {
-      rows: sorted,
-      dateRange: { from: dateFrom, to: dateTo },
-      rowCount: sorted.length,
-    };
-  }
-
-  // Default: action === 'query'
-  const limit = Math.min(1000, Math.max(1, Number(req.limit || 100)));
-  const groupBy = Array.isArray(req.groupBy)
-    ? req.groupBy.map((g) => String(g).trim()).filter(Boolean)
-    : undefined;
-  const requestedFields = Array.isArray(req.fields)
-    ? req.fields.map((f) => String(f).trim()).filter(Boolean)
-    : Array.isArray(req.metrics)
-    ? Array.from(new Set([...(groupBy || []), ...req.metrics.map((m) => String(m).trim()).filter(Boolean)]))
-    : undefined;
-
-  const res = await qs.queryMetrics({
-    workspaceId,
-    sources,
-    accounts,
-    clients,
-    datePreset,
-    dateFrom: dateFromInput,
-    dateTo: dateToInput,
-    fields: requestedFields && requestedFields.length > 0 ? requestedFields : undefined,
-    groupBy: groupBy && groupBy.length > 0 ? groupBy : undefined,
-    limit: Math.min(2000, limit * 3),
-    reportingCurrency,
-  });
-
-  const sorted = sortRows(res.rows, req.sortBy, req.sortDir || 'desc', groupBy).slice(0, limit);
-  return {
-    rows: sorted,
-    dateRange: { from: res.dateFrom, to: res.dateTo },
-    rowCount: sorted.length,
-    currency: {
-      reportingCurrency: res.reportingCurrency,
-      currenciesDetected: res.currenciesDetected,
-      fxApplied: res.fxApplied,
-    },
-  };
+  return req.action === 'breakdowns'
+    ? executeBreakdowns(qs, req, { workspaceId, sources, accounts, clients, campaign, dateFrom, dateTo })
+    : executeQuery(qs, req, { workspaceId, sources, accounts, clients, campaign, dateFrom, dateTo, reportingCurrency });
 }

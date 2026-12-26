@@ -3,12 +3,14 @@ import { DEFAULT_WINDSOR_FIELDS, FIELD_CATALOG, formatIsoDate, resolveDateRange 
 import { isConnectorId } from '../../shared/connectors.js';
 import type { Repository } from '../db/repository.js';
 import { resolveQueryFx } from './fx-service.js';
+import { appendScopeFilters } from './scope-filters.js';
 
 export interface MetricsQueryOptions {
   workspaceId?: string;
   sources?: string[];
   accounts?: string[];
   clients?: string[];
+  campaign?: string;
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -257,31 +259,11 @@ export class QueryService {
       .filter((f) => VALID_FIELD_IDS.has(f));
     const fields = requestedFields.length > 0 ? requestedFields : DEFAULT_WINDSOR_FIELDS;
 
-    const validSources = (options.sources || [])
-      .map((s) => s.trim())
-      .filter((s) => s && s !== 'all' && isConnectorId(s));
-
-    const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
-    const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
-
     const workspaceId = options.workspaceId || 'ws_default';
     const where: string[] = ['m.date >= $1', 'm.date <= $2', 'c.workspace_id = $3'];
     const params: unknown[] = [dateFrom, dateTo, workspaceId];
 
-    if (validSources.length > 0) {
-      params.push(validSources);
-      where.push(`m.source = ANY($${params.length}::text[])`);
-    }
-
-    if (validAccounts.length > 0) {
-      params.push(validAccounts);
-      where.push(`(m.account_id = ANY($${params.length}::text[]) OR m.account_name = ANY($${params.length}::text[]))`);
-    }
-
-    if (validClients.length > 0) {
-      params.push(validClients);
-      where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
-    }
+    appendScopeFilters(where, params, 'm', options);
 
     const whereSql = where.join(' AND ');
     const limit = Math.min(Math.max(Number(options.limit || 10000), 1), 100000);
@@ -785,6 +767,7 @@ export class QueryService {
     sources?: string[];
     accounts?: string[];
     clients?: string[];
+    campaign?: string;
     datePreset?: string;
     dateFrom?: string;
     dateTo?: string;
@@ -802,11 +785,6 @@ export class QueryService {
     const { dateFrom, dateTo } = resolveDateRange(options.datePreset, options.dateFrom, options.dateTo);
     const allowedTypes = new Set(['geo', 'device', 'placement', 'age_gender', 'search_term', 'content']);
     const validTypes = (options.breakdownTypes || []).map((t) => t.trim()).filter((t) => allowedTypes.has(t));
-    const validSources = (options.sources || [])
-      .map((s) => s.trim())
-      .filter((s) => s && s !== 'all' && isConnectorId(s));
-    const validAccounts = (options.accounts || []).map((a) => a.trim()).filter((a) => a && a !== 'all');
-    const validClients = (options.clients || []).map((c) => c.trim()).filter((c) => c && c !== 'all');
 
     const where: string[] = ['b.date >= $1', 'b.date <= $2', 'c.workspace_id = $3'];
     const params: unknown[] = [dateFrom, dateTo, workspaceId];
@@ -815,18 +793,7 @@ export class QueryService {
       params.push(validTypes);
       where.push(`b.breakdown_type = ANY($${params.length}::text[])`);
     }
-    if (validSources.length > 0) {
-      params.push(validSources);
-      where.push(`b.source = ANY($${params.length}::text[])`);
-    }
-    if (validAccounts.length > 0) {
-      params.push(validAccounts);
-      where.push(`(b.account_id = ANY($${params.length}::text[]) OR b.account_name = ANY($${params.length}::text[]))`);
-    }
-    if (validClients.length > 0) {
-      params.push(validClients);
-      where.push(`COALESCE(c.client_name, '') = ANY($${params.length}::text[])`);
-    }
+    appendScopeFilters(where, params, 'b', options);
 
     const whereSql = where.join(' AND ');
     const limit = Math.min(Math.max(Number(options.limit || 5000), 1), 50000);
