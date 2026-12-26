@@ -12,7 +12,7 @@ import {
   extractPatchBlocks,
   validateDashboardHtml,
 } from '../src/server/services/llm-client.js';
-import { usesLiveUnoSdk } from '../src/shared/ai-dashboards.js';
+import { extractInlineScripts, usesLiveUnoSdk } from '../src/shared/ai-dashboards.js';
 
 const config: AppConfig = {
   port: 0,
@@ -273,5 +273,18 @@ describe('usesLiveUnoSdk', () => {
     expect(usesLiveUnoSdk("<script>window['UNO'].meta()</script>")).toBe(true);
     expect(usesLiveUnoSdk('<h1>UNO</h1><script>let a = 1;</script>')).toBe(false);
     expect(usesLiveUnoSdk('<script src="/UNO.js"></script>')).toBe(false);
+  });
+
+  it('reads every inline script, whatever the tag case or spacing', () => {
+    const html = '<SCRIPT type="module">let a = 1;</SCRIPT ><script src="x.js"></script><script>UNO.meta()</script>';
+    expect(extractInlineScripts(html)).toEqual(['let a = 1;', 'UNO.meta()']);
+    expect(extractInlineScripts('<script>UNO.meta()')).toEqual([]);
+  });
+
+  it('stays fast on malformed documents', () => {
+    const started = Date.now();
+    extractInlineScripts('<script></script'.repeat(50_000));
+    extractInlineScripts('<script>'.repeat(50_000));
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });

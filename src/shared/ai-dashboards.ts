@@ -197,14 +197,24 @@ export interface AiSdkQueryRequest {
   minSpend?: number;
 }
 
-/** Bodies of the inline scripts in a report, without external or empty ones. */
+/**
+ * Bodies of the inline scripts in a report, without external or empty ones.
+ * Scans forward once, so a malformed document cannot make it slow.
+ */
 export function extractInlineScripts(html: string): string[] {
   const bodies: string[] = [];
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const body = match[2].trim();
-    if (body && !/\bsrc\s*=/i.test(match[1])) bodies.push(body);
+  const open = /<script\b/gi;
+  const close = /<\/script/gi;
+  while (open.exec(html)) {
+    const tagEnd = html.indexOf('>', open.lastIndex);
+    if (tagEnd === -1) break;
+    close.lastIndex = tagEnd + 1;
+    const end = close.exec(html);
+    if (!end) break;
+    const attrs = html.slice(open.lastIndex, tagEnd);
+    const body = html.slice(tagEnd + 1, end.index).trim();
+    if (body && !/\bsrc\s*=/i.test(attrs)) bodies.push(body);
+    open.lastIndex = close.lastIndex;
   }
   return bodies;
 }
