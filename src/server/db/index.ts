@@ -68,6 +68,14 @@ export function resolvePgSslConfig(
   return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
 }
 
+export function resolvePgPoolMax(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.PG_POOL_MAX;
+  if (!raw || !raw.trim()) return 20;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed)) return 20;
+  return Math.min(100, Math.max(5, parsed));
+}
+
 export async function createDatabase(options: {
   databaseUrl?: string | null;
   pgliteDir?: string;
@@ -77,7 +85,9 @@ export async function createDatabase(options: {
     const pool = new Pool({
       connectionString: options.databaseUrl,
       ssl,
-      max: 10,
+      max: resolvePgPoolMax(),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
     });
 
     await pool.query('SELECT 1');

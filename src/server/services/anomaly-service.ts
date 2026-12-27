@@ -14,6 +14,7 @@ import {
   PAID_MEDIA_SOURCES,
 } from './attribution-service.js';
 import { buildFxSqlMultiplier, resolveQueryFx } from './fx-service.js';
+import { safeFetch } from './ssrf-guard.js';
 
 function safeDiv(num: number, den: number, digits = 2): number {
   if (!den || !Number.isFinite(den)) return 0;
@@ -35,7 +36,7 @@ export function toIsoWeekMonday(isoDate: string): string {
 }
 
 export class AnomalyAndMmmService {
-  private lastDigestDate: string | null = null;
+  private readonly lastDigestDateByWorkspace = new Map<string, string>();
 
   constructor(private readonly repo: Repository) {}
 
@@ -370,14 +371,16 @@ export class AnomalyAndMmmService {
   }
 
   /**
-   * Formats and posts a concise Slack/Discord anomaly & pacing digest to SYNC_ALERT_WEBHOOK_URL.
+   * Formats and posts a concise Slack/Discord anomaly & pacing digest to the
+   * workspace's encrypted alert webhook (or legacy global SYNC_ALERT_WEBHOOK_URL for ws_default only).
    */
   async sendAnomalyDigest(
     config: AppConfig,
     options: { workspaceId?: string; force?: boolean; asOfDate?: string; clients?: string[] } = {}
   ): Promise<{ sent: boolean; reason?: string; anomalyCount: number; message: string }> {
+    const workspaceId = options.workspaceId || 'ws_default';
     const data = await this.getAnomaliesAndPacing({
-      workspaceId: options.workspaceId,
+      workspaceId,
       asOfDate: options.asOfDate,
       clients: options.clients,
     });
@@ -403,13 +406,14 @@ export class AnomalyAndMmmService {
     }
 
     const message = lines.join('\n');
+    const webhookUrl = await this.repo.resolveAlertWebhookUrl(workspaceId, config.syncAlertWebhookUrl);
 
-    if (!config.syncAlertWebhookUrl) {
-      return { sent: false, reason: 'SYNC_ALERT_WEBHOOK_URL is not configured.', anomalyCount: data.summary.totalCount, message };
+    if (!webhookUrl) {
+      return { sent: false, reason: 'Workspace alert webhook is not configured.', anomalyCount: data.summary.totalCount, message };
     }
 
     if (!options.force) {
-      if (this.lastDigestDate === data.evaluatedDate) {
+      if (this.lastDigestDateByWorkspace.get(workspaceId) === data.evaluatedDate) {
         return { sent: false, reason: 'Already sent digest for this date.', anomalyCount: data.summary.totalCount, message };
       }
       if (data.summary.criticalCount === 0 && data.summary.warningCount === 0) {
@@ -417,23 +421,26 @@ export class AnomalyAndMmmService {
       }
     }
 
-    await fetch(config.syncAlertWebhookUrl, {
+    await safeFetch(webhookUrl, {
       method: 'POST',
+      requireHttps: true,
+      timeoutMs: 10_000,
+      maxRedirects: 2,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text: message,
         content: message,
         service: 'uno-data',
         eventType: 'anomaly_digest',
+        workspaceId,
         evaluatedDate: data.evaluatedDate,
         summary: data.summary,
         appUrl: config.appUrl,
         timestamp: new Date().toISOString(),
       }),
-      signal: AbortSignal.timeout(10_000),
     });
 
-    this.lastDigestDate = data.evaluatedDate;
+    this.lastDigestDateByWorkspace.set(workspaceId, data.evaluatedDate);
     return { sent: true, anomalyCount: data.summary.totalCount, message };
   }
 

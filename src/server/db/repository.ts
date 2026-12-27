@@ -78,6 +78,10 @@ function toIso(val: unknown): string | null {
   return String(val);
 }
 
+export function shouldStoreRawMetricsJson(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.STORE_RAW_METRICS_JSON === 'true';
+}
+
 export class Repository {
   public readonly auth: AuthRepository;
   public readonly mcpOAuth: McpOAuthRepository;
@@ -88,6 +92,69 @@ export class Repository {
   ) {
     this.auth = new AuthRepository(db);
     this.mcpOAuth = new McpOAuthRepository(db);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Workspace Alert Webhooks & Enumeration
+  // ---------------------------------------------------------------------------
+
+  async listWorkspaceIds(): Promise<string[]> {
+    const res = await this.db.query<{ id: string }>('SELECT id FROM workspaces ORDER BY created_at ASC');
+    return res.rows.map((r) => String(r.id)).filter(Boolean);
+  }
+
+  async getWorkspaceAlertWebhook(workspaceId: string): Promise<string | null> {
+    if (!workspaceId) return null;
+    const res = await this.db.query<{ encrypted_alert_webhook_url: string | null }>(
+      'SELECT encrypted_alert_webhook_url FROM workspaces WHERE id = $1 LIMIT 1',
+      [workspaceId]
+    );
+    const enc = res.rows[0]?.encrypted_alert_webhook_url;
+    if (!enc) return null;
+    try {
+      const parsed = decryptJson<{ url?: string }>(enc, this.encryptionKey);
+      const url = typeof parsed?.url === 'string' ? parsed.url.trim() : '';
+      return url || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setWorkspaceAlertWebhook(workspaceId: string, webhookUrl: string | null): Promise<void> {
+    const clean = (webhookUrl || '').trim();
+    if (!clean) {
+      await this.db.query(
+        'UPDATE workspaces SET encrypted_alert_webhook_url = NULL, alert_webhook_hint = NULL, updated_at = NOW() WHERE id = $1',
+        [workspaceId]
+      );
+      return;
+    }
+    let hint: string | null = null;
+    try {
+      hint = new URL(clean).hostname.toLowerCase() || null;
+    } catch {
+      hint = null;
+    }
+    const encrypted = encryptJson({ url: clean }, this.encryptionKey);
+    await this.db.query(
+      'UPDATE workspaces SET encrypted_alert_webhook_url = $2, alert_webhook_hint = $3, updated_at = NOW() WHERE id = $1',
+      [workspaceId, encrypted, hint]
+    );
+  }
+
+  /**
+   * Resolves the outbound alert webhook URL strictly for the given workspace.
+   * Falls back to legacy global SYNC_ALERT_WEBHOOK_URL ONLY for ws_default so
+   * multi-tenant alerts can never leak across workspace boundaries.
+   */
+  async resolveAlertWebhookUrl(workspaceId: string, legacyGlobalUrl: string | null): Promise<string | null> {
+    const targetWs = workspaceId || DEFAULT_WORKSPACE_ID;
+    const workspaceUrl = await this.getWorkspaceAlertWebhook(targetWs);
+    if (workspaceUrl) return workspaceUrl;
+    if (targetWs === DEFAULT_WORKSPACE_ID && legacyGlobalUrl) {
+      return legacyGlobalUrl;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -518,7 +585,7 @@ export class Repository {
           Number(row.qaScore || 0),
           Number(row.seoScore || 0),
           Number(row.issueCount || 0),
-          row.raw ? JSON.stringify(row.raw) : null
+          shouldStoreRawMetricsJson() && row.raw ? JSON.stringify(row.raw) : null
         );
       });
 

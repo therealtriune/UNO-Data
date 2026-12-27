@@ -38,15 +38,31 @@ export class SyncScheduler {
       } catch (err) {
         console.warn('[scheduler] Daily FX rate refresh skipped:', err instanceof Error ? err.message : String(err));
       }
-      const expiring = await this.syncEngine.checkExpiringTokens(7);
+      const workspaceIds = await this.repo.listWorkspaceIds();
+      const targetWorkspaces = workspaceIds.length > 0 ? workspaceIds : ['ws_default'];
+      let expiringCount = 0;
       let anomalyDigestSent = false;
-      try {
-        const digest = await this.syncEngine.sendDailyAnomalyDigest();
-        anomalyDigestSent = digest.sent;
-      } catch (err) {
-        console.warn('[scheduler] Daily anomaly digest skipped:', err instanceof Error ? err.message : String(err));
+      for (const workspaceId of targetWorkspaces) {
+        try {
+          const expiring = await this.syncEngine.checkExpiringTokens(7, workspaceId);
+          expiringCount += expiring.length;
+        } catch (err) {
+          console.warn(
+            `[scheduler] Token expiry check skipped for workspace ${workspaceId}:`,
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+        try {
+          const digest = await this.syncEngine.sendDailyAnomalyDigest(workspaceId);
+          if (digest.sent) anomalyDigestSent = true;
+        } catch (err) {
+          console.warn(
+            `[scheduler] Daily anomaly digest skipped for workspace ${workspaceId}:`,
+            err instanceof Error ? err.message : String(err)
+          );
+        }
       }
-      return { fxUpdated, expiringTokens: expiring.length, anomalyDigestSent };
+      return { fxUpdated, expiringTokens: expiringCount, anomalyDigestSent };
     });
     return {
       acquired: lockRes.acquired,

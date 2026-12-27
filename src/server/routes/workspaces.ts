@@ -5,6 +5,7 @@ import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
 import { auditFromRequest, listAuditLogs, recordAuditEvent } from '../services/audit-service.js';
 import { sendWorkspaceInviteEmail } from '../services/email-service.js';
+import { validatePublicUrlSyntax } from '../services/ssrf-guard.js';
 import {
   buildAuthStatus,
   requireAdminOrOwner,
@@ -33,6 +34,7 @@ const updateWorkspaceSchema = z.object({
   logoUrl: z.string().trim().max(500).nullable().optional(),
   themePreset: z.enum(['default', 'keck_usc', 'adstronaut']).nullable().optional(),
   securityPolicy: securityPolicySchema.optional(),
+  alertWebhookUrl: z.string().trim().max(1000).nullable().optional(),
 });
 
 const inviteSchema = z.object({
@@ -112,7 +114,24 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid workspace update' });
       }
-      const updated = await repo.auth.updateWorkspace(req.auth!.workspaceId, parsed.data);
+      const { alertWebhookUrl, ...workspacePatch } = parsed.data;
+      if (alertWebhookUrl !== undefined) {
+        if (alertWebhookUrl === null || alertWebhookUrl === '') {
+          await repo.setWorkspaceAlertWebhook(req.auth!.workspaceId, null);
+        } else {
+          let validatedUrl: URL;
+          try {
+            validatedUrl = validatePublicUrlSyntax(alertWebhookUrl, { requireHttps: true });
+          } catch (err) {
+            return res.status(400).json({
+              error: `Invalid alertWebhookUrl: ${err instanceof Error ? err.message : 'must be a public HTTPS URL'}`,
+            });
+          }
+          await repo.setWorkspaceAlertWebhook(req.auth!.workspaceId, validatedUrl.toString());
+        }
+      }
+
+      const updated = await repo.auth.updateWorkspace(req.auth!.workspaceId, workspacePatch);
       if (!updated) return res.status(404).json({ error: 'Workspace not found' });
       await recordAuditEvent(
         repo.db,
@@ -121,6 +140,7 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
           targetId: req.auth!.workspaceId,
           metadata: {
             fields: Object.keys(parsed.data),
+            ...(alertWebhookUrl !== undefined ? { alertWebhookUpdated: true, alertWebhookCleared: !alertWebhookUrl } : {}),
             ...(parsed.data.securityPolicy ? { securityPolicy: parsed.data.securityPolicy } : {}),
           },
         })

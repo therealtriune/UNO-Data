@@ -86,13 +86,15 @@ export function createOverviewRouter(
         expired: c.tokenExpiresAt! <= now,
       }));
 
+    const alertWebhookUrl = await repo.resolveAlertWebhookUrl(workspaceId, config.syncAlertWebhookUrl);
+
     res.json({
       appUrl: config.appUrl,
       databaseDriver: repo.db.driver,
       encryptionKeyConfigured: Boolean(config.encryptionKey),
       adminPasswordConfigured: Boolean(config.adminPassword),
       embeddedWorkerEnabled: config.enableEmbeddedWorker,
-      syncAlertConfigured: Boolean(config.syncAlertWebhookUrl),
+      syncAlertConfigured: Boolean(alertWebhookUrl),
       activeCronJobs: scheduler.activeCount(),
       expiringTokens,
       oauthProviders: getOAuthSetupStatus(config),

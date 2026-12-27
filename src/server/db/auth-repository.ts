@@ -153,6 +153,8 @@ export class AuthRepository {
           ? 'adstronaut'
           : 'default',
       securityPolicy: parseSecurityPolicy(r.security_policy),
+      alertWebhookConfigured: Boolean(r.encrypted_alert_webhook_url),
+      alertWebhookHint: r.alert_webhook_hint ? String(r.alert_webhook_hint) : null,
       role,
       clientScope: r.client_scope ? String(r.client_scope) : null,
       memberCount: r.member_count !== undefined ? Number(r.member_count || 0) : undefined,

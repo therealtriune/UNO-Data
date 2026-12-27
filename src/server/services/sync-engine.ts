@@ -7,6 +7,7 @@ import { syncToPostgres, testPostgresDestination } from '../destinations/postgre
 import { syncToBigQuery, testBigQueryDestination } from '../destinations/bigquery.js';
 import { QueryService } from './query-service.js';
 import { AnomalyAndMmmService } from './anomaly-service.js';
+import { safeFetch } from './ssrf-guard.js';
 
 const WAREHOUSE_EXPORT_FIELDS = [
   'date',
@@ -121,16 +122,19 @@ export class SyncEngine {
 
   private readonly tokenAlertSentAt = new Map<string, number>();
 
-  async checkExpiringTokens(daysThreshold = 7): Promise<
-    Array<{ id: string; name: string; connectorId: string; clientName: string | null; tokenExpiresAt: number; daysRemaining: number }>
+  async checkExpiringTokens(daysThreshold = 7, workspaceId?: string): Promise<
+    Array<{ id: string; workspaceId: string; name: string; connectorId: string; clientName: string | null; tokenExpiresAt: number; daysRemaining: number }>
   > {
-    const connections = await this.repo.listAllConnections();
+    const connections = workspaceId
+      ? (await this.repo.listConnections(workspaceId)).map((c) => ({ ...c, workspaceId }))
+      : await this.repo.listAllConnections();
     const now = Date.now();
     const cutoff = now + daysThreshold * 86_400_000;
     const expiring = connections
       .filter((c) => typeof c.tokenExpiresAt === 'number' && c.tokenExpiresAt > 0 && c.tokenExpiresAt <= cutoff)
       .map((c) => ({
         id: c.id,
+        workspaceId: c.workspaceId,
         name: c.name,
         connectorId: c.connectorId,
         clientName: c.clientName ?? null,
@@ -138,15 +142,22 @@ export class SyncEngine {
         daysRemaining: Math.ceil(((c.tokenExpiresAt as number) - now) / 86_400_000),
       }));
 
-    const webhookUrl = this.config.syncAlertWebhookUrl;
-    if (!webhookUrl || expiring.length === 0) return expiring;
+    if (expiring.length === 0) return expiring;
 
     const toNotify = expiring.filter((c) => {
       const lastSent = this.tokenAlertSentAt.get(c.id) || 0;
       return now - lastSent >= 24 * 60 * 60 * 1000;
     });
 
+    const webhookCache = new Map<string, string | null>();
     for (const item of toNotify) {
+      let webhookUrl = webhookCache.get(item.workspaceId);
+      if (webhookUrl === undefined) {
+        webhookUrl = await this.repo.resolveAlertWebhookUrl(item.workspaceId, this.config.syncAlertWebhookUrl);
+        webhookCache.set(item.workspaceId, webhookUrl);
+      }
+      if (!webhookUrl) continue;
+
       const statusLabel =
         item.daysRemaining <= 0
           ? `EXPIRED (${Math.abs(item.daysRemaining)}d ago)`
@@ -155,14 +166,18 @@ export class SyncEngine {
         item.clientName ? ` (${item.clientName})` : ''
       } ${statusLabel}. Reconnect in Connections to avoid sync interruption.`;
       try {
-        await fetch(webhookUrl, {
+        await safeFetch(webhookUrl, {
           method: 'POST',
+          requireHttps: true,
+          timeoutMs: 10_000,
+          maxRedirects: 2,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text,
             content: text,
             service: 'uno-data',
             eventType: 'token_expiring',
+            workspaceId: item.workspaceId,
             connectionId: item.id,
             targetName: item.name,
             connectorOrDest: item.connectorId,
@@ -170,7 +185,6 @@ export class SyncEngine {
             appUrl: this.config.appUrl,
             timestamp: new Date().toISOString(),
           }),
-          signal: AbortSignal.timeout(10_000),
         });
         this.tokenAlertSentAt.set(item.id, now);
       } catch (err) {
@@ -183,27 +197,31 @@ export class SyncEngine {
 
   private anomalyService?: AnomalyAndMmmService;
 
-  async sendDailyAnomalyDigest(): Promise<{ sent: boolean; anomalyCount: number; reason?: string }> {
+  async sendDailyAnomalyDigest(workspaceId?: string): Promise<{ sent: boolean; anomalyCount: number; reason?: string }> {
     if (!this.anomalyService) {
       this.anomalyService = new AnomalyAndMmmService(this.repo);
     }
-    const res = await this.anomalyService.sendAnomalyDigest(this.config, { force: false });
+    const res = await this.anomalyService.sendAnomalyDigest(this.config, { workspaceId, force: false });
     return { sent: res.sent, anomalyCount: res.anomalyCount, reason: res.reason };
   }
 
   private async notifySyncFailure(payload: {
+    workspaceId: string;
     targetType: 'source' | 'destination';
     targetName: string;
     connectorOrDest: string;
     trigger: string;
     error: string;
   }): Promise<void> {
-    const webhookUrl = this.config.syncAlertWebhookUrl;
+    const webhookUrl = await this.repo.resolveAlertWebhookUrl(payload.workspaceId, this.config.syncAlertWebhookUrl);
     if (!webhookUrl) return;
     const text = `[UNO Data] ${payload.targetType.toUpperCase()} sync failed (${payload.trigger}): ${payload.targetName} [${payload.connectorOrDest}] — ${payload.error}`;
     try {
-      await fetch(webhookUrl, {
+      await safeFetch(webhookUrl, {
         method: 'POST',
+        requireHttps: true,
+        timeoutMs: 10_000,
+        maxRedirects: 2,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
@@ -213,7 +231,6 @@ export class SyncEngine {
           appUrl: this.config.appUrl,
           timestamp: new Date().toISOString(),
         }),
-        signal: AbortSignal.timeout(10_000),
       });
     } catch (err) {
       console.warn('[sync-engine] Failed to send alert webhook:', err instanceof Error ? err.message : String(err));
@@ -337,6 +354,7 @@ export class SyncEngine {
       });
       if (options.trigger === 'schedule') {
         void this.notifySyncFailure({
+          workspaceId: conn.workspaceId,
           targetType: 'source',
           targetName: conn.name,
           connectorOrDest: conn.connectorId,
@@ -530,6 +548,7 @@ export class SyncEngine {
       });
       if (trigger === 'schedule') {
         void this.notifySyncFailure({
+          workspaceId: dest.workspaceId,
           targetType: 'destination',
           targetName: dest.name,
           connectorOrDest: dest.type,

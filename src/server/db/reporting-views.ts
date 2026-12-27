@@ -88,10 +88,24 @@ export function getAutoReportingViewsForWorkspace(workspaceId: string): string[]
 }
 
 /**
+ * Auto-generated cross-tenant SQL views are only needed when the legacy shared BI
+ * login (`LOOKER_READER_ALLOW_CROSS_TENANT=true`) is explicitly enabled.
+ */
+export function shouldAutoRefreshReportingViews(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(readReportingReaderSettings(env).allowCrossTenant);
+}
+
+/**
  * Creates/updates/drops the auto views to match current data and grants the read-only
  * reporting login (if provisioned) SELECT on them. Never throws.
  */
-export async function refreshAutoReportingViews(db: Database): Promise<string[]> {
+export async function refreshAutoReportingViews(
+  db: Database,
+  options: { requireCrossTenantEnabled?: boolean; env?: NodeJS.ProcessEnv } = {}
+): Promise<string[]> {
+  if (options.requireCrossTenantEnabled && !shouldAutoRefreshReportingViews(options.env)) {
+    return [];
+  }
   try {
     const pairsRes = await db.query<{ source: string; client: string; workspace_id: string }>(
       `SELECT DISTINCT m.source AS source, COALESCE(c.client_name, '') AS client, COALESCE(c.workspace_id, 'ws_default') AS workspace_id

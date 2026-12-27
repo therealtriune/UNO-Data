@@ -736,6 +736,8 @@ export interface WorkspaceSummary {
   logoUrl: string | null;
   themePreset?: WorkspaceThemePreset | null;
   securityPolicy?: WorkspaceSecurityPolicy;
+  alertWebhookConfigured?: boolean;
+  alertWebhookHint?: string | null;
   role: WorkspaceRole;
   clientScope: string | null;
   memberCount?: number;

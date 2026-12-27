@@ -523,6 +523,7 @@ CREATE INDEX IF NOT EXISTS idx_commerce_orders_channel_date
 
 CREATE TABLE IF NOT EXISTS survey_responses (
   id BIGSERIAL PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws_default',
   client_name TEXT NOT NULL DEFAULT '',
   source_platform TEXT NOT NULL DEFAULT 'webhook',
   order_id TEXT NOT NULL DEFAULT '',
@@ -536,9 +537,6 @@ CREATE TABLE IF NOT EXISTS survey_responses (
   metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_survey_responses_grain
-  ON survey_responses (client_name, source_platform, response_id);
 
 CREATE INDEX IF NOT EXISTS idx_survey_responses_date
   ON survey_responses (response_date);
@@ -676,6 +674,9 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys (workspace_id);
 CREATE INDEX IF NOT EXISTS idx_dashboards_workspace ON dashboards (workspace_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_llm_providers_workspace ON llm_providers (workspace_id, is_default DESC);
 CREATE INDEX IF NOT EXISTS idx_survey_responses_workspace ON survey_responses (workspace_id, response_date);
+DROP INDEX IF EXISTS uq_survey_responses_grain;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_survey_responses_ws_grain
+  ON survey_responses (workspace_id, client_name, source_platform, response_id);
 
 -- MCP OAuth 2.1 (Dynamic Client Registration, PKCE Authorization Codes, Access/Refresh Tokens)
 CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
@@ -737,6 +738,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret_enc TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_recovery_hashes JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at TIMESTAMPTZ;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS security_policy JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS encrypted_alert_webhook_url TEXT;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS alert_webhook_hint TEXT;
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- Append-only security & compliance audit log
@@ -864,6 +867,6 @@ export async function runMigrations(db: Database): Promise<void> {
   // Reporting views are dropped/recreated above (which wipes grants), so re-provision the
   // read-only BI login (LOOKER_READER_PASSWORD) after every migration run.
   await ensureReportingReader(db);
-  // Pickable per-client / per-platform views for BI tools (grants the reader SELECT on each).
-  await refreshAutoReportingViews(db);
+  // Pickable per-client / per-platform views for BI tools (only scanned when cross-tenant SQL reader is enabled).
+  await refreshAutoReportingViews(db, { requireCrossTenantEnabled: true });
 }

@@ -217,9 +217,8 @@ export class SurveyService {
            workspace_id, client_name, source_platform, order_id, response_id, response_date,
            raw_answer, normalized_channel, order_revenue, currency, is_new_customer, metadata_json
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
-         ON CONFLICT (client_name, source_platform, response_id)
+         ON CONFLICT (workspace_id, client_name, source_platform, response_id)
          DO UPDATE SET
-           workspace_id = EXCLUDED.workspace_id,
            order_id = COALESCE(NULLIF(EXCLUDED.order_id, ''), survey_responses.order_id),
            response_date = EXCLUDED.response_date,
            raw_answer = EXCLUDED.raw_answer,
