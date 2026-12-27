@@ -89,55 +89,19 @@ const DEFAULT_AUTH_STATE: AuthStatusResponse & { checked: boolean } = {
   emailDeliveryConfigured: false,
 };
 
-const PAGE_META: Record<TabId, { title: string; subtitle: string }> = {
-  overview: {
-    title: 'Overview',
-    subtitle: 'Blended cross-channel marketing, analytics, commerce, and CRM telemetry',
-  },
-  attribution: {
-    title: 'Attribution & Creative Radar',
-    subtitle: 'First-party MER, aMER, nCAC, Platform vs. Verified Commerce Revenue reconciliation, and Creative Fatigue diagnostics',
-  },
-  ai_dashboards: {
-    title: 'AI Dashboards',
-    subtitle: 'Design unlimited custom-built live UNO Data reports powered by your connected data and AI model',
-  },
-  dashboards: {
-    title: 'UNO Data Studio',
-    subtitle: 'Build custom white-label reports, share securely to any email, and export 16:9 or Portrait PDFs',
-  },
-  sources: {
-    title: 'Data Sources',
-    subtitle: 'Connect 25 paid media, programmatic DSP, organic social, SEO, video, call tracking, email, ecommerce, and CRM platforms',
-  },
-  api: {
-    title: 'API & Query Explorer',
-    subtitle: 'Unified UNO Data /api/v1/all REST, CSV, and spreadsheet query builder',
-  },
-  destinations: {
-    title: 'Destinations',
-    subtitle: 'Push blended UNO Data datasets to spreadsheets, SQL databases, cloud warehouses, and BI views',
-  },
-  schedules: {
-    title: 'Schedules & Sync Runs',
-    subtitle: 'Automated UNO Data cron jobs and execution audit logs',
-  },
-  team: {
-    title: 'Team & Access',
-    subtitle: 'Manage workspace members, Client Portal invitations, roles, and your account security',
-  },
-  help: {
-    title: 'Help & Guides',
-    subtitle: 'Step-by-step instructions for connecting sources, building reports, and troubleshooting UNO Data',
-  },
-  settings: {
-    title: 'API Keys & Settings',
-    subtitle: 'Manage UNO Data API keys, MCP access, OAuth callbacks, and workspace health',
-  },
-  super_admin: {
-    title: 'Super Admin',
-    subtitle: 'Platform-wide telemetry, customer workspace inspection, and user governance',
-  },
+const PAGE_META: Record<TabId, { title: string }> = {
+  overview: { title: 'Overview' },
+  attribution: { title: 'Attribution & Creative Radar' },
+  ai_dashboards: { title: 'AI Dashboards' },
+  dashboards: { title: 'UNO Data Studio' },
+  sources: { title: 'Data Sources' },
+  api: { title: 'API & Query Explorer' },
+  destinations: { title: 'Destinations' },
+  schedules: { title: 'Schedules & Sync Runs' },
+  team: { title: 'Team & Access' },
+  help: { title: 'Help & Guides' },
+  settings: { title: 'API Keys & Settings' },
+  super_admin: { title: 'Super Admin' },
 };
 
 const TAB_PATHS: Record<TabId, string> = {
@@ -868,7 +832,7 @@ const WorkspaceApp: React.FC = () => {
 
   const meta =
     activeTab === 'team' && isClientPortal
-      ? { title: 'My Account', subtitle: 'Manage your profile, password, and Client Portal access details' }
+      ? { title: 'My Account' }
       : PAGE_META[activeTab];
 
   const isInspectingOtherWorkspace =
@@ -1214,7 +1178,6 @@ const WorkspaceApp: React.FC = () => {
         <header className="topbar">
           <div className="topbar-title-wrap">
             <h1>{meta.title}</h1>
-            <p className="topbar-subtitle">{meta.subtitle}</p>
           </div>
           <div className="topbar-actions">
             {isClientPortal && authState.clientScope ? (

@@ -349,11 +349,11 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 20;
-  min-height: 88px;
+  min-height: 68px;
   background: #FFFCF8F5;
   backdrop-filter: blur(12px);
   border-bottom: 1px solid #241C1A17;
-  padding: 15px 34px;
+  padding: 14px 34px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -363,32 +363,12 @@ a:hover {
 .topbar-title-wrap h1 {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 27px;
+  font-size: 26px;
   font-weight: 600;
   font-variation-settings: 'opsz' 36;
   letter-spacing: -0.025em;
-  line-height: 1.06;
+  line-height: 1.1;
   color: var(--deep-charcoal);
-}
-
-.topbar-subtitle {
-  margin: 5px 0 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -0.006em;
-  color: #594C46;
-}
-
-.topbar-subtitle::before {
-  content: '';
-  display: inline-block;
-  width: 14px;
-  height: 1.5px;
-  background: var(--coral);
-  flex-shrink: 0;
 }
 
 .topbar-actions {
