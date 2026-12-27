@@ -29,25 +29,20 @@ export const ConfirmModal: React.FC<Props> = ({
         aria-labelledby="confirm-modal-title"
       >
         <div className="modal-header">
-          <div className="flex-row" style={{ gap: 10 }}>
+          <div className="flex-row" style={{ gap: 12, alignItems: 'center' }}>
             <span
+              className="modal-icon-badge"
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 10,
                 background: 'var(--status-err-bg)',
+                borderColor: 'color-mix(in srgb, var(--status-err) 18%, transparent)',
                 color: 'var(--status-err)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
               }}
             >
               <AlertTriangle size={16} />
             </span>
             <h2 id="confirm-modal-title">{title}</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} aria-label="Close">
+          <button type="button" className="modal-close-btn" onClick={onCancel} aria-label="Close">
             <X size={16} />
           </button>
         </div>

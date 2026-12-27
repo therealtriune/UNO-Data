@@ -54,6 +54,7 @@ import { AiDashboardFrame, type AiDashboardFrameHandle } from '../components/AiD
 import { ConfirmModal } from '../components/ConfirmModal';
 import { LlmSettingsModal } from '../components/LlmSettingsModal';
 import { ShareDashboardModal } from '../components/ShareDashboardModal';
+import { useFullscreen } from '../utils/useFullscreen';
 
 interface Props {
   connections: ConnectionSummary[];
@@ -272,16 +273,7 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   const [showAccountPicker, setShowAccountPicker] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
   const [showPdfMenu, setShowPdfMenu] = useState(false);
-  const [presentMode, setPresentMode] = useState(false);
-
-  useEffect(() => {
-    if (!presentMode) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPresentMode(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [presentMode]);
+  const { isFullscreen: presentMode, toggle: togglePresentMode } = useFullscreen();
 
   const frameRef = useRef<AiDashboardFrameHandle | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
@@ -1883,11 +1875,11 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           <button
             type="button"
             className={`btn btn-sm ${presentMode ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setPresentMode((v) => !v)}
-            title={presentMode ? 'Exit full-screen presentation (Esc)' : 'Present full-screen for live meetings'}
+            onClick={togglePresentMode}
+            title={presentMode ? 'Exit full screen (Esc)' : 'View full screen'}
           >
             {presentMode ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-            {presentMode ? 'Exit' : 'Present'}
+            {presentMode ? 'Exit' : 'Full Screen'}
           </button>
 
           <button

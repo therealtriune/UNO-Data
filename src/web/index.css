@@ -9338,5 +9338,639 @@ a:hover {
   color: #C7B4A0;
 }
 
+/* ============================================================================
+   Luxury SaaS Modal System (Global — Applies to All Dialogs & Cards)
+   Harmonizes default UNO Data & custom workspace themes (incl. keck_usc).
+   ============================================================================ */
+
+@keyframes luxModalOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes luxModalSurfaceIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.modal-backdrop {
+  background: #0F0D0C70;
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  padding: 24px;
+  z-index: 120;
+  animation: luxModalOverlayIn 160ms ease;
+}
+
+.modal-dialog,
+.modal-card {
+  background: #FFFFFF;
+  border: 1px solid #1C161317;
+  border-radius: 18px;
+  box-shadow:
+    0 28px 72px -18px #0F0D0C47,
+    0 10px 26px -10px #0F0D0C1F,
+    0 0 0 1px #FFFFFFB2 inset;
+  animation: luxModalSurfaceIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-dialog {
+  max-width: 580px;
+  overflow: hidden;
+}
+
+.modal-dialog.modal-lg {
+  max-width: 640px;
+}
+
+.modal-header {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #1C161312;
+  background: #FFFFFF;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.modal-header h2,
+.modal-head h3 {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink-primary);
+}
+
+.modal-head {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #1C161312;
+}
+
+.modal-body {
+  padding: 22px 24px;
+  gap: 18px;
+  background: #FFFFFF;
+}
+
+.modal-footer {
+  padding: 14px 24px;
+  border-top: 1px solid #1C161312;
+  background: #FAF9F7;
+  border-radius: 0 0 18px 18px;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Unified icon badge & close button */
+.modal-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #F6F4F1;
+  border: 1px solid #1C161312;
+  color: var(--coral);
+}
+
+.modal-close-btn,
+.modal-header > .btn-ghost,
+.modal-head > .btn-ghost {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  border: 1px solid transparent;
+  background: transparent;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.modal-close-btn:hover,
+.modal-header > .btn-ghost:hover,
+.modal-head > .btn-ghost:hover {
+  background: #F4F2EF;
+  color: var(--ink-primary);
+  border-color: #1C161314;
+  transform: none;
+}
+
+/* Crisp unified form controls inside all modals (removes pink borders & harsh pills) */
+.modal-dialog .input,
+.modal-dialog .select,
+.modal-dialog .textarea,
+.modal-card .input,
+.modal-card .select,
+.modal-card .textarea {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #1C161324;
+  background-color: #FFFFFF;
+  color: var(--ink-primary);
+  font-size: 13px;
+  box-shadow: 0 1px 2px #0F0D0C08;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.modal-dialog .textarea,
+.modal-card .textarea {
+  height: auto;
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+.modal-dialog .select,
+.modal-card .select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236B635E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  cursor: pointer;
+}
+
+.modal-dialog .input::placeholder,
+.modal-dialog .textarea::placeholder,
+.modal-card .input::placeholder,
+.modal-card .textarea::placeholder {
+  color: #9A938D;
+}
+
+.modal-dialog .input:hover:not(:focus),
+.modal-dialog .select:hover:not(:focus),
+.modal-dialog .textarea:hover:not(:focus),
+.modal-card .input:hover:not(:focus),
+.modal-card .select:hover:not(:focus),
+.modal-card .textarea:hover:not(:focus) {
+  border-color: #1C16133D;
+}
+
+.modal-dialog .input:focus,
+.modal-dialog .select:focus,
+.modal-dialog .textarea:focus,
+.modal-card .input:focus,
+.modal-card .select:focus,
+.modal-card .textarea:focus {
+  outline: none;
+  border-color: var(--coral);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 14%, transparent);
+}
+
+/* Crisp matched button geometry inside modals */
+.modal-dialog .btn,
+.modal-card .btn {
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.modal-dialog .btn-primary,
+.modal-card .btn-primary {
+  height: 38px;
+  padding: 0 16px;
+  box-shadow:
+    0 1px 2px #0F0D0C24,
+    0 4px 12px -4px color-mix(in srgb, var(--coral) 45%, transparent);
+}
+
+.modal-dialog .btn-primary:hover:not(:disabled),
+.modal-card .btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 2px 4px #0F0D0C29,
+    0 6px 16px -4px color-mix(in srgb, var(--coral) 50%, transparent);
+}
+
+.modal-dialog .btn-secondary,
+.modal-card .btn-secondary {
+  border-color: #1C161324;
+  background: #FFFFFF;
+  color: var(--ink-primary);
+  box-shadow: 0 1px 2px #0F0D0C0A;
+}
+
+.modal-dialog .btn-secondary:hover:not(:disabled),
+.modal-card .btn-secondary:hover:not(:disabled) {
+  background: #F8F7F5;
+  border-color: #1C16133D;
+  color: var(--ink-primary);
+  transform: none;
+}
+
+.modal-dialog .btn-sm,
+.modal-card .btn-sm {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.modal-dialog .field-label,
+.modal-card .field-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
+}
+
+/* Custom luxury checkbox (replaces clashing native blue OS checkbox) */
+.modal-dialog input[type='checkbox']:not(.lux-switch-input),
+.modal-card input[type='checkbox']:not(.lux-switch-input) {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1.5px solid #1C16133D;
+  background: #FFFFFF;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.modal-dialog input[type='checkbox']:not(.lux-switch-input):hover,
+.modal-card input[type='checkbox']:not(.lux-switch-input):hover {
+  border-color: var(--coral);
+}
+
+.modal-dialog input[type='checkbox']:not(.lux-switch-input):checked,
+.modal-card input[type='checkbox']:not(.lux-switch-input):checked {
+  background: var(--coral);
+  border-color: var(--coral);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.modal-dialog input[type='checkbox']:not(.lux-switch-input):focus-visible,
+.modal-card input[type='checkbox']:not(.lux-switch-input):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 18%, transparent);
+}
+
+/* Luxury Toggle Switch */
+.lux-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.lux-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.lux-switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #DCD7D2;
+  transition: background 180ms ease;
+}
+
+.lux-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px #0F0D0C38;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lux-switch-input:checked + .lux-switch-track {
+  background: var(--coral);
+}
+
+.lux-switch-input:checked + .lux-switch-track::after {
+  transform: translateX(16px);
+}
+
+.lux-switch-input:disabled + .lux-switch-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lux-switch-input:focus-visible + .lux-switch-track {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 20%, transparent);
+}
+
+/* ============================================================================
+   Redesigned Share Dashboard Modal (.lux-share-*)
+   ============================================================================ */
+
+.lux-modal-subtitle {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 480px;
+}
+
+.lux-share-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lux-share-surface {
+  border: 1px solid #1C161317;
+  border-radius: 14px;
+  background: #FAF9F7;
+  overflow: hidden;
+}
+
+.lux-share-access-top {
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lux-share-access-meta {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.lux-share-status-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFFFFF;
+  border: 1px solid #1C161317;
+  color: var(--coral);
+}
+
+.lux-share-status-icon.is-public {
+  color: #0F766E;
+  border-color: #0F766E38;
+  background: #F0FDFA;
+}
+
+.lux-share-url-bar {
+  margin: 0 16px 14px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 10px;
+  border: 1px solid #1C16131A;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 1px 2px #0F0D0C08;
+}
+
+.lux-share-url-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lux-share-toggle-row {
+  padding: 11px 16px;
+  border-top: 1px solid #1C161312;
+  background: #F5F3F0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lux-share-passcode-row {
+  padding: 10px 16px 12px;
+  border-top: 1px solid #1C16130F;
+  background: #FAF9F7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lux-share-section-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lux-sender-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.lux-status-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.lux-status-dot.ok { background: #0F766E; }
+.lux-status-dot.warn { background: #B45309; }
+
+.lux-invite-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.lux-invite-meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .lux-invite-row,
+  .lux-invite-meta-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lux-access-list {
+  border: 1px solid #1C161317;
+  border-radius: 12px;
+  background: #FFFFFF;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.lux-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #1C16130F;
+  transition: background 120ms ease;
+}
+
+.lux-access-row:last-child {
+  border-bottom: none;
+}
+
+.lux-access-row:hover {
+  background: #FAF9F7;
+}
+
+.lux-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--coral) 11%, #FFFFFF);
+  color: var(--coral);
+  border: 1px solid color-mix(in srgb, var(--coral) 18%, transparent);
+}
+
+.lux-role-pill {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #F4F2EF;
+  color: var(--ink-secondary);
+}
+
+.lux-empty-state {
+  padding: 22px 16px;
+  border-radius: 12px;
+  border: 1px dashed #1C161324;
+  background: #FAF9F7;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.lux-empty-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFFFFF;
+  border: 1px solid #1C161314;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+
+.lux-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #F2F0EC;
+  color: var(--ink-secondary);
+}
+
+.lux-footer-hint {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+/* ============================================================================
+   Full-Screen Report View (Standard & AI Dashboards + Shared Viewer)
+   ============================================================================ */
+
+.studio-editor-wrap.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow-y: auto;
+  background: var(--bg-canvas);
+  padding: 24px 28px 64px;
+}
+
+.shared-viewer-shell.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow-y: auto;
+}
+
+.fs-exit-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 110;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #121418E0;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #FFFFFF;
+  border: 1px solid #FFFFFF38;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 28px #00000047;
+  transition: transform 140ms ease, background 140ms ease;
+}
+
+.fs-exit-fab:hover {
+  background: #121418F5;
+  transform: translateY(-1px);
+}
+
 
 

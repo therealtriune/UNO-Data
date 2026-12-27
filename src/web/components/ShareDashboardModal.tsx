@@ -122,210 +122,254 @@ export const ShareDashboardModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Share ${dashboard.title}`}>
         <div className="modal-header">
-          <div className="flex-row" style={{ gap: 8 }}>
-            <Users size={17} style={{ color: 'var(--teal)' }} />
-            <h2>Share &ldquo;{dashboard.title}&rdquo;</h2>
+          <div className="flex-row" style={{ gap: 12, minWidth: 0 }}>
+            <span className="modal-icon-badge">
+              <Users size={16} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h2>Share report</h2>
+              <p className="lux-modal-subtitle" title={dashboard.title}>
+                {dashboard.title}
+              </p>
+            </div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
 
-        <div className="modal-body" style={{ gap: 18 }}>
-          {/* Share Link Bar */}
-          <div
-            style={{
-              padding: '12px 14px',
-              borderRadius: 10,
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div className="flex-between" style={{ gap: 10, flexWrap: 'wrap' }}>
-              <div className="flex-row" style={{ gap: 8 }}>
-                {isPublicLink ? <Globe size={15} style={{ color: 'var(--teal)' }} /> : <Lock size={15} style={{ color: 'var(--coral)' }} />}
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>
-                    {isPublicLink ? 'Secret Link Enabled (Anyone with link)' : 'Invite-Only (Authorized Emails Only)'}
+        <div className="modal-body" style={{ gap: 20 }}>
+          {/* Link Access Card */}
+          <div className="lux-share-surface">
+            <div className="lux-share-access-top">
+              <div className="lux-share-access-meta">
+                <span className={`lux-share-status-icon ${isPublicLink ? 'is-public' : ''}`}>
+                  {isPublicLink ? <Globe size={16} /> : <Lock size={15} />}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-primary)' }}>
+                    {isPublicLink ? 'Anyone with the link' : 'Invite only'}
                   </div>
-                  <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', wordBreak: 'break-all' }}>
-                    {shareUrl}
+                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                    {isPublicLink
+                      ? 'Anyone holding this URL can view without signing in'
+                      : 'Only invited emails can view via a 6-digit code'}
                   </div>
                 </div>
               </div>
-              <div className="flex-row" style={{ gap: 6 }}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLink()}>
-                  {copied ? <Check size={13} /> : <Copy size={13} />}
-                  {copied ? 'Copied' : 'Copy Link'}
-                </button>
-                <a href={shareUrl} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">
-                  <ExternalLink size={13} /> Open
-                </a>
-              </div>
+              <span className={`badge ${isPublicLink ? 'badge-ok' : 'badge-neutral'}`} style={{ fontSize: 11 }}>
+                {isPublicLink ? 'Public link' : 'Restricted'}
+              </span>
             </div>
 
-            <div className="flex-between" style={{ gap: 10, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-              <label className="flex-row" style={{ gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <div className="lux-share-url-bar">
+              <span className="lux-share-url-text" title={shareUrl}>
+                {shareUrl}
+              </span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLink()} style={{ height: 30, padding: '0 10px' }}>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+              <a
+                href={shareUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-ghost btn-sm"
+                style={{ height: 30, width: 30, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                title="Open report in new tab"
+                aria-label="Open report in new tab"
+              >
+                <ExternalLink size={13} />
+              </a>
+            </div>
+
+            <div className="lux-share-toggle-row">
+              <label
+                htmlFor="share-public-toggle"
+                style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--ink-secondary)', cursor: 'pointer' }}
+              >
+                Allow anyone with the link to view
+              </label>
+              <label className="lux-switch" aria-label="Allow anyone with the link to view">
                 <input
+                  id="share-public-toggle"
                   type="checkbox"
+                  className="lux-switch-input"
                   checked={isPublicLink}
                   disabled={savingLink}
                   onChange={(e) => void handleSaveLinkSettings(e.target.checked)}
                 />
-                Allow anyone with the secret link to view (no email sign-in required)
+                <span className="lux-switch-track" />
               </label>
+            </div>
 
-              {isPublicLink && (
-                <div className="flex-row" style={{ gap: 6 }}>
-                  <input
-                    className="input"
-                    style={{ width: 170, padding: '5px 8px', fontSize: 12 }}
-                    placeholder={dashboard.hasPasscode ? 'Change passcode…' : 'Optional passcode…'}
-                    value={passcodeInput}
-                    onChange={(e) => setPasscodeInput(e.target.value)}
-                  />
+            {isPublicLink && (
+              <div className="lux-share-passcode-row">
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 160, height: 34, fontSize: 12.5 }}
+                  placeholder={dashboard.hasPasscode ? 'Update optional passcode…' : 'Set optional passcode…'}
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={savingLink || !passcodeInput.trim()}
+                  onClick={() => void handleSaveLinkSettings(true, passcodeInput.trim())}
+                >
+                  Save passcode
+                </button>
+                {dashboard.hasPasscode && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={savingLink || !passcodeInput.trim()}
-                    onClick={() => void handleSaveLinkSettings(true, passcodeInput.trim())}
+                    className="btn btn-ghost btn-sm"
+                    disabled={savingLink}
+                    onClick={() => void handleSaveLinkSettings(true, null)}
                   >
-                    Set Passcode
+                    Clear
                   </button>
-                  {dashboard.hasPasscode && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      disabled={savingLink}
-                      onClick={() => void handleSaveLinkSettings(true, null)}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Invite by Email Form */}
-          <form onSubmit={handleInvite} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {/* Invite by Email */}
+          <form onSubmit={handleInvite} className="lux-share-section">
+            <div className="lux-share-section-hd">
               <label className="field-label" style={{ margin: 0 }}>
-                Invite People by Email (Works with Gmail, Outlook &amp; Corporate Emails)
+                Invite people
               </label>
-              <span className={`badge ${emailConfigured ? 'badge-ok' : 'badge-warn'}`} style={{ fontSize: 11 }}>
-                <Mail size={11} />
-                {emailConfigured ? `Email Ready (${fromEmail})` : 'Configure email key in UNO Data to send invites'}
+              <span className="lux-sender-status">
+                <span className={`lux-status-dot ${emailConfigured ? 'ok' : 'warn'}`} />
+                {emailConfigured ? `Sending from ${fromEmail}` : 'Email delivery not configured'}
               </span>
             </div>
 
-            <div className="grid-form-2" style={{ gap: 8 }}>
+            <div className="lux-invite-row">
               <input
                 type="email"
                 className="input"
-                placeholder="client@company.com"
+                placeholder="name@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
-              <div className="flex-row" style={{ gap: 8 }}>
-                <select className="select" value={role} onChange={(e) => setRole(e.target.value as 'viewer' | 'editor')}>
-                  <option value="viewer">Viewer (Read + PDF Export)</option>
-                  <option value="editor">Editor</option>
-                </select>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={submitting} style={{ whiteSpace: 'nowrap' }}>
-                  <Send size={13} /> {submitting ? 'Inviting…' : 'Invite'}
-                </button>
-              </div>
+              <select
+                className="select"
+                value={role}
+                onChange={(e) => setRole(e.target.value as 'viewer' | 'editor')}
+                aria-label="Access role"
+              >
+                <option value="viewer">Viewer</option>
+                <option value="editor">Editor</option>
+              </select>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting}
+                style={{ height: 40, padding: '0 16px', whiteSpace: 'nowrap' }}
+              >
+                <Send size={13} /> {submitting ? 'Sending…' : 'Invite'}
+              </button>
             </div>
 
-            <div className="grid-form-2" style={{ gap: 8 }}>
+            <div className="lux-invite-meta-row">
               <input
                 className="input"
-                placeholder="Optional note included in the invite email"
+                style={{ height: 36, fontSize: 12.5 }}
+                placeholder="Add a personal note (optional)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
               {availableClients.length > 0 ? (
-                <select className="select" value={clientOverride} onChange={(e) => setClientOverride(e.target.value)}>
+                <select
+                  className="select"
+                  style={{ height: 36, fontSize: 12.5, minWidth: 190 }}
+                  value={clientOverride}
+                  onChange={(e) => setClientOverride(e.target.value)}
+                  aria-label="Client scope lock"
+                >
                   <option value="">
-                    Client Lock: {dashboard.clientScope ? `Locked to ${dashboard.clientScope}` : 'All Dashboard Data'}
+                    {dashboard.clientScope ? `Locked: ${dashboard.clientScope}` : 'All dashboard data'}
                   </option>
                   {availableClients.map((cl) => (
                     <option key={cl} value={cl}>
-                      Lock viewer to: {cl}
+                      Lock to {cl}
                     </option>
                   ))}
                 </select>
               ) : (
-                <label className="flex-row" style={{ gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                <label className="flex-row" style={{ gap: 8, fontSize: 12.5, color: 'var(--ink-secondary)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />
-                  Send email invite immediately
+                  Send email immediately
                 </label>
               )}
             </div>
           </form>
 
-          {/* Authorized Viewers List */}
-          <div className="field-group">
-            <label className="field-label">People With Access ({shares.length})</label>
+          {/* Authorized People List */}
+          <div className="lux-share-section">
+            <div className="lux-share-section-hd">
+              <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                People with access
+                <span className="lux-count-pill tnum">{shares.length}</span>
+              </span>
+            </div>
+
             {loading ? (
-              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>Loading access list…</div>
+              <div className="lux-empty-state" style={{ padding: 18 }}>
+                <span style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>Loading access list…</span>
+              </div>
             ) : shares.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+              <div className="lux-access-list">
                 {shares.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex-between"
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-surface)',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{s.email}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                        {s.role}
-                        {s.clientScopeOverride ? ` · locked to ${s.clientScopeOverride}` : ''}
-                        {' · '}
-                        {s.viewCount > 0 ? `${s.viewCount} views (last ${formatRelativeTime(s.lastViewedAt)})` : 'Not viewed yet'}
+                  <div key={s.id} className="lux-access-row">
+                    <div className="flex-row" style={{ gap: 10, minWidth: 0 }}>
+                      <span className="lux-avatar">{(s.email || '?').charAt(0)}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {s.email}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                          {s.clientScopeOverride ? `Locked to ${s.clientScopeOverride} · ` : ''}
+                          {s.viewCount > 0 ? `${s.viewCount} views · last ${formatRelativeTime(s.lastViewedAt)}` : 'Not viewed yet'}
+                        </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => void handleRevoke(s)}
-                      title="Revoke access"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <div className="flex-row" style={{ gap: 8, flexShrink: 0 }}>
+                      <span className="lux-role-pill">{s.role}</span>
+                      <button
+                        type="button"
+                        className="modal-close-btn"
+                        onClick={() => void handleRevoke(s)}
+                        title="Revoke access"
+                        aria-label={`Revoke access for ${s.email}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  background: 'var(--bg-subtle)',
-                  fontSize: 12.5,
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                No emails invited yet. Add a client email above — they&rsquo;ll sign in with a passwordless 6-digit code sent to their inbox.
+              <div className="lux-empty-state">
+                <span className="lux-empty-icon">
+                  <Mail size={15} />
+                </span>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-primary)' }}>No one invited yet</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-muted)', maxWidth: 340 }}>
+                  Add an email above. Invited viewers sign in securely with a 6-digit code sent to their inbox.
+                </div>
               </div>
             )}
           </div>
         </div>
 
         <div className="modal-footer">
+          <span className="lux-footer-hint">Works with Gmail, Outlook &amp; corporate email</span>
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Done
           </button>

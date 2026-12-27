@@ -10,6 +10,8 @@ import {
   FileText,
   Filter,
   LayoutDashboard,
+  Maximize2,
+  Minimize2,
   Monitor,
   Palette,
   Plus,
@@ -33,6 +35,7 @@ import type { ConnectionSummary, DatePreset } from '../../shared/types';
 import { api, formatRelativeTime } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { DashboardCanvas, triggerVectorPdfExport } from '../components/DashboardCanvas';
+import { useFullscreen } from '../utils/useFullscreen';
 import { ShareDashboardModal } from '../components/ShareDashboardModal';
 import { ThemeStudioDrawer } from '../components/ThemeStudioDrawer';
 import { WidgetEditorModal } from '../components/WidgetEditorModal';
@@ -63,6 +66,7 @@ function resolveStudioDashboardIdFromUrl(): string | null {
 }
 
 export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
+  const { isFullscreen, toggle: toggleFullscreen, exit: exitFullscreen } = useFullscreen();
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(() => resolveStudioDashboardIdFromUrl());
@@ -501,12 +505,13 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
   // ===========================================================================
   if (draft) {
     return (
-      <div className="studio-editor-wrap">
-        {/* Redesigned Two-Tier Studio Command Bar (Hidden on Print) */}
+      <div className={`studio-editor-wrap${isFullscreen ? ' is-fullscreen' : ''}`}>
+        {/* Redesigned Two-Tier Studio Command Bar (Hidden on Print & Full Screen) */}
         <header
           className={`studio-command-bar no-print ${
             draft.layoutMode === 'portrait_letter' ? 'mode-portrait' : 'mode-landscape'
           }`}
+          style={isFullscreen ? { display: 'none' } : undefined}
         >
           {/* Tier 1: Document Identity & Publishing Actions */}
           <div className="studio-cmd-top">
@@ -545,6 +550,16 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 <ExternalLink size={13} />
                 <span>Preview</span>
               </a>
+
+              <button
+                type="button"
+                className="studio-subtle-btn"
+                onClick={toggleFullscreen}
+                title="View report full screen (Esc to exit)"
+              >
+                <Maximize2 size={13} />
+                <span>Full Screen</span>
+              </button>
 
               <button
                 type="button"
@@ -875,7 +890,7 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
           activePageId={activePageId}
           results={results}
           loading={querying}
-          editable
+          editable={!isFullscreen}
           onUpdateTitle={(nextTitle) => {
             setDraft((prev) => (prev ? { ...prev, title: nextTitle } : prev));
             setDirty(true);
@@ -948,6 +963,17 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             onClose={() => setShowShareModal(false)}
             onToast={onToast}
           />
+        )}
+
+        {isFullscreen && (
+          <button
+            type="button"
+            className="fs-exit-fab no-print"
+            onClick={() => void exitFullscreen()}
+            title="Exit full screen (Esc)"
+          >
+            <Minimize2 size={13} /> Exit Full Screen
+          </button>
         )}
       </div>
     );

@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Calendar, FileDown, FileText, Lock, Mail, Monitor, RefreshCw } from 'lucide-react';
+import { Calendar, FileDown, FileText, Lock, Mail, Maximize2, Minimize2, Monitor, RefreshCw } from 'lucide-react';
 import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardSummary, DashboardTheme, WidgetQueryResult } from '../../shared/dashboards';
 import { DATE_PRESETS } from '../../shared/fields';
 import { api } from '../api';
 import { AiDashboardFrame, type AiDashboardFrameHandle } from '../components/AiDashboardFrame';
 import { DashboardCanvas, fontStackFor, triggerVectorPdfExport } from '../components/DashboardCanvas';
+import { useFullscreen } from '../utils/useFullscreen';
 
 interface Props {
   slug: string;
 }
 
 export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
+  const { isFullscreen, toggle: toggleFullscreen, exit: exitFullscreen } = useFullscreen();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -338,7 +340,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
   if (dashboard.renderMode === 'ai_html') {
     return (
       <div
-        className="shared-viewer-shell"
+        className={`shared-viewer-shell${isFullscreen ? ' is-fullscreen' : ''}`}
         style={{
           position: 'relative',
           width: '100%',
@@ -436,6 +438,25 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
             </span>
           )}
 
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{
+              background: isFullscreen ? '#FFFFFF38' : '#FFFFFF1F',
+              color: '#FFFFFF',
+              border: '1px solid #FFFFFF2E',
+              borderRadius: 999,
+              padding: '5px 11px',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Exit full screen (Esc)' : 'View full screen'}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? 'Exit' : 'Full Screen'}
+          </button>
+
           <div style={{ position: 'relative' }}>
             <button
               type="button"
@@ -500,10 +521,11 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
 
   return (
     <div
-      className="shared-viewer-shell"
-      style={{ background: dashboard.theme.pageBg, minHeight: '100vh', padding: '18px 20px 36px' }}
+      className={`shared-viewer-shell${isFullscreen ? ' is-fullscreen' : ''}`}
+      style={{ background: dashboard.theme.pageBg, minHeight: '100vh', padding: isFullscreen ? '24px 28px 68px' : '18px 20px 36px' }}
     >
-      {/* Clean Client Top Bar (Hidden on Print) */}
+      {/* Clean Client Top Bar (Hidden on Print & Full Screen) */}
+      {!isFullscreen && (
       <div
         className="no-print"
         style={{
@@ -563,6 +585,15 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
             <RefreshCw size={13} className={querying ? 'spin' : ''} />
           </button>
 
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={toggleFullscreen}
+            title="View full screen"
+          >
+            <Maximize2 size={13} /> Full Screen
+          </button>
+
           <div style={{ position: 'relative' }}>
             <button
               type="button"
@@ -605,6 +636,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
           </div>
         </div>
       </div>
+      )}
 
       <DashboardCanvas
         title={dashboard.title}
@@ -622,6 +654,17 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
         loading={querying}
         editable={false}
       />
+
+      {isFullscreen && (
+        <button
+          type="button"
+          className="fs-exit-fab no-print"
+          onClick={() => void exitFullscreen()}
+          title="Exit full screen (Esc)"
+        >
+          <Minimize2 size={13} /> Exit Full Screen
+        </button>
+      )}
     </div>
   );
 };
