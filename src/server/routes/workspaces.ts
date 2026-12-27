@@ -24,14 +24,14 @@ const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required').max(120),
   brandColor: z.string().trim().max(24).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
-  themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
+  themePreset: z.enum(['default', 'keck_usc', 'adstronaut']).nullable().optional(),
 });
 
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   brandColor: z.string().trim().max(24).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
-  themePreset: z.enum(['default', 'keck_usc']).nullable().optional(),
+  themePreset: z.enum(['default', 'keck_usc', 'adstronaut']).nullable().optional(),
   securityPolicy: securityPolicySchema.optional(),
 });
 

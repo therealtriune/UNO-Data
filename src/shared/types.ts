@@ -706,7 +706,7 @@ export interface UserSummary {
   lastLoginAt: string | null;
 }
 
-export type WorkspaceThemePreset = 'default' | 'keck_usc';
+export type WorkspaceThemePreset = 'default' | 'keck_usc' | 'adstronaut';
 
 export interface WorkspaceSecurityPolicy {
   requireMfaForAdmins?: boolean;

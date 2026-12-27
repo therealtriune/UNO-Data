@@ -226,7 +226,7 @@ export const api = {
   createWorkspace: (
     name: string,
     brandColor?: string | null,
-    options?: { logoUrl?: string | null; themePreset?: 'default' | 'keck_usc' | null }
+    options?: { logoUrl?: string | null; themePreset?: 'default' | 'keck_usc' | 'adstronaut' | null }
   ) =>
     request<{ workspace: WorkspaceSummary; auth: AuthStatusResponse }>('/api/workspaces', {
       method: 'POST',
@@ -241,7 +241,7 @@ export const api = {
     name?: string;
     brandColor?: string | null;
     logoUrl?: string | null;
-    themePreset?: 'default' | 'keck_usc' | null;
+    themePreset?: 'default' | 'keck_usc' | 'adstronaut' | null;
     securityPolicy?: WorkspaceSecurityPolicy;
   }) =>
     request<{ workspace: WorkspaceSummary }>('/api/workspaces/current', {

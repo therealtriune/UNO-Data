@@ -270,35 +270,47 @@ export async function sendWorkspaceInviteEmail(
       : escapeHtmlText(params.role.charAt(0).toUpperCase() + params.role.slice(1));
 
   const isKeck = params.themePreset === 'keck_usc';
-  const rawLogo = params.logoUrl || (isKeck ? '/keck-medicine-usc-logo.png' : null);
+  const isAdstronaut = params.themePreset === 'adstronaut';
+  const rawLogo =
+    params.logoUrl ||
+    (isKeck ? '/keck-medicine-usc-logo.png' : isAdstronaut ? '/adstronaut-marketing-logo.png' : null);
   const resolvedLogoUrl = rawLogo
     ? /^https?:\/\//i.test(rawLogo)
       ? rawLogo
       : `${config.appUrl}${rawLogo.startsWith('/') ? '' : '/'}${rawLogo}`
     : null;
 
-  const pageBg = isKeck ? '#FAF7F2' : '#FBF1E7';
-  const cardBg = isKeck ? '#FFFFFF' : '#FFFCF8';
-  const cardBorder = isKeck ? '#E5D8CA' : '#E7DACB';
+  const pageBg = isKeck ? '#FAF7F2' : isAdstronaut ? '#070C15' : '#FBF1E7';
+  const cardBg = isKeck ? '#FFFFFF' : isAdstronaut ? '#0B1220' : '#FFFCF8';
+  const cardBorder = isKeck ? '#E5D8CA' : isAdstronaut ? '#273244' : '#E7DACB';
   const topStrip = isKeck
     ? '<div style="height:5px;background:linear-gradient(90deg,#990000 0%,#990000 68%,#FFCC00 100%);margin:-32px -32px 24px;border-radius:14px 14px 0 0;"></div>'
+    : isAdstronaut
+    ? '<div style="height:4px;background:linear-gradient(90deg,#000000 0%,#2E3D59 50%,#DCDCDC 100%);margin:-32px -32px 24px;border-radius:14px 14px 0 0;"></div>'
     : '';
   const logoBlock = resolvedLogoUrl
-    ? `<div style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid ${cardBorder};">
-        <img src="${escapeHtmlText(resolvedLogoUrl)}" alt="${safeWs}" style="max-height:34px;max-width:260px;width:auto;display:block;" />
-      </div>`
+    ? isAdstronaut
+      ? `<div style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid ${cardBorder};">
+          <img src="${escapeHtmlText(resolvedLogoUrl)}" alt="${safeWs}" style="height:48px;width:48px;display:block;border-radius:10px;border:1px solid #DCDCDC38;background:#000000;" />
+        </div>`
+      : `<div style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid ${cardBorder};">
+          <img src="${escapeHtmlText(resolvedLogoUrl)}" alt="${safeWs}" style="max-height:34px;max-width:260px;width:auto;display:block;" />
+        </div>`
     : '';
-  const eyebrowColor = isKeck ? '#990000' : '#FA6F61';
-  const eyebrowText = isKeck ? `${safeWs} &middot; Powered by UNO Data` : 'UNO Data Invitation';
-  const headingColor = isKeck ? '#231414' : '#1C1613';
-  const bodyColor = isKeck ? '#4A3838' : '#5B504A';
-  const ctaBg = isKeck ? '#990000' : params.brandColor || '#FA6F61';
-  const linkColor = isKeck ? '#990000' : '#1F6B5C';
-  const footerNote = isKeck
-    ? `<div style="margin-top:22px;padding-top:16px;border-top:1px solid ${cardBorder};font-size:11.5px;color:#7A6666;line-height:1.5;">
-        <strong style="color:#990000;">${safeWs}</strong> Analytics Workspace &middot; Powered by <strong style="color:#231414;">UNO Data</strong>
-      </div>`
-    : '';
+  const eyebrowColor = isKeck ? '#990000' : isAdstronaut ? '#DCDCDC' : '#FA6F61';
+  const eyebrowText =
+    isKeck || isAdstronaut ? `${safeWs} &middot; Powered by UNO Data` : 'UNO Data Invitation';
+  const headingColor = isKeck ? '#231414' : isAdstronaut ? '#FAFAFA' : '#1C1613';
+  const bodyColor = isKeck ? '#4A3838' : isAdstronaut ? '#C8D0DD' : '#5B504A';
+  const ctaBg = isKeck ? '#990000' : isAdstronaut ? '#DCDCDC' : params.brandColor || '#FA6F61';
+  const ctaColor = isAdstronaut ? '#000000' : '#FFFFFF';
+  const linkColor = isKeck ? '#990000' : isAdstronaut ? '#DCDCDC' : '#1F6B5C';
+  const footerNote =
+    isKeck || isAdstronaut
+      ? `<div style="margin-top:22px;padding-top:16px;border-top:1px solid ${cardBorder};font-size:11.5px;color:${isAdstronaut ? '#94A3B8' : '#7A6666'};line-height:1.5;">
+          <strong style="color:${isAdstronaut ? '#FAFAFA' : '#990000'};">${safeWs}</strong> Analytics Workspace &middot; Powered by <strong style="color:${isAdstronaut ? '#DCDCDC' : '#231414'};">UNO Data</strong>
+        </div>`
+      : '';
 
   const html = `<!DOCTYPE html>
 <html>
@@ -316,7 +328,7 @@ export async function sendWorkspaceInviteEmail(
       <strong>${safeInviter}</strong> invited <strong>${escapeHtmlText(params.to)}</strong> to join <strong>${safeWs}</strong> with <strong>${roleLabel}</strong> access.
     </p>
     <div style="margin:24px 0;">
-      <a href="${params.inviteUrl}" style="display:inline-block;background:${ctaBg};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:12px 24px;border-radius:9px;${isKeck ? 'border-bottom:2px solid #FFCC00;' : ''}">
+      <a href="${params.inviteUrl}" style="display:inline-block;background:${ctaBg};color:${ctaColor};text-decoration:none;font-weight:600;font-size:14.5px;padding:12px 24px;border-radius:9px;${isKeck ? 'border-bottom:2px solid #FFCC00;' : ''}">
         Accept Invitation &rarr;
       </a>
     </div>

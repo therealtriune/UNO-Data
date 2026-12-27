@@ -131,4 +131,49 @@ describe('Workspace Theme Presets & Co-Branded Invites', () => {
     expect(mailRes.sent).toBe(false);
     expect(mailRes.warning).toBeTruthy();
   });
+
+  it('creates an adstronaut themed workspace, persists logoUrl, and creates an admin invite', async () => {
+    const createRes = await request(app)
+      .post('/api/workspaces')
+      .set('Cookie', cookie)
+      .send({
+        name: 'https://www.adstronautmarketing.com',
+        brandColor: '#070C15',
+        logoUrl: '/adstronaut-marketing-logo.png',
+        themePreset: 'adstronaut',
+      });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.workspace).toMatchObject({
+      name: 'https://www.adstronautmarketing.com',
+      brandColor: '#070C15',
+      logoUrl: '/adstronaut-marketing-logo.png',
+      themePreset: 'adstronaut',
+    });
+
+    const inviteRes = await request(app)
+      .post('/api/workspaces/current/invitations')
+      .set('Cookie', cookie)
+      .send({
+        email: 'Michael@adstronautmarketing.com',
+        role: 'admin',
+        sendEmail: false,
+      });
+    expect(inviteRes.status).toBe(201);
+    expect(inviteRes.body.invitation.role).toBe('admin');
+    expect(inviteRes.body.invitation.email.toLowerCase()).toBe('michael@adstronautmarketing.com');
+    expect(inviteRes.body.inviteUrl).toContain('https://data.unomarketing.net/invite/');
+
+    const mailRes = await sendWorkspaceInviteEmail(testConfig, {
+      to: 'Michael@adstronautmarketing.com',
+      workspaceName: 'https://www.adstronautmarketing.com',
+      inviterName: 'UNO Data Team',
+      role: 'admin',
+      inviteUrl: inviteRes.body.inviteUrl,
+      themePreset: 'adstronaut',
+      brandColor: '#070C15',
+      logoUrl: '/adstronaut-marketing-logo.png',
+    });
+    expect(mailRes.sent).toBe(false);
+    expect(mailRes.warning).toBeTruthy();
+  });
 });

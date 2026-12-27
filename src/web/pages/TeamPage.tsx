@@ -94,7 +94,9 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [wsName, setWsName] = useState(auth.activeWorkspace?.name || '');
   const [wsBrandColor, setWsBrandColor] = useState(auth.activeWorkspace?.brandColor || '#1F6B5C');
   const [wsThemePreset, setWsThemePreset] = useState<WorkspaceThemePreset>(
-    auth.activeWorkspace?.themePreset === 'keck_usc' ? 'keck_usc' : 'default'
+    auth.activeWorkspace?.themePreset === 'keck_usc' || auth.activeWorkspace?.themePreset === 'adstronaut'
+      ? auth.activeWorkspace.themePreset
+      : 'default'
   );
   const [wsLogoUrl, setWsLogoUrl] = useState(auth.activeWorkspace?.logoUrl || '');
   const [savingWs, setSavingWs] = useState(false);
@@ -148,7 +150,11 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   useEffect(() => {
     setWsName(auth.activeWorkspace?.name || '');
     setWsBrandColor(auth.activeWorkspace?.brandColor || '#1F6B5C');
-    setWsThemePreset(auth.activeWorkspace?.themePreset === 'keck_usc' ? 'keck_usc' : 'default');
+    setWsThemePreset(
+      auth.activeWorkspace?.themePreset === 'keck_usc' || auth.activeWorkspace?.themePreset === 'adstronaut'
+        ? auth.activeWorkspace.themePreset
+        : 'default'
+    );
     setWsLogoUrl(auth.activeWorkspace?.logoUrl || '');
     const p = auth.activeWorkspace?.securityPolicy || {};
     setPolicy(p);

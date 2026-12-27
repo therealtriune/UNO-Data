@@ -146,7 +146,12 @@ export class AuthRepository {
       ownerUserId: r.owner_user_id ? String(r.owner_user_id) : null,
       brandColor: r.brand_color ? String(r.brand_color) : null,
       logoUrl: r.logo_url ? String(r.logo_url) : null,
-      themePreset: r.theme_preset === 'keck_usc' ? 'keck_usc' : 'default',
+      themePreset:
+        r.theme_preset === 'keck_usc'
+          ? 'keck_usc'
+          : r.theme_preset === 'adstronaut'
+          ? 'adstronaut'
+          : 'default',
       securityPolicy: parseSecurityPolicy(r.security_policy),
       role,
       clientScope: r.client_scope ? String(r.client_scope) : null,

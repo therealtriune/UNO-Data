@@ -32,14 +32,26 @@ export const WORKSPACE_THEMES: Record<WorkspaceThemePreset, WorkspaceThemeDefini
     coBrandBadge: 'Powered by UNO Data',
     footerCredit: 'Marketing Intelligence Environment',
   },
+  adstronaut: {
+    id: 'adstronaut',
+    label: 'Adstronaut Marketing (Obsidian & Midnight)',
+    description: 'Pure black and midnight space-navy palette with silver accents, Adstronaut Marketing monogram logo, and Powered by UNO Data co-branding.',
+    brandColor: '#070C15',
+    secondaryColor: '#DCDCDC',
+    logoUrl: '/adstronaut-marketing-logo.png',
+    coBrandBadge: 'Powered by UNO Data',
+    footerCredit: 'Marketing Intelligence Environment',
+  },
 };
 
 export const WORKSPACE_THEME_LIST: WorkspaceThemeDefinition[] = [
   WORKSPACE_THEMES.default,
   WORKSPACE_THEMES.keck_usc,
+  WORKSPACE_THEMES.adstronaut,
 ];
 
 export function resolveWorkspaceTheme(ws?: Pick<WorkspaceSummary, 'themePreset' | 'logoUrl' | 'brandColor'> | null): WorkspaceThemeDefinition {
   if (ws?.themePreset === 'keck_usc') return WORKSPACE_THEMES.keck_usc;
+  if (ws?.themePreset === 'adstronaut') return WORKSPACE_THEMES.adstronaut;
   return WORKSPACE_THEMES.default;
 }

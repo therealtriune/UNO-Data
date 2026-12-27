@@ -9259,6 +9259,180 @@ a:hover {
   color: #FFE799;
 }
 
+/* ============================================================================
+   Workspace Co-Branding & Theme Preset: Adstronaut Marketing
+   Palette from https://www.adstronautmarketing.com/:
+   #000000 black, #070C15 midnight navy, #DCDCDC silver accent, #FAFAFA white.
+   Scoped strictly to .app-shell[data-ws-theme="adstronaut"] with hex-only tokens.
+   ============================================================================ */
+
+.app-shell[data-ws-theme='adstronaut'] {
+  --coral: #070C15;
+  --coral-dark: #000000;
+  --blush: #E8ECF2;
+  --teal: #273954;
+  --teal-light: #DCDCDC;
+  --amber: #94A3B8;
+  --charcoal: #070C15;
+  --deep-charcoal: #000000;
+  --ink: #070C15;
+  --cream: #F5F7FA;
+  --warm-white: #FFFFFF;
+  --taupe: #64748B;
+
+  --bg-canvas: #F5F7FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EDF0F5;
+  --bg-hover: #E3E8F0;
+  --bg-sidebar: #070C15;
+  --bg-code: #070C15;
+
+  --border-subtle: #070C1514;
+  --border-strong: #070C1538;
+
+  --ink-primary: #070C15;
+  --ink-secondary: #334155;
+  --ink-muted: #64748B;
+  --ink-inverse: #FAFAFA;
+
+  --accent-primary: #070C15;
+  --accent-primary-hover: #152033;
+  --accent-primary-soft: #E8ECF2;
+  --accent-secondary: #334155;
+  --accent-secondary-soft: #DCDCDC55;
+
+  --status-ok: #0F5132;
+  --status-ok-bg: #10B9811F;
+  --status-warn: #7A4B00;
+  --status-warn-bg: #F59E0B24;
+  --status-err: #991B1B;
+  --status-err-bg: #DC26261A;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar {
+  background: linear-gradient(178deg, #000000 0%, #070C15 58%, #0E1729 100%);
+  border-right: 1px solid #DCDCDC2E;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-brand-cobranded {
+  height: auto;
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid #DCDCDC29;
+  margin: 0 -16px 14px;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-cobrand-plate {
+  background: #000000;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid #DCDCDC38;
+  border-bottom: 2px solid #DCDCDC;
+  box-shadow: 0 8px 22px #00000066;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-cobrand-logo {
+  max-width: 64px;
+  max-height: 64px;
+  border-radius: 6px;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-cobrand-sub {
+  color: #CBD5E1;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-cobrand-sub strong {
+  color: #FAFAFA;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-cobrand-dot {
+  background: #DCDCDC;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .nav-item:hover {
+  background: #FFFFFF12;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .nav-item:focus-visible {
+  outline: 2px solid #DCDCDC;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .nav-item.active {
+  background: #DCDCDC1F;
+  border-color: #DCDCDC66;
+  color: #FAFAFA;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .nav-item.active svg {
+  color: #DCDCDC;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .nav-item.active .nav-count {
+  background: #DCDCDC;
+  color: #000000;
+  font-weight: 700;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .topbar {
+  border-bottom: 1px solid #070C151A;
+  position: relative;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .topbar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #000000 0%, #070C15 50%, #DCDCDC 100%);
+}
+
+.app-shell[data-ws-theme='adstronaut'] .btn-primary {
+  background: #070C15;
+  border-color: #000000;
+  color: #FAFAFA;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .btn-primary:hover:not(:disabled) {
+  background: #172338;
+  border-color: #070C15;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .btn-secondary {
+  border-color: #070C1533;
+  color: #070C15;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .chip.selected {
+  background: #070C15;
+  border-color: #070C15;
+  color: #FAFAFA;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .ws-switcher-btn {
+  background: #FFFFFF10;
+  border-color: #DCDCDC33;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-footer {
+  border-top-color: #DCDCDC26;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-powered-card {
+  background: #FFFFFF0D;
+  border-color: #DCDCDC38;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .sidebar-powered-meta {
+  color: #CBD5E1;
+}
+
+.app-shell[data-ws-theme='adstronaut'] .ws-powered-pill {
+  background: #EDF0F5;
+  border-color: #070C152B;
+  color: #070C15;
+}
+
 .ws-powered-pill {
   display: inline-flex;
   align-items: center;
