@@ -16,6 +16,11 @@ export interface AppConfig {
   sessionIdleHours?: number;
   enableEmbeddedWorker: boolean;
   syncAlertWebhookUrl: string | null;
+  webauthn?: {
+    rpId?: string;
+    rpName?: string;
+    origin?: string;
+  };
   email: {
     resendApiKey: string | null;
     fromEmail: string;
@@ -64,6 +69,11 @@ export function loadConfig(): AppConfig {
     sessionIdleHours: Math.min(Math.max(Number(process.env.SESSION_IDLE_HOURS || 24), 1), 720),
     enableEmbeddedWorker: process.env.ENABLE_EMBEDDED_WORKER !== 'false',
     syncAlertWebhookUrl: process.env.SYNC_ALERT_WEBHOOK_URL?.trim() || null,
+    webauthn: {
+      rpId: process.env.WEBAUTHN_RP_ID?.trim() || undefined,
+      rpName: process.env.WEBAUTHN_RP_NAME?.trim() || 'UNO Data',
+      origin: process.env.WEBAUTHN_ORIGIN?.trim() || undefined,
+    },
     email: {
       resendApiKey: process.env.RESEND_API_KEY?.trim() || null,
       fromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'UNO Data Reports <reports@unomarketing.net>',

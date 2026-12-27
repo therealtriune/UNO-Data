@@ -691,6 +691,16 @@ export interface UserPreferences {
   overviewKpiCards?: OverviewKpiMetricId[];
 }
 
+export interface PasskeySummary {
+  id: string;
+  label: string;
+  deviceType: 'singleDevice' | 'multiDevice';
+  backedUp: boolean;
+  transports: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export interface UserSummary {
   id: string;
   email: string;
@@ -701,6 +711,7 @@ export interface UserSummary {
   hasPassword: boolean;
   hasGoogle: boolean;
   mfaEnabled?: boolean;
+  passkeyCount?: number;
   preferences?: UserPreferences;
   createdAt: string;
   lastLoginAt: string | null;

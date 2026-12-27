@@ -15,6 +15,28 @@ import type { Repository } from '../db/repository.js';
 import { auditFromRequest, recordAuditEvent } from '../services/audit-service.js';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../services/email-service.js';
 import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import {
+  consumePasskeyChallenge,
+  countUserPasskeys,
+  createPasskeyChallenge,
+  deletePasskey,
+  findPasskeyByCredentialId,
+  insertPasskey,
+  isValidPasskeyCounterUpdate,
+  listUserPasskeys,
+  renamePasskey,
+  resolveWebAuthnConfig,
+  toPasskeySummary,
+  updatePasskeyCounterAndLastUsed,
+} from '../services/passkey-service.js';
+import {
   buildOtpAuthUri,
   consumeRecoveryCode,
   generateRecoveryCodes,
@@ -370,6 +392,7 @@ export async function buildAuthStatus(
 
   if (auth.mode === 'user_session' && auth.userId) {
     const user = await repo.auth.findUserById(auth.userId);
+    const passkeyCount = await countUserPasskeys(repo.db, auth.userId);
     const workspaces = await repo.auth.listUserWorkspaces(auth.userId);
     let activeWorkspace: WorkspaceSummary | null =
       workspaces.find((w) => w.id === auth.workspaceId) || null;
@@ -377,14 +400,15 @@ export async function buildAuthStatus(
       activeWorkspace = await repo.auth.getWorkspaceById(auth.workspaceId, auth.role, auth.clientScope);
     }
     const isPrivileged = auth.role === 'owner' || auth.role === 'admin' || auth.isSuperAdmin;
+    const hasStrongAuth = Boolean(user?.mfaEnabled) || passkeyCount > 0;
     const mfaEnrollmentRequired = Boolean(
-      activeWorkspace?.securityPolicy?.requireMfaForAdmins && isPrivileged && !user?.mfaEnabled
+      activeWorkspace?.securityPolicy?.requireMfaForAdmins && isPrivileged && !hasStrongAuth
     );
     return {
       passwordProtected: true,
       authenticated: true,
       authMode: 'user_session',
-      user: user ? repo.auth.toPublicUser(user) : null,
+      user: user ? { ...repo.auth.toPublicUser(user), passkeyCount } : null,
       activeWorkspace,
       workspaces,
       role: auth.role,
@@ -986,6 +1010,376 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       return res.json({ ok: true, mfaEnabled: false });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to disable MFA' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // WebAuthn / FIDO2 Passkeys (passwordless + phishing-resistant MFA)
+  // ---------------------------------------------------------------------------
+
+  router.get('/passkey', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.json({ passkeys: [] });
+      }
+      const list = await listUserPasskeys(repo.db, req.auth.userId);
+      return res.json({ passkeys: list.map(toPasskeySummary) });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load passkeys' });
+    }
+  });
+
+  router.post('/passkey/register/options', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId || !req.auth.email) {
+        return res.status(400).json({ error: 'Passkey registration requires a signed-in user account.' });
+      }
+      const user = await repo.auth.findUserById(req.auth.userId);
+      if (!user) {
+        return res.status(404).json({ error: 'User account not found.' });
+      }
+      const webauthn = resolveWebAuthnConfig(config);
+      const existing = await listUserPasskeys(repo.db, user.id);
+
+      const options = await generateRegistrationOptions({
+        rpName: webauthn.rpName,
+        rpID: webauthn.rpId,
+        userID: Buffer.from(user.id, 'utf8'),
+        userName: user.email,
+        userDisplayName: user.name || user.email,
+        attestationType: 'none',
+        excludeCredentials: existing.map((p) => ({
+          id: p.credentialId,
+          transports: p.transports as never,
+        })),
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'required',
+        },
+      });
+
+      const challenge = await createPasskeyChallenge(repo.db, {
+        userId: user.id,
+        purpose: 'register',
+        challenge: options.challenge,
+      });
+
+      await recordAuditEvent(repo.db, auditFromRequest(req, 'auth.passkey_register_started'));
+      return res.json({ ok: true, challengeId: challenge.id, options });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to start passkey registration' });
+    }
+  });
+
+  router.post('/passkey/register/verify', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.status(400).json({ error: 'Passkey registration requires a signed-in user account.' });
+      }
+      const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
+      const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 80) : '';
+      const response = req.body?.response as RegistrationResponseJSON | undefined;
+      if (!challengeId || !response || typeof response !== 'object') {
+        return res.status(400).json({ error: 'Missing passkey registration challenge or response.' });
+      }
+
+      const consumed = await consumePasskeyChallenge(repo.db, {
+        challengeId,
+        purpose: 'register',
+        userId: req.auth.userId,
+      });
+      if (!consumed) {
+        return res.status(400).json({ error: 'Passkey registration challenge expired or was already used.' });
+      }
+
+      const webauthn = resolveWebAuthnConfig(config);
+      let verification;
+      try {
+        verification = await verifyRegistrationResponse({
+          response,
+          expectedChallenge: consumed.challenge,
+          expectedOrigin: webauthn.origin,
+          expectedRPID: webauthn.rpId,
+          requireUserVerification: true,
+        });
+      } catch (err) {
+        await recordAuditEvent(
+          repo.db,
+          auditFromRequest(req, 'auth.passkey_register_failed', {
+            outcome: 'failure',
+            metadata: { reason: err instanceof Error ? err.message : 'verification_error' },
+          })
+        );
+        return res.status(400).json({ error: err instanceof Error ? err.message : 'Passkey verification failed.' });
+      }
+
+      if (!verification.verified || !verification.registrationInfo) {
+        return res.status(400).json({ error: 'Passkey verification failed.' });
+      }
+
+      const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
+      const existing = await findPasskeyByCredentialId(repo.db, credential.id);
+      if (existing) {
+        return res.status(409).json({ error: 'This passkey is already registered.' });
+      }
+
+      const stored = await insertPasskey(repo.db, {
+        userId: req.auth.userId,
+        credentialId: credential.id,
+        publicKey: credential.publicKey,
+        counter: credential.counter,
+        deviceType: credentialDeviceType === 'multiDevice' ? 'multiDevice' : 'singleDevice',
+        backedUp: credentialBackedUp,
+        transports: credential.transports || response.response?.transports || [],
+        label: label || (credentialDeviceType === 'multiDevice' ? 'Synced Passkey' : 'Security Key / Device'),
+      });
+
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'auth.passkey_added', {
+          targetType: 'passkey',
+          targetId: stored.id,
+          metadata: { label: stored.label, deviceType: stored.deviceType, backedUp: stored.backedUp },
+        })
+      );
+
+      const passkeyCount = await countUserPasskeys(repo.db, req.auth.userId);
+      return res.status(201).json({ ok: true, passkey: toPasskeySummary(stored), passkeyCount });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to verify passkey' });
+    }
+  });
+
+  router.patch('/passkey/:id', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.status(400).json({ error: 'Requires a signed-in user account.' });
+      }
+      const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 80) : '';
+      if (!label) {
+        return res.status(400).json({ error: 'Label is required.' });
+      }
+      const updated = await renamePasskey(repo.db, req.auth.userId, req.params.id, label);
+      if (!updated) {
+        return res.status(404).json({ error: 'Passkey not found.' });
+      }
+      return res.json({ ok: true, passkey: toPasskeySummary(updated) });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to rename passkey' });
+    }
+  });
+
+  router.delete('/passkey/:id', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.status(400).json({ error: 'Requires a signed-in user account.' });
+      }
+      const user = await repo.auth.findUserById(req.auth.userId);
+      if (!user) {
+        return res.status(404).json({ error: 'User account not found.' });
+      }
+      const existing = await listUserPasskeys(repo.db, user.id);
+      const target = existing.find((p) => p.id === req.params.id);
+      if (!target) {
+        return res.status(404).json({ error: 'Passkey not found.' });
+      }
+      if (!user.hasPassword && !user.hasGoogle && existing.length <= 1) {
+        return res.status(400).json({
+          error: 'Cannot remove your only sign-in method. Add another passkey, set a password, or link Google first.',
+        });
+      }
+      await deletePasskey(repo.db, user.id, target.id);
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'auth.passkey_removed', {
+          targetType: 'passkey',
+          targetId: target.id,
+          metadata: { label: target.label },
+        })
+      );
+      return res.json({ ok: true, passkeyCount: Math.max(0, existing.length - 1) });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to remove passkey' });
+    }
+  });
+
+  router.post('/passkey/login/options', async (req, res) => {
+    try {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const webauthn = resolveWebAuthnConfig(config);
+
+      let allowCredentials: Array<{ id: string; transports?: never }> | undefined;
+      let userId: string | null = null;
+      if (email) {
+        const user = await repo.auth.findUserByEmail(email);
+        if (user) {
+          userId = user.id;
+          const userPasskeys = await listUserPasskeys(repo.db, user.id);
+          if (userPasskeys.length > 0) {
+            allowCredentials = userPasskeys.map((p) => ({
+              id: p.credentialId,
+              transports: p.transports as never,
+            }));
+          }
+        }
+      }
+
+      const options = await generateAuthenticationOptions({
+        rpID: webauthn.rpId,
+        userVerification: 'required',
+        ...(allowCredentials ? { allowCredentials } : {}),
+      });
+
+      const challenge = await createPasskeyChallenge(repo.db, {
+        userId,
+        purpose: 'authenticate',
+        challenge: options.challenge,
+      });
+
+      return res.json({ ok: true, challengeId: challenge.id, options });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to start passkey sign-in' });
+    }
+  });
+
+  router.post('/passkey/login/verify', async (req, res) => {
+    try {
+      const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
+      const inviteToken = typeof req.body?.inviteToken === 'string' ? req.body.inviteToken.trim() : '';
+      const response = req.body?.response as AuthenticationResponseJSON | undefined;
+      if (!challengeId || !response || typeof response !== 'object' || typeof response.id !== 'string') {
+        return res.status(400).json({ error: 'Missing passkey sign-in challenge or credential response.' });
+      }
+
+      const consumed = await consumePasskeyChallenge(repo.db, {
+        challengeId,
+        purpose: 'authenticate',
+      });
+      if (!consumed) {
+        return res.status(401).json({ error: 'Your passkey sign-in challenge expired. Please try again.' });
+      }
+
+      const passkey = await findPasskeyByCredentialId(repo.db, response.id);
+      if (!passkey) {
+        await recordAuditEvent(
+          repo.db,
+          auditFromRequest(req, 'auth.passkey_login_failed', {
+            outcome: 'failure',
+            metadata: { reason: 'unknown_credential' },
+          })
+        );
+        return res.status(401).json({ error: 'Passkey not recognized for this account.' });
+      }
+      if (consumed.userId && consumed.userId !== passkey.userId) {
+        return res.status(401).json({ error: 'Passkey does not match the requested account.' });
+      }
+
+      const webauthn = resolveWebAuthnConfig(config);
+      let verification;
+      try {
+        verification = await verifyAuthenticationResponse({
+          response,
+          expectedChallenge: consumed.challenge,
+          expectedOrigin: webauthn.origin,
+          expectedRPID: webauthn.rpId,
+          credential: {
+            id: passkey.credentialId,
+            publicKey: passkey.publicKey,
+            counter: passkey.counter,
+            transports: passkey.transports as never,
+          },
+          requireUserVerification: true,
+        });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'verification_error';
+        const isReplay = /counter/i.test(reason);
+        await recordAuditEvent(
+          repo.db,
+          auditFromRequest(req, isReplay ? 'auth.passkey_replay_detected' : 'auth.passkey_login_failed', {
+            actorUserId: passkey.userId,
+            outcome: 'failure',
+            metadata: { reason },
+          })
+        );
+        return res.status(401).json({
+          error: isReplay
+            ? 'Passkey security check failed (stale signature counter).'
+            : 'Passkey verification failed. Please try again.',
+        });
+      }
+
+      if (!verification.verified || !verification.authenticationInfo) {
+        return res.status(401).json({ error: 'Passkey verification failed.' });
+      }
+
+      const newCounter = verification.authenticationInfo.newCounter;
+      if (!isValidPasskeyCounterUpdate(passkey.counter, newCounter)) {
+        await recordAuditEvent(
+          repo.db,
+          auditFromRequest(req, 'auth.passkey_replay_detected', {
+            actorUserId: passkey.userId,
+            outcome: 'failure',
+            metadata: { storedCounter: passkey.counter, newCounter },
+          })
+        );
+        return res.status(401).json({ error: 'Passkey security check failed (stale signature counter).' });
+      }
+
+      const user = await repo.auth.findUserById(passkey.userId);
+      if (!user) {
+        return res.status(401).json({ error: 'Account not found.' });
+      }
+
+      await updatePasskeyCounterAndLastUsed(repo.db, passkey.id, newCounter);
+
+      let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+      if (inviteToken) {
+        const accepted = await repo.auth.acceptInvitation(inviteToken, user.id);
+        if (accepted) {
+          activeWorkspaceId = accepted.workspaceId;
+        }
+      }
+      if (activeWorkspaceId === DEFAULT_WORKSPACE_ID) {
+        const workspaces = await repo.auth.listUserWorkspaces(user.id);
+        if (workspaces.length > 0) {
+          activeWorkspaceId = workspaces[0].id;
+        } else if (user.isSuperAdmin) {
+          activeWorkspaceId = DEFAULT_WORKSPACE_ID;
+        } else {
+          const ws = await repo.auth.createWorkspace({
+            name: `${user.name || user.email.split('@')[0]}'s Workspace`,
+            ownerUserId: user.id,
+          });
+          activeWorkspaceId = ws.id;
+        }
+      }
+
+      await repo.auth.recordUserLogin(user.id);
+      const ttlDays = getSessionTtlDays(config);
+      const { rawToken } = await repo.auth.createSession({
+        userId: user.id,
+        activeWorkspaceId,
+        userAgent: req.headers['user-agent'],
+        ipAddress: req.ip,
+        ttlDays,
+      });
+      setUserSessionCookie(res, rawToken, ttlDays);
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'auth.passkey_login', {
+          workspaceId: activeWorkspaceId,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          actorMode: 'user_session',
+          metadata: { passkeyId: passkey.id, label: passkey.label },
+        })
+      );
+
+      req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+      const status = await buildAuthStatus(req, repo, config);
+      return res.json({ ok: true, ...status });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Passkey sign-in failed' });
     }
   });
 

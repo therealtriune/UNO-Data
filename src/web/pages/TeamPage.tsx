@@ -4,10 +4,12 @@ import {
   Building2,
   Check,
   Copy,
+  Fingerprint,
   History,
   KeyRound,
   Laptop,
   Mail,
+  Pencil,
   Shield,
   ShieldCheck,
   Trash2,
@@ -16,9 +18,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import type {
   AuditLogEntry,
   AuthStatusResponse,
+  PasskeySummary,
   SessionSummary,
   WorkspaceInvitationSummary,
   WorkspaceMemberSummary,
@@ -136,6 +140,14 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [mfaDisablePassword, setMfaDisablePassword] = useState('');
   const [mfaBusy, setMfaBusy] = useState(false);
 
+  // Passkey (WebAuthn) management state
+  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
+  const [loadingPasskeys, setLoadingPasskeys] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyLabel, setPasskeyLabel] = useState('');
+  const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null);
+  const [editingPasskeyLabel, setEditingPasskeyLabel] = useState('');
+
   // Active sessions & workspace security policy + audit logs
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -187,6 +199,19 @@ export const TeamPage: React.FC<TeamPageProps> = ({
     }
   }, [isClientUser, onToast]);
 
+  const loadPasskeys = useCallback(async () => {
+    if (!auth.user) return;
+    setLoadingPasskeys(true);
+    try {
+      const res = await api.listPasskeys();
+      setPasskeys(res.passkeys);
+    } catch {
+      // silent
+    } finally {
+      setLoadingPasskeys(false);
+    }
+  }, [auth.user]);
+
   const loadSessions = useCallback(async () => {
     if (!auth.user) return;
     setLoadingSessions(true);
@@ -215,9 +240,10 @@ export const TeamPage: React.FC<TeamPageProps> = ({
 
   useEffect(() => {
     void loadTeam();
+    void loadPasskeys();
     void loadSessions();
     void loadAuditLogs();
-  }, [loadTeam, loadSessions, loadAuditLogs, auth.activeWorkspace?.id]);
+  }, [loadTeam, loadPasskeys, loadSessions, loadAuditLogs, auth.activeWorkspace?.id]);
 
   const handleSaveWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1169,6 +1195,195 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                     {mfaBusy ? 'Disabling...' : 'Disable MFA'}
                   </button>
                 </form>
+              )}
+            </div>
+          </section>
+
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box accent">
+                  <Fingerprint size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Passkeys (Passwordless Sign-In)</h2>
+                  <p className="panel-desc">
+                    Use Face ID, Touch ID, Windows Hello, 1Password, or a hardware security key. Passkeys also satisfy workspace MFA requirements.
+                  </p>
+                </div>
+              </div>
+              <span className={`badge ${passkeys.length > 0 ? 'badge-ok' : 'badge-neutral'}`}>
+                {passkeys.length > 0 ? `${passkeys.length} Active` : 'None Added'}
+              </span>
+            </div>
+            <div className="panel-body-rich" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <form
+                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!browserSupportsWebAuthn()) {
+                    onToast('Passkeys are not supported in this browser.', 'error');
+                    return;
+                  }
+                  setPasskeyBusy(true);
+                  try {
+                    const start = await api.startPasskeyRegistration();
+                    const attestation = await startRegistration({
+                      optionsJSON: start.options as never,
+                    });
+                    await api.verifyPasskeyRegistration({
+                      challengeId: start.challengeId,
+                      response: attestation,
+                      label: passkeyLabel.trim() || undefined,
+                    });
+                    setPasskeyLabel('');
+                    await loadPasskeys();
+                    await onAuthRefresh();
+                    await loadAuditLogs();
+                    onToast('Passkey added to your account.', 'success');
+                  } catch (err) {
+                    const name = err instanceof Error ? err.name : '';
+                    const msg = err instanceof Error ? err.message : 'Unable to add passkey.';
+                    if (name !== 'NotAllowedError' && !/cancel/i.test(msg)) {
+                      onToast(msg, 'error');
+                    }
+                  } finally {
+                    setPasskeyBusy(false);
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  className="input"
+                  style={{ flex: '1 1 200px', minWidth: 180 }}
+                  value={passkeyLabel}
+                  onChange={(e) => setPasskeyLabel(e.target.value)}
+                  placeholder="Optional label (e.g. MacBook Touch ID)"
+                  maxLength={80}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={passkeyBusy}>
+                  <Fingerprint size={14} /> {passkeyBusy ? 'Waiting for device...' : 'Add Passkey'}
+                </button>
+              </form>
+
+              {loadingPasskeys ? (
+                <div className="muted" style={{ fontSize: 12.5 }}>Loading passkeys...</div>
+              ) : passkeys.length === 0 ? (
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  No passkeys registered yet. Add one for one-tap phishing-resistant sign-in.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {passkeys.map((pk) => {
+                    const isEditing = editingPasskeyId === pk.id;
+                    return (
+                      <div
+                        key={pk.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: '1px solid #E5DCD0',
+                          background: '#FFFFFF',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                          {isEditing ? (
+                            <form
+                              style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!editingPasskeyLabel.trim()) return;
+                                setPasskeyBusy(true);
+                                try {
+                                  await api.renamePasskey(pk.id, editingPasskeyLabel.trim());
+                                  setEditingPasskeyId(null);
+                                  await loadPasskeys();
+                                  onToast('Passkey renamed.', 'success');
+                                } catch (err) {
+                                  onToast(err instanceof Error ? err.message : 'Unable to rename passkey', 'error');
+                                } finally {
+                                  setPasskeyBusy(false);
+                                }
+                              }}
+                            >
+                              <input
+                                type="text"
+                                className="input"
+                                style={{ height: 30, fontSize: 12.5 }}
+                                value={editingPasskeyLabel}
+                                onChange={(e) => setEditingPasskeyLabel(e.target.value)}
+                                maxLength={80}
+                                autoFocus
+                              />
+                              <button type="submit" className="btn btn-primary btn-sm" disabled={passkeyBusy}>
+                                <Check size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => setEditingPasskeyId(null)}
+                              >
+                                <X size={13} />
+                              </button>
+                            </form>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 13 }}>{pk.label}</strong>
+                              <span className="badge badge-neutral" style={{ fontSize: 10.5 }}>
+                                {pk.deviceType === 'multiDevice' ? (pk.backedUp ? 'Synced Passkey' : 'Multi-Device') : 'Device Key'}
+                              </span>
+                            </div>
+                          )}
+                          <span className="muted" style={{ fontSize: 11.5 }}>
+                            Added {new Date(pk.createdAt).toLocaleDateString()}
+                            {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ' · Never used'}
+                          </span>
+                        </div>
+                        {!isEditing && (
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              title="Rename passkey"
+                              onClick={() => {
+                                setEditingPasskeyId(pk.id);
+                                setEditingPasskeyLabel(pk.label);
+                              }}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              title="Remove passkey"
+                              disabled={passkeyBusy}
+                              onClick={async () => {
+                                setPasskeyBusy(true);
+                                try {
+                                  await api.deletePasskey(pk.id);
+                                  await loadPasskeys();
+                                  await onAuthRefresh();
+                                  await loadAuditLogs();
+                                  onToast('Passkey removed.', 'success');
+                                } catch (err) {
+                                  onToast(err instanceof Error ? err.message : 'Unable to remove passkey', 'error');
+                                } finally {
+                                  setPasskeyBusy(false);
+                                }
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </section>

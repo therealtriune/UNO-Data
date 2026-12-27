@@ -496,6 +496,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
 
   // Auth routes (public, with brute-force rate limits on login, signup, password reset, and email verify)
   app.use('/api/auth/login', authLoginLimiter);
+  app.use('/api/auth/passkey/login', authLoginLimiter);
   app.use('/api/auth/signup', authSignupLimiter);
   app.use('/api/auth/forgot-password', authForgotLimiter);
   app.use('/api/auth/verify-email', authVerifyLimiter);

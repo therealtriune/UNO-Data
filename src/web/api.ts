@@ -8,6 +8,7 @@ import type {
   CreativeFatigueData,
   DestinationSummary,
   OverviewData,
+  PasskeySummary,
   ScheduleRecord,
   SessionSummary,
   SuperAdminOverviewData,
@@ -119,6 +120,42 @@ export const api = {
     request<{ ok: boolean; mfaEnabled: boolean }>('/api/auth/mfa/disable', {
       method: 'POST',
       body: JSON.stringify({ code, ...(password ? { password } : {}) }),
+    }),
+  listPasskeys: () => request<{ passkeys: PasskeySummary[] }>('/api/auth/passkey'),
+  startPasskeyRegistration: () =>
+    request<{ ok: boolean; challengeId: string; options: Record<string, unknown> }>(
+      '/api/auth/passkey/register/options',
+      { method: 'POST' }
+    ),
+  verifyPasskeyRegistration: (body: { challengeId: string; response: unknown; label?: string }) =>
+    request<{ ok: boolean; passkey: PasskeySummary; passkeyCount: number }>(
+      '/api/auth/passkey/register/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    ),
+  renamePasskey: (id: string, label: string) =>
+    request<{ ok: boolean; passkey: PasskeySummary }>(`/api/auth/passkey/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ label }),
+    }),
+  deletePasskey: (id: string) =>
+    request<{ ok: boolean; passkeyCount: number }>(`/api/auth/passkey/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  startPasskeyLogin: (email?: string) =>
+    request<{ ok: boolean; challengeId: string; options: Record<string, unknown> }>(
+      '/api/auth/passkey/login/options',
+      {
+        method: 'POST',
+        body: JSON.stringify(email ? { email } : {}),
+      }
+    ),
+  verifyPasskeyLogin: (body: { challengeId: string; response: unknown; inviteToken?: string }) =>
+    request<AuthStatusResponse & { ok: boolean }>('/api/auth/passkey/login/verify', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
   listSessions: () => request<{ sessions: SessionSummary[] }>('/api/auth/sessions'),
   revokeSession: (id: string) =>

@@ -5,12 +5,14 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Fingerprint,
   KeyRound,
   Lock,
   Mail,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import type { AuthStatusResponse } from '../../shared/types';
 import { api, type InvitationPreview } from '../api';
 
@@ -180,6 +182,37 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     if (inviteToken) params.set('invite', inviteToken);
     const qs = params.toString();
     window.location.href = `/api/auth/google/start${qs ? `?${qs}` : ''}`;
+  };
+
+  const handlePasskeyLogin = async () => {
+    if (!browserSupportsWebAuthn()) {
+      setError('Passkeys are not supported in this browser. Use email/password or Google Sign-In instead.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const start = await api.startPasskeyLogin(email.trim() || undefined);
+      const assertion = await startAuthentication({
+        optionsJSON: start.options as never,
+      });
+      const res = await api.verifyPasskeyLogin({
+        challengeId: start.challengeId,
+        response: assertion,
+        ...(inviteToken ? { inviteToken } : {}),
+      });
+      onAuthenticated(res);
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      const msg = err instanceof Error ? err.message : 'Passkey sign-in failed.';
+      if (name === 'NotAllowedError' || /cancel/i.test(msg)) {
+        // User dismissed the browser passkey prompt; keep UI quiet.
+        return;
+      }
+      setError(msg);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -678,11 +711,22 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 </div>
               )}
 
-              {!useLegacyAdmin && googleAuthEnabled && (
+              {!useLegacyAdmin && (
                 <>
-                  <button type="button" className="auth-google-btn" onClick={startGoogleAuth}>
-                    <GoogleIcon />
-                    <span>Continue with Google</span>
+                  {googleAuthEnabled && (
+                    <button type="button" className="auth-google-btn" onClick={startGoogleAuth} disabled={busy}>
+                      <GoogleIcon />
+                      <span>Continue with Google</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="auth-google-btn"
+                    onClick={handlePasskeyLogin}
+                    disabled={busy}
+                  >
+                    <Fingerprint size={17} />
+                    <span>Sign in with a passkey</span>
                   </button>
                   <div className="auth-divider">
                     <span>or continue with email</span>
