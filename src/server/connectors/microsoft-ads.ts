@@ -5,6 +5,8 @@ import {
   fetchJsonWithRetry,
   generateDemoBreakdowns,
   generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
 } from './base.js';
 
 const MS_AUTH_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize';
@@ -17,7 +19,7 @@ async function refreshMicrosoftToken(params: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-}): Promise<{ accessToken: string; refreshToken?: string }> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresIn?: number }> {
   const body = new URLSearchParams({
     client_id: params.clientId,
     client_secret: params.clientSecret,
@@ -26,15 +28,46 @@ async function refreshMicrosoftToken(params: {
     scope: MS_SCOPE,
   });
 
-  const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(MS_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
+  const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+    MS_TOKEN_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    }
+  );
   return {
     accessToken: tokenRes.access_token,
     refreshToken: tokenRes.refresh_token,
+    expiresIn: tokenRes.expires_in,
   };
+}
+
+async function resolveMicrosoftAccessToken(
+  connectionCredentials: Record<string, unknown>,
+  clientId: string | undefined,
+  clientSecret: string | undefined,
+  hooks: TokenRefreshHooks
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  return runLockedTokenRefresh(connectionCredentials, hooks, async (latestCreds) => {
+    const currentAccess = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
+    if (currentAccess && expiresAt > Date.now() + 5 * 60 * 1000) {
+      return { accessToken: currentAccess };
+    }
+    if (refreshToken && clientId && clientSecret) {
+      const refreshed = await refreshMicrosoftToken({ clientId, clientSecret, refreshToken });
+      const updatedCredentials = {
+        ...latestCreds,
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || refreshToken,
+        expiresAt: refreshed.expiresIn ? Date.now() + refreshed.expiresIn * 1000 : Date.now() + 50 * 60 * 1000,
+      };
+      return { accessToken: refreshed.accessToken, updatedCredentials };
+    }
+    return { accessToken: currentAccess };
+  });
 }
 
 function buildBingHeaders(params: {
@@ -350,7 +383,7 @@ export const microsoftAdsConnector: ConnectorAdapter = {
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
     const developerToken = String(
       connection.credentials.developerToken || config.oauth.microsoftAds.developerToken || ''
@@ -359,19 +392,12 @@ export const microsoftAdsConnector: ConnectorAdapter = {
       throw new Error('MICROSOFT_ADS_DEVELOPER_TOKEN is required to discover Microsoft Ads accounts.');
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (
-      connection.credentials.refreshToken &&
-      config.oauth.microsoftAds.clientId &&
-      config.oauth.microsoftAds.clientSecret
-    ) {
-      const refreshed = await refreshMicrosoftToken({
-        clientId: config.oauth.microsoftAds.clientId,
-        clientSecret: config.oauth.microsoftAds.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-      accessToken = refreshed.accessToken;
-    }
+    const { accessToken } = await resolveMicrosoftAccessToken(
+      connection.credentials,
+      config.oauth.microsoftAds.clientId,
+      config.oauth.microsoftAds.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     if (!accessToken) throw new Error('No Microsoft Ads access token available.');
 
     const baseHeaders = buildBingHeaders({ accessToken, developerToken });
@@ -399,7 +425,7 @@ export const microsoftAdsConnector: ConnectorAdapter = {
       }));
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return {
         rows: generateDemoMetrics(connection, dateFrom, dateTo),
@@ -417,27 +443,12 @@ export const microsoftAdsConnector: ConnectorAdapter = {
       throw new Error('Microsoft Ads requires a Developer Token and Account ID (AID).');
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    let updatedCredentials: Record<string, unknown> | undefined;
-    if (
-      connection.credentials.refreshToken &&
-      config.oauth.microsoftAds.clientId &&
-      config.oauth.microsoftAds.clientSecret
-    ) {
-      const refreshed = await refreshMicrosoftToken({
-        clientId: config.oauth.microsoftAds.clientId,
-        clientSecret: config.oauth.microsoftAds.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-      accessToken = refreshed.accessToken;
-      if (refreshed.refreshToken && refreshed.refreshToken !== connection.credentials.refreshToken) {
-        updatedCredentials = {
-          ...connection.credentials,
-          accessToken,
-          refreshToken: refreshed.refreshToken,
-        };
-      }
-    }
+    const { accessToken, updatedCredentials } = await resolveMicrosoftAccessToken(
+      connection.credentials,
+      config.oauth.microsoftAds.clientId,
+      config.oauth.microsoftAds.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     if (!accessToken) {
       throw new Error('Microsoft Ads requires an OAuth access or refresh token.');
     }

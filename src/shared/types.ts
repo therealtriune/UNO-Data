@@ -34,7 +34,7 @@ export type BreakdownType = 'geo' | 'device' | 'placement' | 'age_gender' | 'sea
 
 export type ConnectionAuthMode = 'oauth' | 'token' | 'demo';
 
-export type ConnectionStatus = 'connected' | 'syncing' | 'error' | 'disconnected';
+export type ConnectionStatus = 'connected' | 'syncing' | 'error' | 'needs_reauth' | 'disconnected';
 
 export interface ConnectionSummary {
   id: string;
@@ -47,6 +47,8 @@ export interface ConnectionSummary {
   clientName?: string | null;
   includeBreakdowns?: boolean;
   tokenExpiresAt?: number | null;
+  consecutiveFailures?: number;
+  nextRetryAt?: string | null;
   currency: string;
   lookbackDays: number;
   lastSyncedAt: string | null;

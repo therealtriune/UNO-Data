@@ -1,6 +1,12 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
+} from './base.js';
 
 function getLinkedInVersion(): string {
   if (process.env.LINKEDIN_API_VERSION?.trim()) {
@@ -29,44 +35,47 @@ function getOrganicOAuthCreds(config: AppConfig): { clientId?: string; clientSec
 
 async function resolveAccessToken(
   credentials: Record<string, unknown>,
-  config: AppConfig
+  config: AppConfig,
+  hooks: TokenRefreshHooks = {}
 ): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
-  const currentToken = String(credentials.accessToken || '');
-  const refreshToken = String(credentials.refreshToken || '');
-  const expiresAt = Number(credentials.expiresAt || 0);
-  const { clientId, clientSecret } = getOrganicOAuthCreds(config);
+  return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
+    const currentToken = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
+    const { clientId, clientSecret } = getOrganicOAuthCreds(config);
 
-  if (
-    refreshToken &&
-    clientId &&
-    clientSecret &&
-    (!currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000))
-  ) {
-    const body = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-      client_id: clientId,
-      client_secret: clientSecret,
-    });
-    const refreshed = await fetchJsonWithRetry<{
-      access_token: string;
-      expires_in?: number;
-      refresh_token?: string;
-    }>('https://www.linkedin.com/oauth/v2/accessToken', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    });
-    const updatedCredentials = {
-      ...credentials,
-      accessToken: refreshed.access_token,
-      refreshToken: refreshed.refresh_token || refreshToken,
-      expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : null,
-    };
-    return { accessToken: refreshed.access_token, updatedCredentials };
-  }
+    if (
+      refreshToken &&
+      clientId &&
+      clientSecret &&
+      (!currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000))
+    ) {
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+        client_secret: clientSecret,
+      });
+      const refreshed = await fetchJsonWithRetry<{
+        access_token: string;
+        expires_in?: number;
+        refresh_token?: string;
+      }>('https://www.linkedin.com/oauth/v2/accessToken', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      const updatedCredentials = {
+        ...latestCreds,
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token || refreshToken,
+        expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : null,
+      };
+      return { accessToken: refreshed.access_token, updatedCredentials };
+    }
 
-  return { accessToken: currentToken };
+    return { accessToken: currentToken };
+  });
 }
 
 async function listAdministeredPages(
@@ -182,19 +191,25 @@ export const linkedinOrganicConnector: ConnectorAdapter = {
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
-    const { accessToken } = await resolveAccessToken(connection.credentials, config);
+    const { accessToken } = await resolveAccessToken(connection.credentials, config, {
+      onCredentialsUpdated,
+      withTokenRefreshLock,
+    });
     if (!accessToken) throw new Error('No LinkedIn Community Management access token available.');
     return listAdministeredPages(accessToken);
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    const { accessToken, updatedCredentials } = await resolveAccessToken(connection.credentials, config);
+    const { accessToken, updatedCredentials } = await resolveAccessToken(connection.credentials, config, {
+      onCredentialsUpdated,
+      withTokenRefreshLock,
+    });
     const rawOrgId = String(connection.credentials.accountId || connection.accountId || '').trim();
     const orgId = rawOrgId.split(':').pop() || '';
     if (!accessToken || !orgId) {

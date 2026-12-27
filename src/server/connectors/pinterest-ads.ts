@@ -1,5 +1,11 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
+} from './base.js';
 
 const PINTEREST_API = 'https://api.pinterest.com/v5';
 const PINTEREST_SCOPES = 'ads:read,user_accounts:read';
@@ -8,21 +14,55 @@ async function refreshPinterestToken(params: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-}): Promise<string> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresIn?: number }> {
   const basic = Buffer.from(`${params.clientId}:${params.clientSecret}`).toString('base64');
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: params.refreshToken,
   });
-  const res = await fetchJsonWithRetry<{ access_token: string }>(`${PINTEREST_API}/oauth/token`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${basic}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: body.toString(),
+  const res = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+    `${PINTEREST_API}/oauth/token`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+    }
+  );
+  return {
+    accessToken: res.access_token,
+    refreshToken: res.refresh_token,
+    expiresIn: res.expires_in,
+  };
+}
+
+async function resolvePinterestToken(
+  credentials: Record<string, unknown>,
+  clientId: string | undefined,
+  clientSecret: string | undefined,
+  hooks: TokenRefreshHooks
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
+    const current = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
+    if (current && expiresAt > Date.now() + 5 * 60 * 1000) {
+      return { accessToken: current };
+    }
+    if (refreshToken && clientId && clientSecret) {
+      const refreshed = await refreshPinterestToken({ clientId, clientSecret, refreshToken });
+      const updatedCredentials = {
+        ...latestCreds,
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || refreshToken,
+        expiresAt: refreshed.expiresIn ? Date.now() + refreshed.expiresIn * 1000 : Date.now() + 50 * 60 * 1000,
+      };
+      return { accessToken: refreshed.accessToken, updatedCredentials };
+    }
+    return { accessToken: current };
   });
-  return res.access_token;
 }
 
 export const pinterestAdsConnector: ConnectorAdapter = {
@@ -54,7 +94,7 @@ export const pinterestAdsConnector: ConnectorAdapter = {
       redirect_uri: redirectUri,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(
+    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
       `${PINTEREST_API}/oauth/token`,
       {
         method: 'POST',
@@ -94,21 +134,20 @@ export const pinterestAdsConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
         accountId: accountId || '',
       },
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.pinterest.clientId && config.oauth.pinterest.clientSecret) {
-      accessToken = await refreshPinterestToken({
-        clientId: config.oauth.pinterest.clientId,
-        clientSecret: config.oauth.pinterest.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolvePinterestToken(
+      connection.credentials,
+      config.oauth.pinterest.clientId,
+      config.oauth.pinterest.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     if (!accessToken) throw new Error('No Pinterest access token available.');
 
     const res = await fetchJsonWithRetry<{
@@ -123,19 +162,17 @@ export const pinterestAdsConnector: ConnectorAdapter = {
     }));
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.pinterest.clientId && config.oauth.pinterest.clientSecret) {
-      accessToken = await refreshPinterestToken({
-        clientId: config.oauth.pinterest.clientId,
-        clientSecret: config.oauth.pinterest.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolvePinterestToken(
+      connection.credentials,
+      config.oauth.pinterest.clientId,
+      config.oauth.pinterest.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     const accountId = String(connection.credentials.accountId || connection.accountId || '').trim();
     if (!accessToken || !accountId) {
       throw new Error('Pinterest Ads requires an Access Token and Ad Account ID.');

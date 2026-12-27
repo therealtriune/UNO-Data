@@ -376,6 +376,9 @@ const WorkspaceApp: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const oauthErr = params.get('oauth_error');
     const oauthOk = params.get('oauth_connected');
+    const oauthReconnected = params.get('oauth_reconnected');
+    const healedCount = Number(params.get('healed') || 0);
+    const reconnectTarget = params.get('reconnect');
     const authErr = params.get('auth_error');
     const pathLower = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
 
@@ -387,10 +390,17 @@ const WorkspaceApp: React.FC = () => {
       pushToast(`OAuth error: ${oauthErr}`, 'error');
       setActiveTab('sources');
       window.history.replaceState({}, '', '/sources');
+    } else if (oauthReconnected) {
+      const siblingNote = healedCount > 0 ? ` (+${healedCount} sibling account${healedCount === 1 ? '' : 's'} healed)` : '';
+      pushToast(`Reconnected ${oauthReconnected}${siblingNote}! Sync started.`, 'success');
+      setActiveTab('sources');
+      window.history.replaceState({}, '', '/sources');
     } else if (oauthOk) {
       pushToast(`Connected ${oauthOk} via OAuth! Initial sync started.`, 'success');
       setActiveTab('sources');
       window.history.replaceState({}, '', '/sources');
+    } else if (reconnectTarget) {
+      setActiveTab('sources');
     }
 
     void api

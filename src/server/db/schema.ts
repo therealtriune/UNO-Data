@@ -740,6 +740,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at TIMESTAMPTZ;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS security_policy JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS encrypted_alert_webhook_url TEXT;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS alert_webhook_hint TEXT;
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS consecutive_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ;
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- Append-only security & compliance audit log

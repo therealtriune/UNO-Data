@@ -53,7 +53,28 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   const [deletingConn, setDeletingConn] = useState<ConnectionSummary | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [reconnectingId, setReconnectingId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
+
+  const deepLinkReconnectId = useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('reconnect') || null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const needsReauthConns = useMemo(
+    () =>
+      connections.filter(
+        (c) =>
+          c.authMode === 'oauth' &&
+          (c.status === 'needs_reauth' ||
+            (deepLinkReconnectId !== null && c.id === deepLinkReconnectId) ||
+            (c.tokenExpiresAt ? c.tokenExpiresAt <= Date.now() : false))
+      ),
+    [connections, deepLinkReconnectId]
+  );
 
   const categories: Array<{ id: 'all' | ConnectorCategory; label: string }> = [
     { id: 'all', label: `All Platforms (${CONNECTOR_LIST.length})` },
@@ -185,6 +206,20 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
     }
   };
 
+  const handleReconnect = async (conn: ConnectionSummary) => {
+    setReconnectingId(conn.id);
+    try {
+      const res = await api.getOAuthStartUrl(conn.connectorId, {
+        reconnectConnectionId: conn.id,
+        propagateSiblings: true,
+      });
+      window.location.href = res.url;
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not start OAuth reconnect', 'error');
+      setReconnectingId(null);
+    }
+  };
+
   const confirmDeleteConnection = async () => {
     if (!deletingConn) return;
     setDeletingBusy(true);
@@ -215,6 +250,43 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
 
   return (
     <>
+      {needsReauthConns.length > 0 && (
+        <div
+          className="panel"
+          style={{
+            borderColor: 'var(--status-err)',
+            background: 'rgba(192, 57, 43, 0.06)',
+            padding: '14px 18px',
+            marginBottom: 16,
+          }}
+        >
+          <div className="flex-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div className="flex-row" style={{ gap: 10 }}>
+              <AlertTriangle size={18} style={{ color: 'var(--status-err)', flexShrink: 0 }} />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-primary)' }}>
+                  {needsReauthConns.length === 1
+                    ? `${needsReauthConns[0].name} needs OAuth reconnection`
+                    : `${needsReauthConns.length} OAuth connections require reconnection`}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  Reconnecting updates tokens in place, heals cloned sibling accounts automatically, and preserves all history.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={reconnectingId === needsReauthConns[0].id}
+              onClick={() => void handleReconnect(needsReauthConns[0])}
+            >
+              <RefreshCw size={12} className={reconnectingId === needsReauthConns[0].id ? 'spin' : ''} />
+              {reconnectingId === needsReauthConns[0].id ? 'Redirecting…' : `Reconnect ${needsReauthConns[0].name}`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Connected Accounts */}
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12 }}>
@@ -429,13 +501,13 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                             className={`badge ${
                               conn.status === 'connected'
                                 ? 'badge-ok'
-                                : conn.status === 'error'
+                                : conn.status === 'error' || conn.status === 'needs_reauth'
                                 ? 'badge-err'
                                 : 'badge-warn'
                             }`}
                             title={conn.lastError || undefined}
                           >
-                            {conn.status}
+                            {conn.status === 'needs_reauth' ? 'Reconnect Required' : conn.status}
                           </span>
                           {tokenWarning && (
                             <span
@@ -443,6 +515,11 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                               title="Reconnect via OAuth to renew this token before syncs fail."
                             >
                               <AlertTriangle size={11} /> {tokenWarning.label}
+                            </span>
+                          )}
+                          {conn.nextRetryAt && conn.status !== 'needs_reauth' && (
+                            <span className="badge badge-warn" title={`Auto-retry scheduled for ${new Date(conn.nextRetryAt).toLocaleTimeString()}`}>
+                              Auto-retry scheduled
                             </span>
                           )}
                         </div>
@@ -458,9 +535,25 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                       </td>
                       <td>
                         <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                          {conn.authMode === 'oauth' && (
+                            <button
+                              type="button"
+                              className={`btn ${
+                                conn.status === 'needs_reauth' || conn.status === 'error' || tokenWarning
+                                  ? 'btn-primary'
+                                  : 'btn-secondary'
+                              } btn-sm`}
+                              disabled={reconnectingId === conn.id}
+                              onClick={() => void handleReconnect(conn)}
+                              title="Re-authorize OAuth in place without losing history or client settings (also heals cloned siblings)"
+                            >
+                              <RefreshCw size={12} className={reconnectingId === conn.id ? 'spin' : ''} />
+                              {reconnectingId === conn.id ? 'Redirecting…' : 'Reconnect'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className={`btn ${!conn.accountId || conn.status === 'error' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                            className={`btn ${!conn.accountId || (conn.status === 'error' && conn.authMode !== 'oauth') ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                             onClick={() => setConfiguringConn(conn)}
                             title="Rename account, set Client tag, backfill history, or add accounts"
                           >

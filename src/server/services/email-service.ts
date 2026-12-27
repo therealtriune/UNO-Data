@@ -446,4 +446,74 @@ export async function sendWaitlistAdminNotificationEmail(
   });
 }
 
+export async function sendConnectionAlertEmail(
+  config: AppConfig,
+  params: {
+    to: string;
+    workspaceName?: string;
+    connectionName: string;
+    connectorId: string;
+    clientName?: string | null;
+    alertKind: 'needs_reauth' | 'token_expiring' | 'sync_stale';
+    detail: string;
+    reconnectUrl: string;
+  }
+): Promise<SendEmailResult> {
+  const safeWs = escapeHtmlText(params.workspaceName?.trim() || 'UNO Data');
+  const safeConn = escapeHtmlText(params.connectionName);
+  const safeConnector = escapeHtmlText(params.connectorId);
+  const safeClient = params.clientName?.trim() ? escapeHtmlText(params.clientName.trim()) : '';
+  const safeDetail = escapeHtmlText(params.detail);
+  const badgeLabel =
+    params.alertKind === 'needs_reauth'
+      ? 'Reconnect Required'
+      : params.alertKind === 'token_expiring'
+      ? 'OAuth Token Expiring'
+      : 'Stale Sync Warning';
+  const accent = params.alertKind === 'needs_reauth' ? '#C0392B' : '#D97706';
+  const subjectPrefix =
+    params.alertKind === 'needs_reauth'
+      ? 'Action needed — reconnect'
+      : params.alertKind === 'token_expiring'
+      ? 'Expiring OAuth token:'
+      : 'Stale data sync warning:';
+  const ctaLabel =
+    params.alertKind === 'sync_stale' ? 'Review Connection & Sync →' : '1-Click Reconnect →';
+
+  const html = `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:32px 16px;background:#FBF1E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#231C18;">
+  <div style="max-width:560px;margin:0 auto;background:#FFFCF8;border:1px solid #E7DACB;border-radius:14px;padding:32px;">
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${accent};margin-bottom:8px;">
+      ${safeWs} &middot; ${badgeLabel}
+    </div>
+    <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#1C1613;">
+      ${safeConn}${safeClient ? ` (${safeClient})` : ''}
+    </h1>
+    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#5B504A;">
+      Connector: <strong>${safeConnector}</strong><br/>
+      ${safeDetail}
+    </p>
+    <div style="margin:22px 0;">
+      <a href="${params.reconnectUrl}" style="display:inline-block;background:${accent};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:9px;">
+        ${ctaLabel}
+      </a>
+    </div>
+    <p style="margin:16px 0 0;font-size:12px;color:#8A7D75;line-height:1.5;">
+      Reconnecting updates credentials in place and preserves all historical data, client tags, and dashboards.<br/>
+      Direct link: <a href="${params.reconnectUrl}" style="color:#1F6B5C;">${params.reconnectUrl}</a>
+    </p>
+  </div>
+</body>
+</html>`;
+
+  return sendResendEmail(config, {
+    to: params.to,
+    subject: `[${params.workspaceName || 'UNO Data'}] ${subjectPrefix} ${params.connectionName}`,
+    html,
+    text: `${badgeLabel}: ${params.connectionName} [${params.connectorId}]${params.clientName ? ` (${params.clientName})` : ''}\n\n${params.detail}\n\nFix here: ${params.reconnectUrl}`,
+  });
+}
+
+
 

@@ -588,9 +588,18 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ ids }),
     }),
-  getOAuthStartUrl: (connectorId: string, shopDomain?: string) => {
+  getOAuthStartUrl: (
+    connectorId: string,
+    options?: string | { shopDomain?: string; reconnectConnectionId?: string; propagateSiblings?: boolean }
+  ) => {
     const qs = new URLSearchParams({ mode: 'json' });
-    if (shopDomain) qs.set('shopDomain', shopDomain);
+    if (typeof options === 'string') {
+      if (options) qs.set('shopDomain', options);
+    } else if (options) {
+      if (options.shopDomain) qs.set('shopDomain', options.shopDomain);
+      if (options.reconnectConnectionId) qs.set('reconnectConnectionId', options.reconnectConnectionId);
+      if (options.propagateSiblings === false) qs.set('propagateSiblings', 'false');
+    }
     return request<{ url: string; redirectUri: string }>(
       `/api/connections/oauth/${connectorId}/start?${qs.toString()}`
     );

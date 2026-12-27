@@ -41,6 +41,7 @@ export class SyncScheduler {
       const workspaceIds = await this.repo.listWorkspaceIds();
       const targetWorkspaces = workspaceIds.length > 0 ? workspaceIds : ['ws_default'];
       let expiringCount = 0;
+      let staleCount = 0;
       let anomalyDigestSent = false;
       for (const workspaceId of targetWorkspaces) {
         try {
@@ -49,6 +50,15 @@ export class SyncScheduler {
         } catch (err) {
           console.warn(
             `[scheduler] Token expiry check skipped for workspace ${workspaceId}:`,
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+        try {
+          const stale = await this.syncEngine.checkStaleScheduledConnections(36, workspaceId);
+          staleCount += stale.length;
+        } catch (err) {
+          console.warn(
+            `[scheduler] Stale sync check skipped for workspace ${workspaceId}:`,
             err instanceof Error ? err.message : String(err)
           );
         }
@@ -62,7 +72,7 @@ export class SyncScheduler {
           );
         }
       }
-      return { fxUpdated, expiringTokens: expiringCount, anomalyDigestSent };
+      return { fxUpdated, expiringTokens: expiringCount, staleConnections: staleCount, anomalyDigestSent };
     });
     return {
       acquired: lockRes.acquired,
@@ -126,6 +136,7 @@ export class SyncScheduler {
 
   stopAll(): void {
     this.stopScheduleTasks();
+    this.syncEngine.stopAllRetries();
     if (this.maintenanceTask) {
       this.maintenanceTask.stop();
       this.maintenanceTask = null;

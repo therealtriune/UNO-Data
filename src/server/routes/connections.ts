@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CONNECTOR_DEFINITIONS, isConnectorComingSoon, isConnectorId } from '../../shared/connectors.js';
 import type { ConnectorId } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
-import type { Repository } from '../db/repository.js';
+import { mergeOAuthTokenCredentials, type Repository } from '../db/repository.js';
 import { getConnectorAdapter } from '../connectors/registry.js';
 import type { SyncEngine } from '../services/sync-engine.js';
 import { requireNonClient, requireWriteAccess } from './auth.js';
@@ -285,7 +285,13 @@ export function createConnectionsRouter(
       if (!adapter.discoverAccounts) {
         return res.json({ accounts: [], supported: false });
       }
-      const accounts = await adapter.discoverAccounts({ connection: conn, config });
+      const refreshHooks = syncEngine.createTokenRefreshHooks(conn);
+      const accounts = await adapter.discoverAccounts({
+        connection: conn,
+        config,
+        onCredentialsUpdated: refreshHooks.onCredentialsUpdated,
+        withTokenRefreshLock: refreshHooks.withTokenRefreshLock,
+      });
       return res.json({ accounts, supported: true });
     } catch (err) {
       return res.status(400).json({
@@ -529,7 +535,7 @@ export function createConnectionsRouter(
     return res.json({ ok: true });
   });
 
-  // OAuth Start
+  // OAuth Start (supports initial connect OR 1-click in-place reconnect via ?reconnectConnectionId=<id>)
   router.get('/oauth/:connector/start', requireWriteAccess(), async (req, res) => {
     try {
       const connectorId = req.params.connector;
@@ -546,8 +552,27 @@ export function createConnectionsRouter(
       }
 
       const metadata: Record<string, unknown> = {};
-      if (typeof req.query.shopDomain === 'string') {
-        metadata.shopDomain = req.query.shopDomain;
+      if (typeof req.query.shopDomain === 'string' && req.query.shopDomain.trim()) {
+        metadata.shopDomain = req.query.shopDomain.trim();
+      }
+
+      const reconnectConnectionId =
+        typeof req.query.reconnectConnectionId === 'string' ? req.query.reconnectConnectionId.trim() : '';
+      if (reconnectConnectionId) {
+        const existing = await repo.getConnectionWithSecrets(reconnectConnectionId, req.auth?.workspaceId);
+        if (!existing) {
+          return res.status(404).json({ error: 'Connection to reconnect was not found in this workspace.' });
+        }
+        if (existing.connectorId !== connectorId) {
+          return res.status(400).json({
+            error: `Connection ${reconnectConnectionId} belongs to ${existing.connectorId}, not ${connectorId}.`,
+          });
+        }
+        metadata.reconnectConnectionId = existing.id;
+        metadata.propagateSiblings = req.query.propagateSiblings !== 'false';
+        if (!metadata.shopDomain && typeof existing.credentials.shopDomain === 'string' && existing.credentials.shopDomain.trim()) {
+          metadata.shopDomain = existing.credentials.shopDomain.trim();
+        }
       }
 
       const state = await repo.createOAuthState(connectorId, metadata, req.auth?.workspaceId);
@@ -594,6 +619,48 @@ export function createConnectionsRouter(
         redirectUri,
         metadata: stateRecord.metadata,
       });
+
+      const reconnectConnectionId =
+        typeof stateRecord.metadata?.reconnectConnectionId === 'string'
+          ? stateRecord.metadata.reconnectConnectionId.trim()
+          : '';
+      if (reconnectConnectionId) {
+        const existing = await repo.getConnectionWithSecrets(reconnectConnectionId, stateRecord.workspaceId);
+        if (existing && existing.connectorId === stateRecord.connectorId) {
+          const previousCredentials = { ...existing.credentials };
+          const mergedCredentials = mergeOAuthTokenCredentials(previousCredentials, exchanged.credentials);
+          await repo.updateConnectionCredentials(existing.id, mergedCredentials);
+          syncEngine.cancelScheduledRetry(existing.id);
+          await repo.updateConnectionStatus(existing.id, 'connected', {
+            lastError: null,
+            consecutiveFailures: 0,
+            nextRetryAt: null,
+          });
+
+          let healedIds: string[] = [];
+          if (stateRecord.metadata?.propagateSiblings !== false) {
+            const prop = await repo.propagateSiblingCredentials({
+              workspaceId: stateRecord.workspaceId,
+              connectorId: stateRecord.connectorId,
+              sourceConnectionId: existing.id,
+              previousCredentials,
+              nextCredentials: mergedCredentials,
+            });
+            healedIds = prop.updatedIds;
+            for (const sibId of healedIds) {
+              syncEngine.cancelScheduledRetry(sibId);
+            }
+          }
+
+          void syncEngine
+            .enqueueConnectionsSync([existing.id, ...healedIds], { trigger: 'manual', concurrency: 2 })
+            .catch(() => {});
+
+          return res.redirect(
+            `/sources?oauth_reconnected=${encodeURIComponent(existing.name)}&healed=${healedIds.length}`
+          );
+        }
+      }
 
       const def = CONNECTOR_DEFINITIONS[stateRecord.connectorId];
       const conn = await repo.createConnection({

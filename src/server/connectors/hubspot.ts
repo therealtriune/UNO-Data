@@ -1,5 +1,10 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+} from './base.js';
 
 export const hubspotConnector: ConnectorAdapter = {
   id: 'hubspot',
@@ -30,7 +35,7 @@ export const hubspotConnector: ConnectorAdapter = {
       code,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(
+    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
       'https://api.hubapi.com/oauth/v1/token',
       {
         method: 'POST',
@@ -57,32 +62,55 @@ export const hubspotConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
       },
     };
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    const refreshToken = String(connection.credentials.refreshToken || '');
-
-    if (refreshToken && config.oauth.hubspot.clientId && config.oauth.hubspot.clientSecret) {
-      const body = new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: config.oauth.hubspot.clientId,
-        client_secret: config.oauth.hubspot.clientSecret,
-        refresh_token: refreshToken,
-      });
-      const refreshed = await fetchJsonWithRetry<{ access_token: string }>('https://api.hubapi.com/oauth/v1/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      });
-      accessToken = refreshed.access_token;
-    }
+    const { accessToken } = await runLockedTokenRefresh(
+      connection.credentials,
+      { onCredentialsUpdated, withTokenRefreshLock },
+      async (latestCreds) => {
+        const current = String(latestCreds.accessToken || '');
+        const refreshToken = String(latestCreds.refreshToken || '');
+        const expiresAt = Number(latestCreds.expiresAt || 0);
+        if (current && expiresAt > Date.now() + 5 * 60 * 1000) {
+          return { accessToken: current };
+        }
+        if (refreshToken && config.oauth.hubspot.clientId && config.oauth.hubspot.clientSecret) {
+          const body = new URLSearchParams({
+            grant_type: 'refresh_token',
+            client_id: config.oauth.hubspot.clientId,
+            client_secret: config.oauth.hubspot.clientSecret,
+            refresh_token: refreshToken,
+          });
+          const refreshed = await fetchJsonWithRetry<{
+            access_token: string;
+            refresh_token?: string;
+            expires_in?: number;
+          }>('https://api.hubapi.com/oauth/v1/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString(),
+          });
+          return {
+            accessToken: refreshed.access_token,
+            updatedCredentials: {
+              ...latestCreds,
+              accessToken: refreshed.access_token,
+              refreshToken: refreshed.refresh_token || refreshToken,
+              expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : Date.now() + 25 * 60 * 1000,
+            },
+          };
+        }
+        return { accessToken: current };
+      }
+    );
 
     if (!accessToken) {
       throw new Error('HubSpot requires an OAuth or Private App Access Token.');

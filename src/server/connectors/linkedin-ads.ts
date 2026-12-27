@@ -1,6 +1,12 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
+} from './base.js';
 
 function getLinkedInVersion(): string {
   if (process.env.LINKEDIN_API_VERSION?.trim()) {
@@ -23,43 +29,46 @@ function linkedInHeaders(accessToken: string): Record<string, string> {
 
 async function resolveLinkedInAccessToken(
   credentials: Record<string, unknown>,
-  config: AppConfig
+  config: AppConfig,
+  hooks: TokenRefreshHooks = {}
 ): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
-  const currentToken = String(credentials.accessToken || '');
-  const refreshToken = String(credentials.refreshToken || '');
-  const expiresAt = Number(credentials.expiresAt || 0);
+  return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
+    const currentToken = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
 
-  if (
-    refreshToken &&
-    config.oauth.linkedin.clientId &&
-    config.oauth.linkedin.clientSecret &&
-    (!currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000))
-  ) {
-    const body = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-      client_id: config.oauth.linkedin.clientId,
-      client_secret: config.oauth.linkedin.clientSecret,
-    });
-    const refreshed = await fetchJsonWithRetry<{
-      access_token: string;
-      expires_in?: number;
-      refresh_token?: string;
-    }>('https://www.linkedin.com/oauth/v2/accessToken', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    });
-    const updatedCredentials = {
-      ...credentials,
-      accessToken: refreshed.access_token,
-      refreshToken: refreshed.refresh_token || refreshToken,
-      expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : null,
-    };
-    return { accessToken: refreshed.access_token, updatedCredentials };
-  }
+    if (
+      refreshToken &&
+      config.oauth.linkedin.clientId &&
+      config.oauth.linkedin.clientSecret &&
+      (!currentToken || (expiresAt > 0 && Date.now() > expiresAt - 5 * 60 * 1000))
+    ) {
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: config.oauth.linkedin.clientId,
+        client_secret: config.oauth.linkedin.clientSecret,
+      });
+      const refreshed = await fetchJsonWithRetry<{
+        access_token: string;
+        expires_in?: number;
+        refresh_token?: string;
+      }>('https://www.linkedin.com/oauth/v2/accessToken', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      const updatedCredentials = {
+        ...latestCreds,
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token || refreshToken,
+        expiresAt: refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : null,
+      };
+      return { accessToken: refreshed.access_token, updatedCredentials };
+    }
 
-  return { accessToken: currentToken };
+    return { accessToken: currentToken };
+  });
 }
 
 export const linkedinAdsConnector: ConnectorAdapter = {
@@ -135,9 +144,12 @@ export const linkedinAdsConnector: ConnectorAdapter = {
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
-    const { accessToken } = await resolveLinkedInAccessToken(connection.credentials, config);
+    const { accessToken } = await resolveLinkedInAccessToken(connection.credentials, config, {
+      onCredentialsUpdated,
+      withTokenRefreshLock,
+    });
     if (!accessToken) throw new Error('No LinkedIn access token available.');
 
     const results: Array<{ id: string; name: string; currency?: string; extra?: string }> = [];
@@ -168,12 +180,15 @@ export const linkedinAdsConnector: ConnectorAdapter = {
     return results;
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    const { accessToken, updatedCredentials } = await resolveLinkedInAccessToken(connection.credentials, config);
+    const { accessToken, updatedCredentials } = await resolveLinkedInAccessToken(connection.credentials, config, {
+      onCredentialsUpdated,
+      withTokenRefreshLock,
+    });
     const accountId = String(connection.credentials.accountId || connection.accountId || '');
     if (!accessToken || !accountId) {
       throw new Error('LinkedIn Ads requires accessToken and accountId.');

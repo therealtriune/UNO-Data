@@ -36,6 +36,30 @@ export interface DiscoveredAccount {
   isManager?: boolean;
 }
 
+export interface TokenRefreshHooks {
+  /** Immediately persists rotated OAuth credentials (and propagates to sibling accounts) before metrics requests finish. */
+  onCredentialsUpdated?: (updatedCredentials: Record<string, unknown>) => Promise<void>;
+  /** Executes the token refresh inside a distributed lock and reloads fresh credentials if a sibling just rotated them. */
+  withTokenRefreshLock?: <T>(fn: (latestCredentials: Record<string, unknown>) => Promise<T>) => Promise<T>;
+}
+
+export async function runLockedTokenRefresh<
+  T extends { accessToken: string; updatedCredentials?: Record<string, unknown> },
+>(
+  connectionCredentials: Record<string, unknown>,
+  hooks: TokenRefreshHooks,
+  refreshFn: (latestCredentials: Record<string, unknown>) => Promise<T>
+): Promise<T> {
+  const execute = async (latestCreds: Record<string, unknown>) => {
+    const res = await refreshFn(latestCreds);
+    if (res.updatedCredentials && hooks.onCredentialsUpdated) {
+      await hooks.onCredentialsUpdated(res.updatedCredentials);
+    }
+    return res;
+  };
+  return hooks.withTokenRefreshLock ? hooks.withTokenRefreshLock(execute) : execute(connectionCredentials);
+}
+
 export interface ConnectorAdapter {
   readonly id: ConnectorId;
   getOAuthUrl?(params: {
@@ -50,16 +74,20 @@ export interface ConnectorAdapter {
     redirectUri: string;
     metadata?: Record<string, unknown>;
   }): Promise<OAuthExchangeResult>;
-  discoverAccounts?(params: {
-    connection: StoredConnection;
-    config: AppConfig;
-  }): Promise<DiscoveredAccount[]>;
-  fetchMetrics(params: {
-    connection: StoredConnection;
-    config: AppConfig;
-    dateFrom: string;
-    dateTo: string;
-  }): Promise<ConnectorSyncResult>;
+  discoverAccounts?(
+    params: {
+      connection: StoredConnection;
+      config: AppConfig;
+    } & TokenRefreshHooks
+  ): Promise<DiscoveredAccount[]>;
+  fetchMetrics(
+    params: {
+      connection: StoredConnection;
+      config: AppConfig;
+      dateFrom: string;
+      dateTo: string;
+    } & TokenRefreshHooks
+  ): Promise<ConnectorSyncResult>;
 }
 
 export async function mapWithConcurrency<T, R>(

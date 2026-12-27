@@ -82,6 +82,49 @@ export function shouldStoreRawMetricsJson(env: NodeJS.ProcessEnv = process.env):
   return env.STORE_RAW_METRICS_JSON === 'true';
 }
 
+const OAUTH_TOKEN_KEYS = new Set([
+  'accessToken',
+  'refreshToken',
+  'expiresAt',
+  'tokenExpiresAt',
+  'tokenType',
+  'scope',
+  'idToken',
+  'instanceUrl',
+]);
+
+/**
+ * Computes a deterministic, non-reversible fingerprint of a connection's primary OAuth credential
+ * (`refreshToken` when present, otherwise `accessToken`) for locking and sibling propagation.
+ */
+export function computeTokenFingerprint(credentials: Record<string, unknown> | null | undefined): string | null {
+  if (!credentials) return null;
+  const primary =
+    (typeof credentials.refreshToken === 'string' && credentials.refreshToken.trim()) ||
+    (typeof credentials.accessToken === 'string' && credentials.accessToken.trim()) ||
+    '';
+  if (!primary) return null;
+  return crypto.createHash('sha256').update(primary).digest('hex').slice(0, 24);
+}
+
+/**
+ * Merges only OAuth token fields from `freshCredentials` onto `existingCredentials`,
+ * preserving per-account identifiers (`accountId`, `customerId`, `propertyId`, `siteUrl`, etc.).
+ */
+export function mergeOAuthTokenCredentials(
+  existingCredentials: Record<string, unknown>,
+  freshCredentials: Record<string, unknown>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...existingCredentials };
+  for (const key of OAUTH_TOKEN_KEYS) {
+    const val = freshCredentials[key];
+    if (val === undefined || val === null) continue;
+    if (typeof val === 'string' && val.trim() === '') continue;
+    merged[key] = val;
+  }
+  return merged;
+}
+
 export class Repository {
   public readonly auth: AuthRepository;
   public readonly mcpOAuth: McpOAuthRepository;
@@ -376,17 +419,142 @@ export class Repository {
   async updateConnectionStatus(
     id: string,
     status: ConnectionStatus,
-    options?: { lastSyncedAt?: Date; lastError?: string | null }
+    options?: {
+      lastSyncedAt?: Date;
+      lastError?: string | null;
+      consecutiveFailures?: number;
+      nextRetryAt?: Date | null;
+    }
   ): Promise<void> {
+    const hasConsecutive = options?.consecutiveFailures !== undefined;
+    const hasRetry = options?.nextRetryAt !== undefined;
+    const resetCounters = status === 'connected' && !hasConsecutive && !hasRetry;
     await this.db.query(
       `UPDATE connections
        SET status = $2,
            last_synced_at = COALESCE($3, last_synced_at),
            last_error = $4,
+           consecutive_failures = CASE WHEN $5 THEN 0 WHEN $6 THEN $7 ELSE consecutive_failures END,
+           next_retry_at = CASE WHEN $5 THEN NULL WHEN $8 THEN $9 ELSE next_retry_at END,
            updated_at = NOW()
        WHERE id = $1`,
-      [id, status, options?.lastSyncedAt ?? null, options?.lastError ?? null]
+      [
+        id,
+        status,
+        options?.lastSyncedAt ?? null,
+        options?.lastError ?? null,
+        resetCounters,
+        hasConsecutive,
+        options?.consecutiveFailures ?? 0,
+        hasRetry,
+        options?.nextRetryAt ?? null,
+      ]
     );
+  }
+
+  /**
+   * Propagates freshly rotated or reconnected OAuth tokens to sibling connections in the SAME
+   * workspace and connector that shared the previous token, while preserving each sibling's
+   * account/property/customer identifiers. Heals any sibling in `needs_reauth` or `error`.
+   */
+  async propagateSiblingCredentials(input: {
+    workspaceId: string;
+    connectorId: ConnectorId;
+    sourceConnectionId: string;
+    previousCredentials: Record<string, unknown>;
+    nextCredentials: Record<string, unknown>;
+  }): Promise<{ updatedIds: string[] }> {
+    const prevFp = computeTokenFingerprint(input.previousCredentials);
+    if (!prevFp) return { updatedIds: [] };
+
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, status, encrypted_credentials
+       FROM connections
+       WHERE workspace_id = $1 AND connector_id = $2 AND id <> $3 AND auth_mode <> 'demo'`,
+      [input.workspaceId, input.connectorId, input.sourceConnectionId]
+    );
+
+    const updatedIds: string[] = [];
+    for (const row of res.rows) {
+      const siblingId = String(row.id);
+      const rawEnc = row.encrypted_credentials;
+      if (typeof rawEnc !== 'string' || !rawEnc) continue;
+      let siblingCreds: Record<string, unknown>;
+      try {
+        siblingCreds = decryptJson<Record<string, unknown>>(rawEnc, this.encryptionKey);
+      } catch {
+        continue;
+      }
+      if (computeTokenFingerprint(siblingCreds) !== prevFp) continue;
+
+      const merged = mergeOAuthTokenCredentials(siblingCreds, input.nextCredentials);
+      const encrypted = encryptJson(merged, this.encryptionKey);
+      const status = String(row.status || '');
+      const shouldHeal = status === 'needs_reauth' || status === 'error';
+      await this.db.query(
+        `UPDATE connections
+         SET encrypted_credentials = $2,
+             status = CASE WHEN $3 THEN 'connected' ELSE status END,
+             last_error = CASE WHEN $3 THEN NULL ELSE last_error END,
+             consecutive_failures = CASE WHEN $3 THEN 0 ELSE consecutive_failures END,
+             next_retry_at = CASE WHEN $3 THEN NULL ELSE next_retry_at END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [siblingId, encrypted, shouldHeal]
+      );
+      updatedIds.push(siblingId);
+    }
+
+    return { updatedIds };
+  }
+
+  async listWorkspaceAdminEmails(workspaceId: string): Promise<string[]> {
+    const res = await this.db.query<{ email: string }>(
+      `SELECT DISTINCT LOWER(u.email) AS email
+       FROM workspace_members wm
+       INNER JOIN users u ON u.id = wm.user_id
+       WHERE wm.workspace_id = $1 AND wm.role IN ('owner', 'admin') AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+      [workspaceId]
+    );
+    return res.rows.map((r) => String(r.email)).filter(Boolean);
+  }
+
+  async listStaleScheduledConnections(
+    workspaceId: string,
+    staleHours = 36
+  ): Promise<Array<{ id: string; name: string; connectorId: ConnectorId; clientName: string | null; lastSyncedAt: string; hoursSinceSync: number }>> {
+    const schedRes = await this.db.query<{ target_type: string; target_id: string | null }>(
+      `SELECT target_type, target_id FROM schedules WHERE workspace_id = $1 AND enabled = TRUE`,
+      [workspaceId]
+    );
+    if (schedRes.rows.length === 0) return [];
+    const hasAllSources = schedRes.rows.some((r) => r.target_type === 'all_sources');
+    const scheduledConnIds = new Set(
+      schedRes.rows
+        .filter((r) => r.target_type === 'connection' && r.target_id)
+        .map((r) => String(r.target_id))
+    );
+    if (!hasAllSources && scheduledConnIds.size === 0) return [];
+
+    const cutoffMs = Date.now() - staleHours * 3600 * 1000;
+    const conns = await this.listConnections(workspaceId);
+    const stale: Array<{ id: string; name: string; connectorId: ConnectorId; clientName: string | null; lastSyncedAt: string; hoursSinceSync: number }> = [];
+    for (const c of conns) {
+      if (c.authMode === 'demo' || c.status !== 'connected' || !c.lastSyncedAt) continue;
+      if (!hasAllSources && !scheduledConnIds.has(c.id)) continue;
+      const syncedMs = Date.parse(c.lastSyncedAt);
+      if (Number.isFinite(syncedMs) && syncedMs < cutoffMs) {
+        stale.push({
+          id: c.id,
+          name: c.name,
+          connectorId: c.connectorId,
+          clientName: c.clientName ?? null,
+          lastSyncedAt: c.lastSyncedAt,
+          hoursSinceSync: Math.round((Date.now() - syncedMs) / 3600_000),
+        });
+      }
+    }
+    return stale;
   }
 
   async recoverStaleSyncingConnections(options?: {
@@ -458,7 +626,7 @@ export class Repository {
       // Only flag token expiry if there is no refreshToken/clientSecret auto-rotation available
       const hasAutoRefresh = Boolean(creds.refreshToken || (creds.clientId && creds.clientSecret));
       if (hasAutoRefresh) return null;
-      const exp = Number(creds.expiresAt || 0);
+      const exp = Number(creds.expiresAt || creds.tokenExpiresAt || 0);
       return Number.isFinite(exp) && exp > 0 ? exp : null;
     } catch {
       return null;
@@ -477,6 +645,8 @@ export class Repository {
       clientName: r.client_name ? String(r.client_name) : null,
       includeBreakdowns: Boolean(r.include_breakdowns),
       tokenExpiresAt: this.extractTokenExpiry(r.encrypted_credentials),
+      consecutiveFailures: Number(r.consecutive_failures || 0),
+      nextRetryAt: toIso(r.next_retry_at),
       currency: String(r.currency || 'USD'),
       lookbackDays: Number(r.lookback_days || 30),
       lastSyncedAt: toIso(r.last_synced_at),
