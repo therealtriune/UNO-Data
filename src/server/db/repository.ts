@@ -13,6 +13,8 @@ import type {
   NormalizedCommerceOrder,
   NormalizedMetricRow,
   NormalizedPeriodRollup,
+  OAuthGrantStatus,
+  OAuthGrantSummary,
   ScheduleRecord,
   SyncMode,
   SyncRunRecord,
@@ -41,6 +43,10 @@ import { appendScopeFilters } from '../services/scope-filters.js';
 export interface StoredConnection extends ConnectionSummary {
   workspaceId: string;
   credentials: Record<string, unknown>;
+}
+
+export interface StoredOAuthGrant extends OAuthGrantSummary {
+  tokens: Record<string, unknown>;
 }
 
 export interface StoredDestination extends DestinationSummary {
@@ -92,6 +98,21 @@ const OAUTH_TOKEN_KEYS = new Set([
   'idToken',
   'instanceUrl',
 ]);
+
+/**
+ * Extracts only OAuth token fields from a connection credential bag so shared oauth_grants
+ * never store per-account identifiers (`accountId`, `propertyId`, `customerId`, etc.).
+ */
+export function extractOAuthTokensOnly(credentials: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of OAUTH_TOKEN_KEYS) {
+    const val = credentials[key];
+    if (val === undefined || val === null) continue;
+    if (typeof val === 'string' && val.trim() === '') continue;
+    out[key] = val;
+  }
+  return out;
+}
 
 /**
  * Computes a deterministic, non-reversible fingerprint of a connection's primary OAuth credential
@@ -201,6 +222,240 @@ export class Repository {
   }
 
   // ---------------------------------------------------------------------------
+  // Shared OAuth Grants (Auth Profiles)
+  // ---------------------------------------------------------------------------
+
+  private mapOAuthGrantSummary(r: Record<string, unknown>): OAuthGrantSummary {
+    const rawStatus = String(r.status || 'active');
+    const status: OAuthGrantStatus =
+      rawStatus === 'needs_reauth' || rawStatus === 'error' ? rawStatus : 'active';
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id || DEFAULT_WORKSPACE_ID),
+      connectorId: String(r.connector_id) as ConnectorId,
+      label: String(r.label || ''),
+      accountHint: r.account_hint ? String(r.account_hint) : null,
+      status,
+      expiresAt: toIso(r.expires_at),
+      lastRefreshedAt: toIso(r.last_refreshed_at),
+      lastError: r.last_error ? String(r.last_error) : null,
+      connectionCount: Number(r.connection_count || 0),
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  private resolveGrantExpiryDate(tokens: Record<string, unknown>): Date | null {
+    const hasAutoRefresh = Boolean(tokens.refreshToken || (tokens.clientId && tokens.clientSecret));
+    if (hasAutoRefresh) return null;
+    const expMs = Number(tokens.expiresAt || tokens.tokenExpiresAt || 0);
+    return Number.isFinite(expMs) && expMs > 0 ? new Date(expMs) : null;
+  }
+
+  async createOAuthGrant(input: {
+    workspaceId?: string;
+    connectorId: ConnectorId;
+    label: string;
+    accountHint?: string | null;
+    credentials: Record<string, unknown>;
+  }): Promise<StoredOAuthGrant> {
+    const id = createId('grant');
+    const workspaceId = input.workspaceId || DEFAULT_WORKSPACE_ID;
+    const tokens = extractOAuthTokensOnly(input.credentials);
+    const encrypted = encryptJson(tokens, this.encryptionKey);
+    const fp = computeTokenFingerprint(tokens);
+    const expiresAt = this.resolveGrantExpiryDate(tokens);
+    await this.db.query(
+      `INSERT INTO oauth_grants (
+         id, workspace_id, connector_id, label, account_hint, token_fingerprint,
+         encrypted_tokens, expires_at, status, last_refreshed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',NOW())`,
+      [
+        id,
+        workspaceId,
+        input.connectorId,
+        input.label.trim() || input.connectorId,
+        input.accountHint?.trim() || null,
+        fp,
+        encrypted,
+        expiresAt,
+      ]
+    );
+    const created = await this.getOAuthGrantWithTokens(id, workspaceId);
+    if (!created) throw new Error('Failed to load newly created OAuth grant');
+    return created;
+  }
+
+  async listOAuthGrants(workspaceId = DEFAULT_WORKSPACE_ID): Promise<OAuthGrantSummary[]> {
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT g.*,
+              (SELECT COUNT(*)::int FROM connections c WHERE c.oauth_grant_id = g.id) AS connection_count
+       FROM oauth_grants g
+       WHERE g.workspace_id = $1
+       ORDER BY g.updated_at DESC, g.created_at DESC`,
+      [workspaceId]
+    );
+    return res.rows.map((r) => this.mapOAuthGrantSummary(r));
+  }
+
+  async getOAuthGrantWithTokens(grantId: string, workspaceId?: string): Promise<StoredOAuthGrant | null> {
+    const res = workspaceId
+      ? await this.db.query<Record<string, unknown>>(
+          `SELECT g.*,
+                  (SELECT COUNT(*)::int FROM connections c WHERE c.oauth_grant_id = g.id) AS connection_count
+           FROM oauth_grants g WHERE g.id = $1 AND g.workspace_id = $2 LIMIT 1`,
+          [grantId, workspaceId]
+        )
+      : await this.db.query<Record<string, unknown>>(
+          `SELECT g.*,
+                  (SELECT COUNT(*)::int FROM connections c WHERE c.oauth_grant_id = g.id) AS connection_count
+           FROM oauth_grants g WHERE g.id = $1 LIMIT 1`,
+          [grantId]
+        );
+    const row = res.rows[0];
+    if (!row) return null;
+    let tokens: Record<string, unknown> = {};
+    try {
+      tokens = decryptJson<Record<string, unknown>>(String(row.encrypted_tokens), this.encryptionKey);
+    } catch {
+      tokens = {};
+    }
+    return {
+      ...this.mapOAuthGrantSummary(row),
+      tokens,
+    };
+  }
+
+  async listConnectionIdsByGrant(grantId: string, workspaceId?: string): Promise<string[]> {
+    const res = workspaceId
+      ? await this.db.query<{ id: string }>(
+          'SELECT id FROM connections WHERE oauth_grant_id = $1 AND workspace_id = $2',
+          [grantId, workspaceId]
+        )
+      : await this.db.query<{ id: string }>('SELECT id FROM connections WHERE oauth_grant_id = $1', [grantId]);
+    return res.rows.map((r) => String(r.id)).filter(Boolean);
+  }
+
+  /**
+   * Atomically updates a shared oauth_grant's encrypted tokens, marks it active,
+   * and heals all linked connections in `needs_reauth` or `error` back to `connected`.
+   */
+  async updateOAuthGrantTokens(
+    grantId: string,
+    freshCredentials: Record<string, unknown>,
+    options?: { workspaceId?: string; healLinkedConnections?: boolean; label?: string }
+  ): Promise<{ healedConnectionIds: string[] }> {
+    const existing = await this.getOAuthGrantWithTokens(grantId, options?.workspaceId);
+    if (!existing) return { healedConnectionIds: [] };
+
+    const mergedTokens = extractOAuthTokensOnly(mergeOAuthTokenCredentials(existing.tokens, freshCredentials));
+    const encrypted = encryptJson(mergedTokens, this.encryptionKey);
+    const fp = computeTokenFingerprint(mergedTokens);
+    const expiresAt = this.resolveGrantExpiryDate(mergedTokens);
+
+    await this.db.query(
+      `UPDATE oauth_grants
+       SET encrypted_tokens = $2,
+           token_fingerprint = $3,
+           expires_at = $4,
+           label = COALESCE($5, label),
+           status = 'active',
+           last_error = NULL,
+           last_refreshed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [grantId, encrypted, fp, expiresAt, options?.label?.trim() || null]
+    );
+
+    if (options?.healLinkedConnections === false) {
+      return { healedConnectionIds: [] };
+    }
+
+    const healed = await this.db.query<{ id: string }>(
+      `UPDATE connections
+       SET status = 'connected',
+           last_error = NULL,
+           consecutive_failures = 0,
+           next_retry_at = NULL,
+           updated_at = NOW()
+       WHERE oauth_grant_id = $1 AND status IN ('needs_reauth', 'error')
+       RETURNING id`,
+      [grantId]
+    );
+    return { healedConnectionIds: healed.rows.map((r) => String(r.id)) };
+  }
+
+  async markOAuthGrantStatus(grantId: string, status: OAuthGrantStatus, lastError: string | null = null): Promise<void> {
+    await this.db.query(
+      `UPDATE oauth_grants
+       SET status = $2,
+           last_error = $3,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [grantId, status, lastError]
+    );
+  }
+
+  /**
+   * Ensures an OAuth connection has a shared oauth_grant_id. If legacy unlinked siblings in the same
+   * workspace share the same token fingerprint, they are linked to the newly created grant too.
+   */
+  async ensureOAuthGrantForConnection(conn: StoredConnection): Promise<string> {
+    if (conn.oauthGrantId) return conn.oauthGrantId;
+
+    const grant = await this.createOAuthGrant({
+      workspaceId: conn.workspaceId,
+      connectorId: conn.connectorId,
+      label: conn.name,
+      accountHint: conn.accountName || conn.accountId || null,
+      credentials: conn.credentials,
+    });
+
+    await this.db.query('UPDATE connections SET oauth_grant_id = $2, updated_at = NOW() WHERE id = $1', [
+      conn.id,
+      grant.id,
+    ]);
+
+    const fp = computeTokenFingerprint(conn.credentials);
+    if (fp) {
+      const candidates = await this.db.query<{ id: string; encrypted_credentials: string }>(
+        `SELECT id, encrypted_credentials
+         FROM connections
+         WHERE workspace_id = $1 AND connector_id = $2 AND id <> $3 AND oauth_grant_id IS NULL AND auth_mode <> 'demo'`,
+        [conn.workspaceId, conn.connectorId, conn.id]
+      );
+      for (const row of candidates.rows) {
+        try {
+          const sibCreds = decryptJson<Record<string, unknown>>(row.encrypted_credentials, this.encryptionKey);
+          if (computeTokenFingerprint(sibCreds) === fp) {
+            await this.db.query('UPDATE connections SET oauth_grant_id = $2, updated_at = NOW() WHERE id = $1', [
+              row.id,
+              grant.id,
+            ]);
+          }
+        } catch {
+          // Skip malformed legacy row
+        }
+      }
+    }
+
+    return grant.id;
+  }
+
+  async deleteOAuthGrant(grantId: string, workspaceId: string, force = false): Promise<{ deleted: boolean; inUseCount: number }> {
+    const existing = await this.getOAuthGrantWithTokens(grantId, workspaceId);
+    if (!existing) return { deleted: false, inUseCount: 0 };
+    if (existing.connectionCount > 0 && !force) {
+      return { deleted: false, inUseCount: existing.connectionCount };
+    }
+    const res = await this.db.query('DELETE FROM oauth_grants WHERE id = $1 AND workspace_id = $2', [
+      grantId,
+      workspaceId,
+    ]);
+    return { deleted: res.rowCount > 0, inUseCount: existing.connectionCount };
+  }
+
+  // ---------------------------------------------------------------------------
   // Connections
   // ---------------------------------------------------------------------------
 
@@ -208,8 +463,10 @@ export class Repository {
     const res = await this.db.query<Record<string, unknown>>(
       `SELECT
         c.*,
+        g.encrypted_tokens AS grant_encrypted_tokens,
         COALESCE(m.row_count, 0)::int AS row_count
       FROM connections c
+      LEFT JOIN oauth_grants g ON g.id = c.oauth_grant_id
       LEFT JOIN (
         SELECT connection_id, COUNT(*) AS row_count
         FROM metrics_daily
@@ -227,8 +484,10 @@ export class Repository {
     const res = await this.db.query<Record<string, unknown>>(`
       SELECT
         c.*,
+        g.encrypted_tokens AS grant_encrypted_tokens,
         COALESCE(m.row_count, 0)::int AS row_count
       FROM connections c
+      LEFT JOIN oauth_grants g ON g.id = c.oauth_grant_id
       LEFT JOIN (
         SELECT connection_id, COUNT(*) AS row_count
         FROM metrics_daily
@@ -246,22 +505,37 @@ export class Repository {
   async getConnectionWithSecrets(id: string, workspaceId?: string): Promise<StoredConnection | null> {
     const res = workspaceId
       ? await this.db.query<Record<string, unknown>>(
-          `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
-           FROM connections c WHERE c.id = $1 AND c.workspace_id = $2`,
+          `SELECT c.*, g.encrypted_tokens AS grant_encrypted_tokens,
+                  COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
+           FROM connections c
+           LEFT JOIN oauth_grants g ON g.id = c.oauth_grant_id
+           WHERE c.id = $1 AND c.workspace_id = $2`,
           [id, workspaceId]
         )
       : await this.db.query<Record<string, unknown>>(
-          `SELECT c.*, COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
-           FROM connections c WHERE c.id = $1`,
+          `SELECT c.*, g.encrypted_tokens AS grant_encrypted_tokens,
+                  COALESCE((SELECT COUNT(*)::int FROM metrics_daily WHERE connection_id = c.id), 0) AS row_count
+           FROM connections c
+           LEFT JOIN oauth_grants g ON g.id = c.oauth_grant_id
+           WHERE c.id = $1`,
           [id]
         );
     const row = res.rows[0];
     if (!row) return null;
     const summary = this.mapConnectionSummary(row);
-    const credentials = decryptJson<Record<string, unknown>>(
+    const baseCreds = decryptJson<Record<string, unknown>>(
       String(row.encrypted_credentials),
       this.encryptionKey
     );
+    let credentials = baseCreds;
+    if (typeof row.grant_encrypted_tokens === 'string' && row.grant_encrypted_tokens) {
+      try {
+        const grantTokens = decryptJson<Record<string, unknown>>(row.grant_encrypted_tokens, this.encryptionKey);
+        credentials = mergeOAuthTokenCredentials(baseCreds, grantTokens);
+      } catch {
+        credentials = baseCreds;
+      }
+    }
     return {
       ...summary,
       workspaceId: String(row.workspace_id || DEFAULT_WORKSPACE_ID),
@@ -274,6 +548,7 @@ export class Repository {
     connectorId: ConnectorId;
     name: string;
     authMode: ConnectionAuthMode;
+    oauthGrantId?: string | null;
     accountId?: string | null;
     accountName?: string | null;
     clientName?: string | null;
@@ -297,15 +572,16 @@ export class Repository {
         : input.connectorId === 'google_search_console' || input.connectorId === 'siteimprove';
     await this.db.query(
       `INSERT INTO connections (
-        id, workspace_id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
+        id, workspace_id, connector_id, name, auth_mode, oauth_grant_id, status, account_id, account_name, client_name,
         include_breakdowns, currency, lookback_days, encrypted_credentials, sort_order
-      ) VALUES ($1,$2,$3,$4,$5,'connected',$6,$7,$8,$9,$10,$11,$12,$13)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6,'connected',$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         id,
         workspaceId,
         input.connectorId,
         input.name,
         input.authMode,
+        input.oauthGrantId ?? null,
         input.accountId ?? null,
         input.accountName ?? null,
         cleanClient,
@@ -429,7 +705,7 @@ export class Repository {
     const hasConsecutive = options?.consecutiveFailures !== undefined;
     const hasRetry = options?.nextRetryAt !== undefined;
     const resetCounters = status === 'connected' && !hasConsecutive && !hasRetry;
-    await this.db.query(
+    const res = await this.db.query<{ oauth_grant_id: string | null }>(
       `UPDATE connections
        SET status = $2,
            last_synced_at = COALESCE($3, last_synced_at),
@@ -437,7 +713,8 @@ export class Repository {
            consecutive_failures = CASE WHEN $5 THEN 0 WHEN $6 THEN $7 ELSE consecutive_failures END,
            next_retry_at = CASE WHEN $5 THEN NULL WHEN $8 THEN $9 ELSE next_retry_at END,
            updated_at = NOW()
-       WHERE id = $1`,
+       WHERE id = $1
+       RETURNING oauth_grant_id`,
       [
         id,
         status,
@@ -450,6 +727,14 @@ export class Repository {
         options?.nextRetryAt ?? null,
       ]
     );
+    const grantId = res.rows[0]?.oauth_grant_id;
+    if (grantId) {
+      if (status === 'needs_reauth') {
+        await this.markOAuthGrantStatus(grantId, 'needs_reauth', options?.lastError ?? null).catch(() => {});
+      } else if (status === 'connected' && options?.lastSyncedAt) {
+        await this.markOAuthGrantStatus(grantId, 'active', null).catch(() => {});
+      }
+    }
   }
 
   /**
@@ -614,15 +899,33 @@ export class Repository {
 
   async deleteConnection(id: string, workspaceId?: string): Promise<boolean> {
     const res = workspaceId
-      ? await this.db.query('DELETE FROM connections WHERE id = $1 AND workspace_id = $2', [id, workspaceId])
-      : await this.db.query('DELETE FROM connections WHERE id = $1', [id]);
+      ? await this.db.query<{ oauth_grant_id: string | null }>(
+          'DELETE FROM connections WHERE id = $1 AND workspace_id = $2 RETURNING oauth_grant_id',
+          [id, workspaceId]
+        )
+      : await this.db.query<{ oauth_grant_id: string | null }>(
+          'DELETE FROM connections WHERE id = $1 RETURNING oauth_grant_id',
+          [id]
+        );
+    const grantId = res.rows[0]?.oauth_grant_id;
+    if (grantId) {
+      await this.db
+        .query(
+          `DELETE FROM oauth_grants
+           WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM connections WHERE oauth_grant_id = $1)`,
+          [grantId]
+        )
+        .catch(() => {});
+    }
     return res.rowCount > 0;
   }
 
-  private extractTokenExpiry(encryptedCredentials: unknown): number | null {
-    if (!encryptedCredentials || typeof encryptedCredentials !== 'string') return null;
+  private extractTokenExpiry(encryptedCredentials: unknown, grantEncryptedTokens?: unknown): number | null {
+    const source =
+      typeof grantEncryptedTokens === 'string' && grantEncryptedTokens ? grantEncryptedTokens : encryptedCredentials;
+    if (!source || typeof source !== 'string') return null;
     try {
-      const creds = decryptJson<Record<string, unknown>>(encryptedCredentials, this.encryptionKey);
+      const creds = decryptJson<Record<string, unknown>>(source, this.encryptionKey);
       // Only flag token expiry if there is no refreshToken/clientSecret auto-rotation available
       const hasAutoRefresh = Boolean(creds.refreshToken || (creds.clientId && creds.clientSecret));
       if (hasAutoRefresh) return null;
@@ -640,11 +943,12 @@ export class Repository {
       name: String(r.name),
       authMode: String(r.auth_mode) as ConnectionAuthMode,
       status: String(r.status) as ConnectionStatus,
+      oauthGrantId: r.oauth_grant_id ? String(r.oauth_grant_id) : null,
       accountId: r.account_id ? String(r.account_id) : null,
       accountName: r.account_name ? String(r.account_name) : null,
       clientName: r.client_name ? String(r.client_name) : null,
       includeBreakdowns: Boolean(r.include_breakdowns),
-      tokenExpiresAt: this.extractTokenExpiry(r.encrypted_credentials),
+      tokenExpiresAt: this.extractTokenExpiry(r.encrypted_credentials, r.grant_encrypted_tokens),
       consecutiveFailures: Number(r.consecutive_failures || 0),
       nextRetryAt: toIso(r.next_retry_at),
       currency: String(r.currency || 'USD'),

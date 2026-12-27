@@ -1,5 +1,11 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
+} from './base.js';
 
 const REDDIT_AUTH_URL = 'https://www.reddit.com/api/v1/authorize';
 const REDDIT_TOKEN_URL = 'https://www.reddit.com/api/v1/access_token';
@@ -10,22 +16,58 @@ async function refreshRedditToken(params: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-}): Promise<string> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresIn?: number }> {
   const basic = Buffer.from(`${params.clientId}:${params.clientSecret}`).toString('base64');
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: params.refreshToken,
   });
-  const res = await fetchJsonWithRetry<{ access_token: string }>(REDDIT_TOKEN_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${basic}`,
-      'User-Agent': REDDIT_UA,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: body.toString(),
+  const res = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+    REDDIT_TOKEN_URL,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'User-Agent': REDDIT_UA,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+    }
+  );
+  return {
+    accessToken: res.access_token,
+    refreshToken: res.refresh_token,
+    expiresIn: res.expires_in,
+  };
+}
+
+async function resolveRedditAccessToken(
+  credentials: Record<string, unknown>,
+  clientId: string | undefined,
+  clientSecret: string | undefined,
+  hooks: TokenRefreshHooks
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
+    const current = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
+    if (current && expiresAt > Date.now() + 5 * 60 * 1000) {
+      return { accessToken: current };
+    }
+    if (refreshToken && clientId && clientSecret) {
+      const refreshed = await refreshRedditToken({ clientId, clientSecret, refreshToken });
+      return {
+        accessToken: refreshed.accessToken,
+        updatedCredentials: {
+          ...latestCreds,
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || refreshToken,
+          expiresAt: refreshed.expiresIn ? Date.now() + refreshed.expiresIn * 1000 : Date.now() + 50 * 60 * 1000,
+        },
+      };
+    }
+    return { accessToken: current };
   });
-  return res.access_token;
 }
 
 async function listRedditAdAccounts(
@@ -119,15 +161,18 @@ export const redditAdsConnector: ConnectorAdapter = {
       redirect_uri: redirectUri,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(REDDIT_TOKEN_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${basic}`,
-        'User-Agent': REDDIT_UA,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
+    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+      REDDIT_TOKEN_URL,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${basic}`,
+          'User-Agent': REDDIT_UA,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+      }
+    );
 
     let accountId: string | null = null;
     let accountName: string | null = null;
@@ -153,39 +198,36 @@ export const redditAdsConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
         accountId: accountId || '',
       },
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.reddit.clientId && config.oauth.reddit.clientSecret) {
-      accessToken = await refreshRedditToken({
-        clientId: config.oauth.reddit.clientId,
-        clientSecret: config.oauth.reddit.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolveRedditAccessToken(
+      connection.credentials,
+      config.oauth.reddit.clientId,
+      config.oauth.reddit.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     if (!accessToken) throw new Error('No Reddit access token available.');
 
     return listRedditAdAccounts(accessToken);
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.reddit.clientId && config.oauth.reddit.clientSecret) {
-      accessToken = await refreshRedditToken({
-        clientId: config.oauth.reddit.clientId,
-        clientSecret: config.oauth.reddit.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolveRedditAccessToken(
+      connection.credentials,
+      config.oauth.reddit.clientId,
+      config.oauth.reddit.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     const accountId = String(connection.credentials.accountId || connection.accountId || '').trim();
     if (!accessToken || !accountId) {
       throw new Error('Reddit Ads requires an Access Token and Ad Account ID.');

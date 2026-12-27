@@ -1,5 +1,11 @@
 import type { NormalizedMetricRow } from '../../shared/types.js';
-import { type ConnectorAdapter, fetchJsonWithRetry, generateDemoMetrics } from './base.js';
+import {
+  type ConnectorAdapter,
+  fetchJsonWithRetry,
+  generateDemoMetrics,
+  runLockedTokenRefresh,
+  type TokenRefreshHooks,
+} from './base.js';
 
 const SNAP_AUTH_URL = 'https://accounts.snapchat.com/login/oauth2/authorize';
 const SNAP_TOKEN_URL = 'https://accounts.snapchat.com/login/oauth2/access_token';
@@ -9,19 +15,55 @@ async function refreshSnapToken(params: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-}): Promise<string> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresIn?: number }> {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     client_id: params.clientId,
     client_secret: params.clientSecret,
     refresh_token: params.refreshToken,
   });
-  const res = await fetchJsonWithRetry<{ access_token: string }>(SNAP_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
+  const res = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+    SNAP_TOKEN_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    }
+  );
+  return {
+    accessToken: res.access_token,
+    refreshToken: res.refresh_token,
+    expiresIn: res.expires_in,
+  };
+}
+
+async function resolveSnapAccessToken(
+  credentials: Record<string, unknown>,
+  clientId: string | undefined,
+  clientSecret: string | undefined,
+  hooks: TokenRefreshHooks
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+  return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
+    const current = String(latestCreds.accessToken || '');
+    const refreshToken = String(latestCreds.refreshToken || '');
+    const expiresAt = Number(latestCreds.expiresAt || 0);
+    if (current && expiresAt > Date.now() + 5 * 60 * 1000) {
+      return { accessToken: current };
+    }
+    if (refreshToken && clientId && clientSecret) {
+      const refreshed = await refreshSnapToken({ clientId, clientSecret, refreshToken });
+      return {
+        accessToken: refreshed.accessToken,
+        updatedCredentials: {
+          ...latestCreds,
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || refreshToken,
+          expiresAt: refreshed.expiresIn ? Date.now() + refreshed.expiresIn * 1000 : Date.now() + 25 * 60 * 1000,
+        },
+      };
+    }
+    return { accessToken: current };
   });
-  return res.access_token;
 }
 
 async function listSnapAdAccounts(accessToken: string): Promise<Array<{ id: string; name: string; currency: string }>> {
@@ -80,11 +122,14 @@ export const snapchatAdsConnector: ConnectorAdapter = {
       code,
     });
 
-    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string }>(SNAP_TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    });
+    const tokenRes = await fetchJsonWithRetry<{ access_token: string; refresh_token?: string; expires_in?: number }>(
+      SNAP_TOKEN_URL,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      }
+    );
 
     let accountId: string | null = null;
     let accountName: string | null = null;
@@ -109,38 +154,35 @@ export const snapchatAdsConnector: ConnectorAdapter = {
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
+        expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
         accountId: accountId || '',
       },
     };
   },
 
-  async discoverAccounts({ connection, config }) {
+  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') return [];
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.snapchat.clientId && config.oauth.snapchat.clientSecret) {
-      accessToken = await refreshSnapToken({
-        clientId: config.oauth.snapchat.clientId,
-        clientSecret: config.oauth.snapchat.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolveSnapAccessToken(
+      connection.credentials,
+      config.oauth.snapchat.clientId,
+      config.oauth.snapchat.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     if (!accessToken) throw new Error('No Snapchat access token available.');
     return listSnapAdAccounts(accessToken);
   },
 
-  async fetchMetrics({ connection, config, dateFrom, dateTo }) {
+  async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {
     if (connection.authMode === 'demo') {
       return { rows: generateDemoMetrics(connection, dateFrom, dateTo) };
     }
 
-    let accessToken = String(connection.credentials.accessToken || '');
-    if (connection.credentials.refreshToken && config.oauth.snapchat.clientId && config.oauth.snapchat.clientSecret) {
-      accessToken = await refreshSnapToken({
-        clientId: config.oauth.snapchat.clientId,
-        clientSecret: config.oauth.snapchat.clientSecret,
-        refreshToken: String(connection.credentials.refreshToken),
-      });
-    }
+    const { accessToken } = await resolveSnapAccessToken(
+      connection.credentials,
+      config.oauth.snapchat.clientId,
+      config.oauth.snapchat.clientSecret,
+      { onCredentialsUpdated, withTokenRefreshLock }
+    );
     const accountId = String(connection.credentials.accountId || connection.accountId || '').trim();
     if (!accessToken || !accountId) {
       throw new Error('Snapchat Ads requires an Access Token and Ad Account ID.');

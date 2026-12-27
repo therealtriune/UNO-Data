@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CONNECTOR_DEFINITIONS, CONNECTOR_LIST, type ConnectorDefinition } from '../../shared/connectors';
-import type { ConnectionSummary, ConnectorCategory } from '../../shared/types';
+import type { ConnectionSummary, ConnectorCategory, OAuthGrantSummary } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime, type SystemStatus } from '../api';
 import { ConnectModal } from '../components/ConnectModal';
 import { ConfigureConnectionModal } from '../components/ConfigureConnectionModal';
@@ -44,6 +44,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   const [platformFilter, setPlatformFilter] = useState('all');
   const [clientFilter, setClientFilter] = useState('all');
   const [orderedConns, setOrderedConns] = useState<ConnectionSummary[]>(connections);
+  const [grants, setGrants] = useState<OAuthGrantSummary[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -54,6 +55,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
+  const [reconnectingGrantId, setReconnectingGrantId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
 
   const deepLinkReconnectId = useMemo(() => {
@@ -86,6 +88,10 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
 
   useEffect(() => {
     setOrderedConns(connections);
+    void api
+      .listOAuthGrants()
+      .then((res) => setGrants(res.grants || []))
+      .catch(() => {});
   }, [connections]);
 
   const existingClients = useMemo(
@@ -211,12 +217,26 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
     try {
       const res = await api.getOAuthStartUrl(conn.connectorId, {
         reconnectConnectionId: conn.id,
+        reconnectGrantId: conn.oauthGrantId || undefined,
         propagateSiblings: true,
       });
       window.location.href = res.url;
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not start OAuth reconnect', 'error');
       setReconnectingId(null);
+    }
+  };
+
+  const handleReconnectGrant = async (grant: OAuthGrantSummary) => {
+    setReconnectingGrantId(grant.id);
+    try {
+      const res = await api.getOAuthStartUrl(grant.connectorId, {
+        reconnectGrantId: grant.id,
+      });
+      window.location.href = res.url;
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not start OAuth profile reconnect', 'error');
+      setReconnectingGrantId(null);
     }
   };
 
@@ -285,6 +305,81 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
             </button>
           </div>
         </div>
+      )}
+
+      {grants.length > 0 && (
+        <section className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h2 className="panel-title">Shared OAuth Auth Profiles ({grants.length})</h2>
+              <p className="panel-desc">
+                One encrypted OAuth login powers multiple client accounts. Reconnecting an auth profile once automatically heals every linked account.
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 10, padding: '0 18px 18px' }}>
+            {grants.map((grant) => {
+              const grantExp = grant.expiresAt ? getTokenExpiryBadge(Date.parse(grant.expiresAt)) : null;
+              const needsAction = grant.status !== 'active' || grantExp?.kind === 'err';
+              return (
+                <div
+                  key={grant.id}
+                  style={{
+                    border: `1px solid ${needsAction ? 'var(--status-err)' : 'var(--border-subtle)'}`,
+                    borderRadius: 10,
+                    padding: '12px 14px',
+                    background: 'var(--bg-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                    <div className="flex-row" style={{ gap: 8, minWidth: 0 }}>
+                      <PlatformIcon connectorId={grant.connectorId} size={24} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {grant.label || CONNECTOR_DEFINITIONS[grant.connectorId]?.name || grant.connectorId}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                          {grant.connectionCount} linked account{grant.connectionCount === 1 ? '' : 's'}
+                          {grant.lastRefreshedAt ? ` · refreshed ${formatRelativeTime(grant.lastRefreshedAt)}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <span className={`badge ${grant.status === 'active' ? 'badge-ok' : 'badge-err'}`}>
+                      {grant.status === 'needs_reauth' ? 'Reconnect Required' : grant.status}
+                    </span>
+                  </div>
+                  <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                      {grantExp ? (
+                        <span className={`badge ${grantExp.kind === 'err' ? 'badge-err' : 'badge-warn'}`}>
+                          <AlertTriangle size={11} /> {grantExp.label}
+                        </span>
+                      ) : (
+                        <span>Auto-refresh / active grant</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn ${needsAction ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                      disabled={reconnectingGrantId === grant.id}
+                      onClick={() => void handleReconnectGrant(grant)}
+                    >
+                      <RefreshCw size={12} className={reconnectingGrantId === grant.id ? 'spin' : ''} />
+                      {reconnectingGrantId === grant.id
+                        ? 'Redirecting…'
+                        : grant.connectionCount > 1
+                        ? `Reconnect All (${grant.connectionCount})`
+                        : 'Reconnect'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Connected Accounts */}

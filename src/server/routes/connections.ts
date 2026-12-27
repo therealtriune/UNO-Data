@@ -50,6 +50,35 @@ export function createConnectionsRouter(
     res.json({ connections });
   });
 
+  router.get('/grants', async (req, res) => {
+    try {
+      const grants = await repo.listOAuthGrants(req.auth?.workspaceId);
+      return res.json({ grants });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete('/grants/:grantId', requireWriteAccess(), async (req, res) => {
+    try {
+      const workspaceId = req.auth?.workspaceId || 'ws_default';
+      const force = req.query.force === 'true';
+      const result = await repo.deleteOAuthGrant(req.params.grantId, workspaceId, force);
+      if (!result.deleted) {
+        if (result.inUseCount > 0) {
+          return res.status(409).json({
+            error: `Auth profile is still linked to ${result.inUseCount} active connection(s). Remove those connections first or pass ?force=true.`,
+            inUseCount: result.inUseCount,
+          });
+        }
+        return res.status(404).json({ error: 'OAuth grant not found' });
+      }
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.put('/reorder', requireWriteAccess(), async (req, res) => {
     try {
       const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]).filter(Boolean) : [];
@@ -478,6 +507,10 @@ export function createConnectionsRouter(
       );
 
       const def = CONNECTOR_DEFINITIONS[sourceConn.connectorId];
+      const sharedGrantId =
+        sourceConn.authMode === 'oauth'
+          ? await repo.ensureOAuthGrantForConnection(sourceConn)
+          : sourceConn.oauthGrantId ?? null;
       const createdIds: string[] = [];
 
       for (const item of items) {
@@ -509,6 +542,7 @@ export function createConnectionsRouter(
           connectorId: sourceConn.connectorId,
           name,
           authMode: sourceConn.authMode,
+          oauthGrantId: sharedGrantId,
           accountId: rawAccountId,
           accountName,
           clientName: sourceConn.clientName ?? null,
@@ -523,7 +557,7 @@ export function createConnectionsRouter(
       // Background worker queue with concurrency = 2 to respect platform rate limits
       await syncEngine.enqueueConnectionsSync(createdIds, { trigger: 'manual', concurrency: 2 });
 
-      return res.status(201).json({ addedCount: createdIds.length, queued: true });
+      return res.status(201).json({ addedCount: createdIds.length, oauthGrantId: sharedGrantId, queued: true });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -535,7 +569,7 @@ export function createConnectionsRouter(
     return res.json({ ok: true });
   });
 
-  // OAuth Start (supports initial connect OR 1-click in-place reconnect via ?reconnectConnectionId=<id>)
+  // OAuth Start (supports initial connect OR 1-click in-place reconnect via ?reconnectGrantId or ?reconnectConnectionId)
   router.get('/oauth/:connector/start', requireWriteAccess(), async (req, res) => {
     try {
       const connectorId = req.params.connector;
@@ -556,6 +590,21 @@ export function createConnectionsRouter(
         metadata.shopDomain = req.query.shopDomain.trim();
       }
 
+      const reconnectGrantId =
+        typeof req.query.reconnectGrantId === 'string' ? req.query.reconnectGrantId.trim() : '';
+      if (reconnectGrantId) {
+        const grant = await repo.getOAuthGrantWithTokens(reconnectGrantId, req.auth?.workspaceId);
+        if (!grant) {
+          return res.status(404).json({ error: 'OAuth auth profile was not found in this workspace.' });
+        }
+        if (grant.connectorId !== connectorId) {
+          return res.status(400).json({
+            error: `OAuth auth profile ${reconnectGrantId} belongs to ${grant.connectorId}, not ${connectorId}.`,
+          });
+        }
+        metadata.reconnectGrantId = grant.id;
+      }
+
       const reconnectConnectionId =
         typeof req.query.reconnectConnectionId === 'string' ? req.query.reconnectConnectionId.trim() : '';
       if (reconnectConnectionId) {
@@ -570,6 +619,9 @@ export function createConnectionsRouter(
         }
         metadata.reconnectConnectionId = existing.id;
         metadata.propagateSiblings = req.query.propagateSiblings !== 'false';
+        if (existing.oauthGrantId && !metadata.reconnectGrantId) {
+          metadata.reconnectGrantId = existing.oauthGrantId;
+        }
         if (!metadata.shopDomain && typeof existing.credentials.shopDomain === 'string' && existing.credentials.shopDomain.trim()) {
           metadata.shopDomain = existing.credentials.shopDomain.trim();
         }
@@ -620,10 +672,38 @@ export function createConnectionsRouter(
         metadata: stateRecord.metadata,
       });
 
+      const reconnectGrantId =
+        typeof stateRecord.metadata?.reconnectGrantId === 'string'
+          ? stateRecord.metadata.reconnectGrantId.trim()
+          : '';
       const reconnectConnectionId =
         typeof stateRecord.metadata?.reconnectConnectionId === 'string'
           ? stateRecord.metadata.reconnectConnectionId.trim()
           : '';
+
+      if (reconnectGrantId) {
+        const grant = await repo.getOAuthGrantWithTokens(reconnectGrantId, stateRecord.workspaceId);
+        if (grant && grant.connectorId === stateRecord.connectorId) {
+          const { healedConnectionIds } = await repo.updateOAuthGrantTokens(grant.id, exchanged.credentials, {
+            workspaceId: stateRecord.workspaceId,
+            healLinkedConnections: true,
+          });
+          const linkedIds = await repo.listConnectionIdsByGrant(grant.id, stateRecord.workspaceId);
+          for (const cid of linkedIds) {
+            syncEngine.cancelScheduledRetry(cid);
+          }
+          if (linkedIds.length > 0) {
+            void syncEngine
+              .enqueueConnectionsSync(linkedIds, { trigger: 'manual', concurrency: 2 })
+              .catch(() => {});
+          }
+          const siblingCount = Math.max(0, (linkedIds.length > 1 ? linkedIds.length - 1 : healedConnectionIds.length));
+          return res.redirect(
+            `/sources?oauth_reconnected=${encodeURIComponent(grant.label || exchanged.name)}&healed=${siblingCount}`
+          );
+        }
+      }
+
       if (reconnectConnectionId) {
         const existing = await repo.getConnectionWithSecrets(reconnectConnectionId, stateRecord.workspaceId);
         if (existing && existing.connectorId === stateRecord.connectorId) {
@@ -652,6 +732,12 @@ export function createConnectionsRouter(
             }
           }
 
+          // Promote legacy connection (and its siblings) to a shared oauth_grant automatically
+          const refreshedConn = await repo.getConnectionWithSecrets(existing.id, stateRecord.workspaceId);
+          if (refreshedConn && !refreshedConn.oauthGrantId) {
+            await repo.ensureOAuthGrantForConnection(refreshedConn).catch(() => {});
+          }
+
           void syncEngine
             .enqueueConnectionsSync([existing.id, ...healedIds], { trigger: 'manual', concurrency: 2 })
             .catch(() => {});
@@ -663,11 +749,19 @@ export function createConnectionsRouter(
       }
 
       const def = CONNECTOR_DEFINITIONS[stateRecord.connectorId];
+      const grant = await repo.createOAuthGrant({
+        workspaceId: stateRecord.workspaceId,
+        connectorId: stateRecord.connectorId,
+        label: exchanged.name,
+        accountHint: exchanged.accountName || exchanged.accountId || null,
+        credentials: exchanged.credentials,
+      });
       const conn = await repo.createConnection({
         workspaceId: stateRecord.workspaceId,
         connectorId: stateRecord.connectorId,
         name: exchanged.name,
         authMode: 'oauth',
+        oauthGrantId: grant.id,
         accountId: exchanged.accountId,
         accountName: exchanged.accountName,
         currency: exchanged.currency || 'USD',

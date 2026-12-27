@@ -36,12 +36,30 @@ export type ConnectionAuthMode = 'oauth' | 'token' | 'demo';
 
 export type ConnectionStatus = 'connected' | 'syncing' | 'error' | 'needs_reauth' | 'disconnected';
 
+export type OAuthGrantStatus = 'active' | 'needs_reauth' | 'error';
+
+export interface OAuthGrantSummary {
+  id: string;
+  workspaceId: string;
+  connectorId: ConnectorId;
+  label: string;
+  accountHint: string | null;
+  status: OAuthGrantStatus;
+  expiresAt: string | null;
+  lastRefreshedAt: string | null;
+  lastError: string | null;
+  connectionCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ConnectionSummary {
   id: string;
   connectorId: ConnectorId;
   name: string;
   authMode: ConnectionAuthMode;
   status: ConnectionStatus;
+  oauthGrantId?: string | null;
   accountId: string | null;
   accountName: string | null;
   clientName?: string | null;

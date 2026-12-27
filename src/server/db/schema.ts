@@ -740,8 +740,31 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at TIMESTAMPTZ;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS security_policy JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS encrypted_alert_webhook_url TEXT;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS alert_webhook_hint TEXT;
+
+-- Shared OAuth Grants (Auth Profiles): one encrypted OAuth login powers N client accounts
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  connector_id TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  account_hint TEXT,
+  token_fingerprint TEXT,
+  encrypted_tokens TEXT NOT NULL,
+  expires_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'active',
+  last_refreshed_at TIMESTAMPTZ,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_ws_connector
+  ON oauth_grants (workspace_id, connector_id, updated_at DESC);
+
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS consecutive_failures INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ;
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS oauth_grant_id TEXT REFERENCES oauth_grants(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_connections_oauth_grant ON connections (oauth_grant_id);
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- Append-only security & compliance audit log

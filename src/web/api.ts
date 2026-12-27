@@ -588,9 +588,22 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ ids }),
     }),
+  listOAuthGrants: () =>
+    request<{ grants: import('../shared/types').OAuthGrantSummary[] }>('/api/connections/grants'),
+  deleteOAuthGrant: (grantId: string, force = false) =>
+    request<{ ok: boolean }>(`/api/connections/grants/${encodeURIComponent(grantId)}${force ? '?force=true' : ''}`, {
+      method: 'DELETE',
+    }),
   getOAuthStartUrl: (
     connectorId: string,
-    options?: string | { shopDomain?: string; reconnectConnectionId?: string; propagateSiblings?: boolean }
+    options?:
+      | string
+      | {
+          shopDomain?: string;
+          reconnectConnectionId?: string;
+          reconnectGrantId?: string;
+          propagateSiblings?: boolean;
+        }
   ) => {
     const qs = new URLSearchParams({ mode: 'json' });
     if (typeof options === 'string') {
@@ -598,6 +611,7 @@ export const api = {
     } else if (options) {
       if (options.shopDomain) qs.set('shopDomain', options.shopDomain);
       if (options.reconnectConnectionId) qs.set('reconnectConnectionId', options.reconnectConnectionId);
+      if (options.reconnectGrantId) qs.set('reconnectGrantId', options.reconnectGrantId);
       if (options.propagateSiblings === false) qs.set('propagateSiblings', 'false');
     }
     return request<{ url: string; redirectUri: string }>(

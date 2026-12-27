@@ -149,6 +149,16 @@ export class SyncEngine {
       latestCreds = { ...updatedCredentials };
       await this.repo.updateConnectionCredentials(conn.id, updatedCredentials);
       persisted = true;
+
+      if (conn.oauthGrantId) {
+        await this.repo
+          .updateOAuthGrantTokens(conn.oauthGrantId, updatedCredentials, {
+            workspaceId: conn.workspaceId,
+            healLinkedConnections: true,
+          })
+          .catch(() => {});
+      }
+
       await this.repo
         .propagateSiblingCredentials({
           workspaceId: conn.workspaceId,
@@ -161,8 +171,9 @@ export class SyncEngine {
     };
 
     const withTokenRefreshLock = async <T>(fn: (freshCredentials: Record<string, unknown>) => Promise<T>): Promise<T> => {
-      const fp = computeTokenFingerprint(latestCreds) || conn.id;
-      const lockKey = `oauth_refresh:${conn.workspaceId}:${conn.connectorId}:${fp}`;
+      const lockKey = conn.oauthGrantId
+        ? `oauth_grant:${conn.oauthGrantId}`
+        : `oauth_refresh:${conn.workspaceId}:${conn.connectorId}:${computeTokenFingerprint(latestCreds) || conn.id}`;
       const maxAttempts = 15;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const locked = await this.repo.db.withAdvisoryLock(lockKey, async () => {

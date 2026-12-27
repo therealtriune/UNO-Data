@@ -200,6 +200,39 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 )}
               </div>
 
+              {(connector.id === 'meta_ads' || connector.id === 'meta_organic') && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(31, 107, 92, 0.08)',
+                    border: '1px solid rgba(31, 107, 92, 0.22)',
+                    fontSize: 12,
+                    color: 'var(--ink-secondary)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <strong style={{ color: 'var(--ink-primary)' }}>Pro Tip — Eliminate 60-day Meta drops:</strong>{' '}
+                  Personal Facebook OAuth tokens expire every 60 days (or on password change). For agencies managing multiple ad accounts, switch to{' '}
+                  <button
+                    type="button"
+                    onClick={() => setTab('token')}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      color: 'var(--brand-accent, #1F6B5C)',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    API Token
+                  </button>{' '}
+                  and paste a <strong>Meta System User Token</strong> (Business Settings → Users → System Users → Generate Token with <code>ads_read</code>) — it <strong>never expires</strong>.
+                </div>
+              )}
+
               <button
                 type="button"
                 id="btn-launch-oauth"
@@ -215,6 +248,22 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
 
           {tab === 'token' && (
             <form id="manual-connect-form" onSubmit={handleManualConnect} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {(connector.id === 'meta_ads' || connector.id === 'meta_organic') && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(31, 107, 92, 0.08)',
+                    border: '1px solid rgba(31, 107, 92, 0.22)',
+                    fontSize: 12,
+                    color: 'var(--ink-secondary)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <strong style={{ color: 'var(--ink-primary)' }}>Recommended — Never-Expiring System User Token:</strong>{' '}
+                  In Meta Business Settings → <em>Users → System Users</em>, assign your Ad Accounts/Pages and generate a permanent token with <code>ads_read</code> (and <code>pages_read_engagement</code> / <code>instagram_basic</code> for Organic). You can bulk-add all client accounts from this single token after connecting.
+                </div>
+              )}
               <div className="grid-form-2">
                 <div className="field-group">
                   <label className="field-label">Connection Label</label>
