@@ -215,13 +215,30 @@ async function runSingleWidgetQuery(
         'messaging_conversations',
         'sends',
         'opens',
+        'dci_score',
+        'a11y_score',
+        'qa_score',
+        'seo_score',
+        'issue_count',
       ];
+      const SNAPSHOT_AVG_COLUMNS = new Set([
+        'dci_score',
+        'a11y_score',
+        'qa_score',
+        'seo_score',
+        'issue_count',
+      ]);
       const baseFields = Array.from(new Set([...metrics, ...RAW_METRIC_COLUMNS]));
 
       const computeRolledUpTotals = (rows: Array<Record<string, unknown>>): Record<string, number> => {
         const rawSums: Record<string, number> = {};
         for (const col of RAW_METRIC_COLUMNS) {
-          rawSums[col] = rows.reduce((acc, r) => acc + safeMetricNumber(r[col]), 0);
+          if (SNAPSHOT_AVG_COLUMNS.has(col)) {
+            const nonZero = rows.map((r) => safeMetricNumber(r[col])).filter((v) => v > 0);
+            rawSums[col] = nonZero.length > 0 ? nonZero.reduce((a, b) => a + b, 0) / nonZero.length : 0;
+          } else {
+            rawSums[col] = rows.reduce((acc, r) => acc + safeMetricNumber(r[col]), 0);
+          }
         }
         const enriched = attachDerivedMetrics(rawSums);
         const out: Record<string, number> = {};

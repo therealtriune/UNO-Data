@@ -15,6 +15,7 @@ import { klaviyoConnector } from './klaviyo.js';
 import { mailchimpConnector } from './mailchimp.js';
 import { metaOrganicConnector } from './meta-organic.js';
 import { callrailConnector } from './callrail.js';
+import { siteimproveConnector } from './siteimprove.js';
 import { googleBusinessProfileConnector } from './google-business-profile.js';
 import { youtubeAnalyticsConnector } from './youtube-analytics.js';
 import { pinterestAdsConnector } from './pinterest-ads.js';
@@ -54,6 +55,7 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   klaviyo: klaviyoConnector,
   mailchimp: mailchimpConnector,
   callrail: callrailConnector,
+  siteimprove: siteimproveConnector,
   hubspot: hubspotConnector,
   salesforce: salesforceConnector,
 };

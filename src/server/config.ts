@@ -186,6 +186,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'klaviyo':
     case 'mailchimp':
     case 'callrail':
+    case 'siteimprove':
       return false;
   }
 }

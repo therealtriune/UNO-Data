@@ -263,6 +263,11 @@ export const LOOKER_CONNECTOR_FIELDS: LookerConnectorField[] = [
   met('actions_onsite_conversion_messaging_conversation_started_7d', 'Messaging conversation started', 'messaging_conversations', G_WEB, 'Messaging conversations started.'),
   met('sends', 'Message Sends', 'sends', G_WEB, 'LinkedIn message ad sends.'),
   met('opens', 'Message Opens', 'opens', G_WEB, 'LinkedIn message ad opens.'),
+  met('dci_score', 'DCI Score', 'dci_score', G_WEB, 'Siteimprove Digital Certainty Index score (0–100).'),
+  met('a11y_score', 'Accessibility Score', 'a11y_score', G_WEB, 'Siteimprove Accessibility score (0–100).'),
+  met('qa_score', 'QA Score', 'qa_score', G_WEB, 'Siteimprove Quality Assurance score (0–100).'),
+  met('seo_score', 'SEO Score', 'seo_score', G_WEB, 'Siteimprove SEO score (0–100).'),
+  met('issue_count', 'Confirmed Issues', 'issue_count', G_WEB, 'Siteimprove confirmed Accessibility issue count.'),
   bmet('position_sum', 'Position Sum', 'position_sum', G_WEB, 'Impressions-weighted sum of search positions (Search Console breakdowns). Used to calculate Average Position.'),
 
   // ---------------------------------------------------------------- Calculated rates & costs

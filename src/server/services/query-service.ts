@@ -124,6 +124,11 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
   const messagingConversations = Number(row.messaging_conversations || 0);
   const sends = Number(row.sends || 0);
   const opens = Number(row.opens || 0);
+  const dciScore = Number(row.dci_score || 0);
+  const a11yScore = Number(row.a11y_score || 0);
+  const qaScore = Number(row.qa_score || 0);
+  const seoScore = Number(row.seo_score || 0);
+  const issueCount = Number(row.issue_count || 0);
   const users = Number(row.users || 0);
   const pageviews = Number(row.pageviews || 0);
   const frequency = reach > 0 ? safeDiv(impressions, reach) : Number(Number(row.frequency || 0).toFixed(4));
@@ -170,6 +175,11 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
     messaging_conversations: Math.round(messagingConversations),
     sends: Math.round(sends),
     opens: Math.round(opens),
+    dci_score: Number(dciScore.toFixed(2)),
+    a11y_score: Number(a11yScore.toFixed(2)),
+    qa_score: Number(qaScore.toFixed(2)),
+    seo_score: Number(seoScore.toFixed(2)),
+    issue_count: Math.round(issueCount),
     ctr: safeDiv(clicks, impressions, 100),
     link_ctr: safeDiv(linkClicks, impressions, 100),
     outbound_ctr: safeDiv(outboundClicks, impressions, 100),
@@ -347,7 +357,12 @@ export class QueryService {
           SUM(m.complete_registration) AS complete_registration,
           SUM(m.messaging_conversations) AS messaging_conversations,
           SUM(m.sends) AS sends,
-          SUM(m.opens) AS opens
+          SUM(m.opens) AS opens,
+          COALESCE(AVG(NULLIF(m.dci_score, 0)), 0) AS dci_score,
+          COALESCE(AVG(NULLIF(m.a11y_score, 0)), 0) AS a11y_score,
+          COALESCE(AVG(NULLIF(m.qa_score, 0)), 0) AS qa_score,
+          COALESCE(AVG(NULLIF(m.seo_score, 0)), 0) AS seo_score,
+          COALESCE(AVG(NULLIF(m.issue_count, 0)), 0) AS issue_count
         FROM metrics_daily m
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}
@@ -370,7 +385,7 @@ export class QueryService {
           m.conversions, m.post_click_conversions, m.post_view_conversions, ${revenueExpr} AS revenue,
           m.sessions, m.users, m.pageviews, m.leads, m.lead_form_opens,
           m.add_to_cart, m.initiate_checkout, m.complete_registration, m.messaging_conversations,
-          m.sends, m.opens
+          m.sends, m.opens, m.dci_score, m.a11y_score, m.qa_score, m.seo_score, m.issue_count
         FROM metrics_daily m
         LEFT JOIN connections c ON c.id = m.connection_id
         WHERE ${whereSql}

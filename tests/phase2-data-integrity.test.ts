@@ -443,9 +443,9 @@ describe('UNO Data Phase 2: Data Accuracy, FX, Rollups, Warehouse Parity & HA Sc
     expect(aiSummary.metricAccuracy.users).toBe('exact_period');
   });
 
-  it('maintains 63-column warehouse export parity across PostgreSQL and BigQuery serializers', () => {
-    expect(POSTGRES_EXPORT_COLUMNS.length).toBe(63);
-    expect(BQ_SCHEMA_FIELDS.length).toBe(63);
+  it('maintains 68-column warehouse export parity across PostgreSQL and BigQuery serializers', () => {
+    expect(POSTGRES_EXPORT_COLUMNS.length).toBe(68);
+    expect(BQ_SCHEMA_FIELDS.length).toBe(68);
 
     const pgNames = new Set(POSTGRES_EXPORT_COLUMNS.map((c) => c.name));
     const bqNames = new Set(BQ_SCHEMA_FIELDS.map((f) => f.name));
@@ -471,7 +471,7 @@ describe('UNO Data Phase 2: Data Accuracy, FX, Rollups, Warehouse Parity & HA Sc
     };
 
     const pgValues = extractPostgresRowValues(sampleRow);
-    expect(pgValues.length).toBe(63);
+    expect(pgValues.length).toBe(68);
     const clientIdx = POSTGRES_EXPORT_COLUMNS.findIndex((c) => c.name === 'client_name');
     const reachIdx = POSTGRES_EXPORT_COLUMNS.findIndex((c) => c.name === 'reach');
     const roasIdx = POSTGRES_EXPORT_COLUMNS.findIndex((c) => c.name === 'roas');
@@ -480,7 +480,7 @@ describe('UNO Data Phase 2: Data Accuracy, FX, Rollups, Warehouse Parity & HA Sc
     expect(pgValues[roasIdx]).toBe(4.78);
 
     const bqRow = serializeBigQueryRow(sampleRow);
-    expect(Object.keys(bqRow).length).toBe(63);
+    expect(Object.keys(bqRow).length).toBe(68);
     expect(bqRow.client_name).toBe('Acme Agency');
     expect(bqRow.reach).toBe(7500);
     expect(bqRow.engagements).toBe(420);

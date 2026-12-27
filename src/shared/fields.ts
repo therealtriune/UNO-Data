@@ -75,6 +75,11 @@ export const FIELD_CATALOG: FieldSpec[] = [
   { id: 'messaging_conversations', label: 'Messaging Conversations', kind: 'metric', category: 'commerce', dataType: 'number', description: 'Meta messaging conversations started' },
   { id: 'sends', label: 'Message Sends', kind: 'metric', category: 'commerce', dataType: 'number', description: 'LinkedIn Message Ad sends' },
   { id: 'opens', label: 'Message Opens', kind: 'metric', category: 'commerce', dataType: 'number', description: 'LinkedIn Message Ad opens' },
+  { id: 'dci_score', label: 'DCI Score', kind: 'metric', category: 'organic', dataType: 'number', description: 'Siteimprove Digital Certainty Index overall score (0-100, averaged across dates)' },
+  { id: 'a11y_score', label: 'Accessibility Score', kind: 'metric', category: 'organic', dataType: 'number', description: 'Siteimprove Accessibility score (0-100, averaged across dates)' },
+  { id: 'qa_score', label: 'Quality Assurance Score', kind: 'metric', category: 'organic', dataType: 'number', description: 'Siteimprove Quality Assurance score (0-100, averaged across dates)' },
+  { id: 'seo_score', label: 'SEO Score', kind: 'metric', category: 'organic', dataType: 'number', description: 'Siteimprove SEO health score (0-100, averaged across dates)' },
+  { id: 'issue_count', label: 'Open Issues', kind: 'metric', category: 'organic', dataType: 'number', description: 'Siteimprove confirmed Accessibility/quality issue count (averaged across snapshots)' },
 
   // Derived Metrics
   { id: 'ctr', label: 'CTR (%)', kind: 'derived', category: 'derived', dataType: 'percent', description: 'Click-through rate (clicks / impressions * 100)' },

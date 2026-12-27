@@ -63,6 +63,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'TikTok Advertiser ID'
       : connection.connectorId === 'linkedin_organic'
       ? 'LinkedIn Organization (Company Page) ID'
+      : connection.connectorId === 'siteimprove'
+      ? 'Siteimprove Site ID'
       : 'Account / Property ID';
 
   const idPlaceholder =
@@ -78,6 +80,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'e.g. act_123456789'
       : connection.connectorId === 'linkedin_organic'
       ? 'e.g. 2414183'
+      : connection.connectorId === 'siteimprove'
+      ? 'e.g. 123456789 (or pick a discovered site above)'
       : 'Account ID';
 
   const runDiscovery = async () => {

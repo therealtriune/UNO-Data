@@ -25,6 +25,7 @@ export type ConnectorId =
   | 'klaviyo'
   | 'mailchimp'
   | 'callrail'
+  | 'siteimprove'
   | 'salesforce';
 
 export type ConnectorCategory = 'paid_media' | 'analytics' | 'commerce' | 'crm';
@@ -142,6 +143,11 @@ export interface NormalizedMetricRow {
   messagingConversations?: number;
   sends?: number;
   opens?: number;
+  dciScore?: number;
+  a11yScore?: number;
+  qaScore?: number;
+  seoScore?: number;
+  issueCount?: number;
   raw?: Record<string, unknown>;
 }
 

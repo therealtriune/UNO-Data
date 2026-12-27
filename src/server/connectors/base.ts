@@ -325,6 +325,13 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'cr_gbp_organic', name: 'Google Business Profile Calls', adgroup: 'google / organic', ad: 'Call Tracking', channel: 'Call Tracking', dailySpend: 0, ctr: 0.79, cpc: 0, cvr: 0.41, aov: 310, sessionsBase: 16 },
     ],
   },
+  siteimprove: {
+    accountId: 'si_demo_site_01',
+    accountName: 'Siteimprove Demo Site',
+    campaigns: [
+      { id: 'si_site_health', name: 'Digital Quality & Traffic', adgroup: 'All Pages', ad: 'Site Overview', channel: 'Web Quality & Analytics', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0, aov: 0, sessionsBase: 1650 },
+    ],
+  },
   google_business_profile: {
     accountId: 'locations/9910421882',
     accountName: 'UNO Flagship Clinic (Google Business Profile)',

@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
   messaging_conversations DOUBLE PRECISION NOT NULL DEFAULT 0,
   sends DOUBLE PRECISION NOT NULL DEFAULT 0,
   opens DOUBLE PRECISION NOT NULL DEFAULT 0,
+  dci_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  a11y_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  qa_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  seo_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  issue_count DOUBLE PRECISION NOT NULL DEFAULT 0,
   raw_json JSONB,
   synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -125,6 +130,11 @@ ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS complete_registration DOUBLE 
 ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS messaging_conversations DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS sends DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS opens DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS dci_score DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS a11y_score DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS qa_score DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS seo_score DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE metrics_daily ADD COLUMN IF NOT EXISTS issue_count DOUBLE PRECISION NOT NULL DEFAULT 0;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_daily_grain
   ON metrics_daily (connection_id, source, account_id, date, campaign_id, adgroup_id, ad_id);
@@ -189,6 +199,11 @@ SELECT
   m.messaging_conversations,
   m.sends,
   m.opens,
+  m.dci_score,
+  m.a11y_score,
+  m.qa_score,
+  m.seo_score,
+  m.issue_count,
   m.sessions,
   m.users,
   m.pageviews,

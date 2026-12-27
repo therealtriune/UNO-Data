@@ -184,7 +184,7 @@ export class Repository {
     const includeBreakdowns =
       input.includeBreakdowns !== undefined
         ? Boolean(input.includeBreakdowns)
-        : input.connectorId === 'google_search_console';
+        : input.connectorId === 'google_search_console' || input.connectorId === 'siteimprove';
     await this.db.query(
       `INSERT INTO connections (
         id, workspace_id, connector_id, name, auth_mode, status, account_id, account_name, client_name,
@@ -445,7 +445,7 @@ export class Repository {
 
     const batchList = Array.from(deduped.values());
     const chunkSize = 50;
-    const colsPerRow = 55;
+    const colsPerRow = 60;
     let total = 0;
 
     for (let i = 0; i < batchList.length; i += chunkSize) {
@@ -513,6 +513,11 @@ export class Repository {
           Number(row.messagingConversations || 0),
           Number(row.sends || 0),
           Number(row.opens || 0),
+          Number(row.dciScore || 0),
+          Number(row.a11yScore || 0),
+          Number(row.qaScore || 0),
+          Number(row.seoScore || 0),
+          Number(row.issueCount || 0),
           row.raw ? JSON.stringify(row.raw) : null
         );
       });
@@ -528,7 +533,7 @@ export class Repository {
           conversions, post_click_conversions, post_view_conversions, revenue,
           sessions, users, pageviews, leads, lead_form_opens,
           add_to_cart, initiate_checkout, complete_registration, messaging_conversations,
-          sends, opens, raw_json
+          sends, opens, dci_score, a11y_score, qa_score, seo_score, issue_count, raw_json
         ) VALUES ${placeholders.join(',')}
         ON CONFLICT (connection_id, source, account_id, date, campaign_id, adgroup_id, ad_id)
         DO UPDATE SET
@@ -579,6 +584,11 @@ export class Repository {
           messaging_conversations = EXCLUDED.messaging_conversations,
           sends = EXCLUDED.sends,
           opens = EXCLUDED.opens,
+          dci_score = EXCLUDED.dci_score,
+          a11y_score = EXCLUDED.a11y_score,
+          qa_score = EXCLUDED.qa_score,
+          seo_score = EXCLUDED.seo_score,
+          issue_count = EXCLUDED.issue_count,
           raw_json = EXCLUDED.raw_json,
           synced_at = NOW()`,
         values

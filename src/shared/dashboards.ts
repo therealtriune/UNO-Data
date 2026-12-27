@@ -378,6 +378,11 @@ export const DASHBOARD_METRICS: MetricFormatSpec[] = [
   { id: 'open_rate', label: 'Open Rate', format: 'percent', category: 'web_email', description: 'Unique Opens / Sent' },
   { id: 'click_to_open_rate', label: 'Click-to-Open Rate', format: 'percent', category: 'web_email', description: 'Clicks / Unique Opens' },
   { id: 'avg_position', label: 'Avg. Search Position', format: 'decimal', invertDelta: true, category: 'web_email', description: 'Average organic search ranking position (Search Console)' },
+  { id: 'dci_score', label: 'DCI Score (Siteimprove)', format: 'decimal', category: 'web_email', description: 'Overall Siteimprove Digital Certainty Index (0-100)' },
+  { id: 'a11y_score', label: 'Accessibility Score', format: 'decimal', category: 'web_email', description: 'Siteimprove Accessibility score (0-100)' },
+  { id: 'qa_score', label: 'QA Score', format: 'decimal', category: 'web_email', description: 'Siteimprove Quality Assurance score (0-100)' },
+  { id: 'seo_score', label: 'SEO Health Score', format: 'decimal', category: 'web_email', description: 'Siteimprove SEO score (0-100)' },
+  { id: 'issue_count', label: 'Confirmed Issues', format: 'number', invertDelta: true, category: 'web_email', description: 'Siteimprove confirmed Accessibility issue count' },
 ];
 
 export const DASHBOARD_METRIC_MAP: Record<string, MetricFormatSpec> = Object.fromEntries(
