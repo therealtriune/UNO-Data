@@ -194,7 +194,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     db: repo.db,
     keyPrefix: 'dash_public',
     windowMs: 60 * 1000,
-    max: 120,
+    max: 600,
   });
   const windsorApiLimiter = createRateLimiter({
     db: repo.db,
