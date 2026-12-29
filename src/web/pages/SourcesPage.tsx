@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ExternalLink,
   GripVertical,
   PlayCircle,
@@ -45,6 +46,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   const [clientFilter, setClientFilter] = useState('all');
   const [orderedConns, setOrderedConns] = useState<ConnectionSummary[]>(connections);
   const [grants, setGrants] = useState<OAuthGrantSummary[]>([]);
+  const [grantsExpanded, setGrantsExpanded] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -307,80 +309,172 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
         </div>
       )}
 
-      {grants.length > 0 && (
-        <section className="panel" style={{ marginBottom: 16 }}>
-          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <div>
-              <h2 className="panel-title">Shared OAuth Auth Profiles ({grants.length})</h2>
-              <p className="panel-desc">
-                One encrypted OAuth login powers multiple client accounts. Reconnecting an auth profile once automatically heals every linked account.
-              </p>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 10, padding: '0 18px 18px' }}>
-            {grants.map((grant) => {
-              const grantExp = grant.expiresAt ? getTokenExpiryBadge(Date.parse(grant.expiresAt)) : null;
-              const needsAction = grant.status !== 'active' || grantExp?.kind === 'err';
-              return (
-                <div
-                  key={grant.id}
-                  style={{
-                    border: `1px solid ${needsAction ? 'var(--status-err)' : 'var(--border-subtle)'}`,
-                    borderRadius: 10,
-                    padding: '12px 14px',
-                    background: 'var(--bg-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
+      {grants.length > 0 && (() => {
+        const grantsNeedingAction = grants.filter((g) => {
+          const exp = g.expiresAt ? getTokenExpiryBadge(Date.parse(g.expiresAt)) : null;
+          return g.status !== 'active' || Boolean(exp);
+        });
+        const hasCriticalAttention = grantsNeedingAction.some((g) => {
+          const exp = g.expiresAt ? getTokenExpiryBadge(Date.parse(g.expiresAt)) : null;
+          return g.status !== 'active' || exp?.kind === 'err';
+        });
+        const hasAttention = grantsNeedingAction.length > 0;
+        const activeCount = grants.length - grantsNeedingAction.length;
+        const isExpanded = hasAttention || grantsExpanded;
+
+        const headerContent = (
+          <>
+            <div style={{ minWidth: 0 }}>
+              <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <h2
+                  className="panel-title"
+                  style={{ fontSize: isExpanded ? undefined : 13.5, margin: 0 }}
                 >
-                  <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                    <div className="flex-row" style={{ gap: 8, minWidth: 0 }}>
-                      <PlatformIcon connectorId={grant.connectorId} size={24} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {grant.label || CONNECTOR_DEFINITIONS[grant.connectorId]?.name || grant.connectorId}
+                  Shared OAuth Auth Profiles
+                </h2>
+                {hasAttention ? (
+                  <span className={`badge ${hasCriticalAttention ? 'badge-err' : 'badge-warn'}`}>
+                    <AlertTriangle size={11} /> {grantsNeedingAction.length} need{grantsNeedingAction.length === 1 ? 's' : ''} attention
+                  </span>
+                ) : (
+                  <span className="badge badge-ok">{activeCount} active</span>
+                )}
+              </div>
+              {isExpanded && (
+                <p className="panel-desc" style={{ marginTop: 4 }}>
+                  One encrypted OAuth login powers multiple client accounts. Reconnecting an auth profile once automatically heals every linked account.
+                </p>
+              )}
+            </div>
+            {!hasAttention && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 12,
+                  color: 'var(--ink-muted)',
+                  flexShrink: 0,
+                }}
+              >
+                {isExpanded ? 'Hide' : 'Show'}
+                <ChevronDown
+                  size={15}
+                  style={{
+                    transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.16s ease',
+                  }}
+                />
+              </span>
+            )}
+          </>
+        );
+
+        const headerStyle: React.CSSProperties = {
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: isExpanded ? '16px 18px 12px' : '11px 16px',
+          background: 'transparent',
+          border: 'none',
+          textAlign: 'left',
+          color: 'inherit',
+          font: 'inherit',
+        };
+
+        return (
+          <section className="panel" style={{ marginBottom: 16 }}>
+            {hasAttention ? (
+              <div style={headerStyle}>{headerContent}</div>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-controls="shared-oauth-grants-grid"
+                onClick={() => setGrantsExpanded((v) => !v)}
+                style={{ ...headerStyle, cursor: 'pointer' }}
+              >
+                {headerContent}
+              </button>
+            )}
+
+            {isExpanded && (
+              <div
+                id="shared-oauth-grants-grid"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                  gap: 10,
+                  padding: '0 18px 18px',
+                }}
+              >
+                {grants.map((grant) => {
+                  const grantExp = grant.expiresAt ? getTokenExpiryBadge(Date.parse(grant.expiresAt)) : null;
+                  const needsAction = grant.status !== 'active' || grantExp?.kind === 'err';
+                  return (
+                    <div
+                      key={grant.id}
+                      style={{
+                        border: `1px solid ${needsAction ? 'var(--status-err)' : 'var(--border-subtle)'}`,
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                        background: 'var(--bg-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                        <div className="flex-row" style={{ gap: 8, minWidth: 0 }}>
+                          <PlatformIcon connectorId={grant.connectorId} size={24} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {grant.label || CONNECTOR_DEFINITIONS[grant.connectorId]?.name || grant.connectorId}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                              {grant.connectionCount} linked account{grant.connectionCount === 1 ? '' : 's'}
+                              {grant.lastRefreshedAt ? ` · refreshed ${formatRelativeTime(grant.lastRefreshedAt)}` : ''}
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                          {grant.connectionCount} linked account{grant.connectionCount === 1 ? '' : 's'}
-                          {grant.lastRefreshedAt ? ` · refreshed ${formatRelativeTime(grant.lastRefreshedAt)}` : ''}
+                        <span className={`badge ${grant.status === 'active' ? 'badge-ok' : 'badge-err'}`}>
+                          {grant.status === 'needs_reauth' ? 'Reconnect Required' : grant.status}
+                        </span>
+                      </div>
+                      <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                          {grantExp ? (
+                            <span className={`badge ${grantExp.kind === 'err' ? 'badge-err' : 'badge-warn'}`}>
+                              <AlertTriangle size={11} /> {grantExp.label}
+                            </span>
+                          ) : (
+                            <span>Auto-refresh / active grant</span>
+                          )}
                         </div>
+                        <button
+                          type="button"
+                          className={`btn ${needsAction ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                          disabled={reconnectingGrantId === grant.id}
+                          onClick={() => void handleReconnectGrant(grant)}
+                        >
+                          <RefreshCw size={12} className={reconnectingGrantId === grant.id ? 'spin' : ''} />
+                          {reconnectingGrantId === grant.id
+                            ? 'Redirecting…'
+                            : grant.connectionCount > 1
+                            ? `Reconnect All (${grant.connectionCount})`
+                            : 'Reconnect'}
+                        </button>
                       </div>
                     </div>
-                    <span className={`badge ${grant.status === 'active' ? 'badge-ok' : 'badge-err'}`}>
-                      {grant.status === 'needs_reauth' ? 'Reconnect Required' : grant.status}
-                    </span>
-                  </div>
-                  <div className="flex-row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                    <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
-                      {grantExp ? (
-                        <span className={`badge ${grantExp.kind === 'err' ? 'badge-err' : 'badge-warn'}`}>
-                          <AlertTriangle size={11} /> {grantExp.label}
-                        </span>
-                      ) : (
-                        <span>Auto-refresh / active grant</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className={`btn ${needsAction ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                      disabled={reconnectingGrantId === grant.id}
-                      onClick={() => void handleReconnectGrant(grant)}
-                    >
-                      <RefreshCw size={12} className={reconnectingGrantId === grant.id ? 'spin' : ''} />
-                      {reconnectingGrantId === grant.id
-                        ? 'Redirecting…'
-                        : grant.connectionCount > 1
-                        ? `Reconnect All (${grant.connectionCount})`
-                        : 'Reconnect'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Connected Accounts */}
       <section className="panel">
