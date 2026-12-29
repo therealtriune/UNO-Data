@@ -175,6 +175,8 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     color: '#0A66C2',
     supportsOAuth: true,
     supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['content'],
     oauthEnvVars: ['LINKEDIN_ORGANIC_CLIENT_ID', 'LINKEDIN_ORGANIC_CLIENT_SECRET'],
     manualFields: [
       { key: 'accessToken', label: 'Access Token', placeholder: 'AQV...', secret: true, required: true, helpText: 'OAuth token with rw_organization_admin & r_organization_social scopes.' },

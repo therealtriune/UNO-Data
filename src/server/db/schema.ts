@@ -934,6 +934,18 @@ export async function runMigrations(db: Database): Promise<void> {
     await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [bdMigId]);
   }
 
+  // One-time migration: enable post-level content breakdowns for existing LinkedIn Organic connections
+  const liBdMigId = '20261229_enable_breakdowns_for_linkedin_organic';
+  const liBdCheck = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = $1', [liBdMigId]);
+  if (liBdCheck.rows.length === 0) {
+    await db.query(
+      `UPDATE connections
+       SET include_breakdowns = TRUE
+       WHERE connector_id = 'linkedin_organic'`
+    );
+    await db.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [liBdMigId]);
+  }
+
   // Built-in OAuth clients (e.g. the Looker Studio connector) must exist before tokens reference them.
   await new McpOAuthRepository(db).ensureBuiltInClients();
 
