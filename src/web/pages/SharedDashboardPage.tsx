@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, FileDown, FileText, Lock, Mail, Maximize2, Minimize2, Monitor, RefreshCw } from 'lucide-react';
+import { Calendar, ChevronLeft, FileDown, FileText, Lock, Mail, Maximize2, Minimize2, Monitor, RefreshCw } from 'lucide-react';
 import type { AiSdkQueryRequest } from '../../shared/ai-dashboards';
 import type { DashboardSummary, DashboardTheme, WidgetQueryResult } from '../../shared/dashboards';
 import { DATE_PRESETS } from '../../shared/fields';
@@ -46,7 +46,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
   const [results, setResults] = useState<Record<string, WidgetQueryResult>>({});
   const [querying, setQuerying] = useState(false);
   const [showPdfMenu, setShowPdfMenu] = useState(false);
-  const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState(true);
   const [aiFilterVersion, setAiFilterVersion] = useState(0);
   const [aiError, setAiError] = useState<string | null>(null);
   const aiFrameRef = useRef<AiDashboardFrameHandle | null>(null);
@@ -403,35 +403,13 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
           onLoadingChange={setQuerying}
         />
 
-        {/* Collapsible floating export & viewer pill (hidden on print, collapsible for clean screenshots) */}
-        {toolbarCollapsed ? (
-          <button
-            type="button"
-            className="shared-viewer-toolbar-collapsed no-print"
-            onClick={() => setToolbarCollapsed(false)}
-            aria-label="Show viewer toolbar"
-            title="Show Full Screen & PDF toolbar"
-          >
-            <ChevronLeft size={14} />
-          </button>
-        ) : (
+        {/* Collapsible floating export & viewer pill (hidden on print, collapsed by default for clean screenshots) */}
+        <div
+          className={`shared-viewer-toolbar no-print${toolbarCollapsed ? ' is-collapsed' : ''}`}
+        >
           <div
-            className="shared-viewer-toolbar no-print"
-            style={{
-              position: 'fixed',
-              right: 16,
-              bottom: 16,
-              zIndex: 60,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '5px 8px',
-              borderRadius: 999,
-              background: '#14161AE0',
-              backdropFilter: 'blur(10px)',
-              boxShadow: '0 8px 24px #00000038',
-              border: '1px solid #FFFFFF24',
-            }}
+            className="shared-viewer-toolbar-body"
+            aria-hidden={toolbarCollapsed}
           >
             {viewerEmail && viewerEmail !== 'admin' && (
               <span
@@ -443,6 +421,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
                 title={`Signed in as ${viewerEmail}`}
               >
@@ -453,6 +432,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
             <button
               type="button"
               className="btn btn-sm"
+              tabIndex={toolbarCollapsed ? -1 : 0}
               style={{
                 background: isFullscreen ? '#FFFFFF38' : '#FFFFFF1F',
                 color: '#FFFFFF',
@@ -461,6 +441,7 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
                 padding: '5px 11px',
                 fontSize: 12,
                 fontWeight: 600,
+                flexShrink: 0,
               }}
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Exit full screen (Esc)' : 'View full screen'}
@@ -469,73 +450,78 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
               {isFullscreen ? 'Exit' : 'Full Screen'}
             </button>
 
-            <div style={{ position: 'relative' }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{
-                  background: '#FFFFFF24',
-                  color: '#FFFFFF',
-                  border: '1px solid #FFFFFF2E',
-                  borderRadius: 999,
-                  padding: '5px 11px',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
-                onClick={() => setShowPdfMenu((v) => !v)}
-              >
-                <FileDown size={13} /> PDF
-              </button>
-              {showPdfMenu && (
-                <div
-                  className="studio-dropdown"
-                  style={{ top: 'auto', bottom: 'calc(100% + 8px)', right: 0 }}
-                  onMouseLeave={() => setShowPdfMenu(false)}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPdfMenu(false);
-                      aiFrameRef.current?.triggerPrint('landscape_16_9');
-                    }}
-                  >
-                    <Monitor size={13} />
-                    <div>
-                      <div style={{ fontWeight: 600 }}>16:9 Slide Deck (Landscape)</div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Presentation format</div>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPdfMenu(false);
-                      aiFrameRef.current?.triggerPrint('portrait_letter');
-                    }}
-                  >
-                    <FileText size={13} />
-                    <div>
-                      <div style={{ fontWeight: 600 }}>Portrait Report (Letter)</div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Document format</div>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </div>
-
             <button
               type="button"
-              className="shared-viewer-toolbar-toggle"
-              onClick={() => {
-                setShowPdfMenu(false);
-                setToolbarCollapsed(true);
+              className="btn btn-sm"
+              tabIndex={toolbarCollapsed ? -1 : 0}
+              style={{
+                background: '#FFFFFF24',
+                color: '#FFFFFF',
+                border: '1px solid #FFFFFF2E',
+                borderRadius: 999,
+                padding: '5px 11px',
+                fontSize: 12,
+                fontWeight: 600,
+                flexShrink: 0,
               }}
-              aria-label="Hide viewer toolbar"
-              title="Collapse toolbar for screenshots"
+              onClick={() => setShowPdfMenu((v) => !v)}
             >
-              <ChevronRight size={14} />
+              <FileDown size={13} /> PDF
             </button>
           </div>
-        )}
+
+          <button
+            type="button"
+            className="shared-viewer-toolbar-toggle"
+            onClick={() => {
+              setShowPdfMenu(false);
+              setToolbarCollapsed((v) => !v);
+            }}
+            aria-expanded={!toolbarCollapsed}
+            aria-label={toolbarCollapsed ? 'Show viewer toolbar' : 'Hide viewer toolbar'}
+            title={toolbarCollapsed ? 'Show Full Screen & PDF toolbar' : 'Collapse toolbar for screenshots'}
+          >
+            <ChevronLeft
+              size={14}
+              className={`shared-viewer-toolbar-chevron${toolbarCollapsed ? '' : ' is-open'}`}
+            />
+          </button>
+
+          {!toolbarCollapsed && showPdfMenu && (
+            <div
+              className="studio-dropdown"
+              style={{ top: 'auto', bottom: 'calc(100% + 10px)', right: 36 }}
+              onMouseLeave={() => setShowPdfMenu(false)}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPdfMenu(false);
+                  aiFrameRef.current?.triggerPrint('landscape_16_9');
+                }}
+              >
+                <Monitor size={13} />
+                <div>
+                  <div style={{ fontWeight: 600 }}>16:9 Slide Deck (Landscape)</div>
+                  <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Presentation format</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPdfMenu(false);
+                  aiFrameRef.current?.triggerPrint('portrait_letter');
+                }}
+              >
+                <FileText size={13} />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Portrait Report (Letter)</div>
+                  <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Document format</div>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

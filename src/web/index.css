@@ -10126,10 +10126,73 @@ a:hover {
   transform: translateY(-1px);
 }
 
+.shared-viewer-toolbar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #14161AE0;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px #00000038;
+  border: 1px solid #FFFFFF24;
+  transition:
+    padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms ease,
+    opacity 220ms ease,
+    box-shadow 260ms ease,
+    right 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shared-viewer-toolbar.is-collapsed {
+  right: 12px;
+  bottom: 12px;
+  gap: 0;
+  padding: 3px;
+  background: #14161AC2;
+  box-shadow: 0 4px 14px #0000002E;
+  opacity: 0.45;
+}
+
+.shared-viewer-toolbar.is-collapsed:hover {
+  opacity: 1;
+  background: #14161AE8;
+}
+
+.shared-viewer-toolbar-body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 460px;
+  opacity: 1;
+  transform: translateX(0);
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shared-viewer-toolbar.is-collapsed .shared-viewer-toolbar-body {
+  max-width: 0;
+  opacity: 0;
+  transform: translateX(10px);
+  pointer-events: none;
+}
+
 .shared-viewer-toolbar-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 26px;
   height: 26px;
   padding: 0;
@@ -10138,7 +10201,7 @@ a:hover {
   color: #FFFFFFD1;
   border: 1px solid #FFFFFF24;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
 }
 
 .shared-viewer-toolbar-toggle:hover {
@@ -10146,33 +10209,12 @@ a:hover {
   color: #FFFFFF;
 }
 
-.shared-viewer-toolbar-collapsed {
-  position: fixed;
-  right: 10px;
-  bottom: 10px;
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 999px;
-  background: #14161AC2;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #FFFFFFE6;
-  border: 1px solid #FFFFFF26;
-  box-shadow: 0 4px 14px #0000002E;
-  cursor: pointer;
-  opacity: 0.42;
-  transition: opacity 160ms ease, background 160ms ease, transform 160ms ease;
+.shared-viewer-toolbar-chevron {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.shared-viewer-toolbar-collapsed:hover {
-  opacity: 1;
-  background: #14161AE8;
-  transform: scale(1.06);
+.shared-viewer-toolbar-chevron.is-open {
+  transform: rotate(180deg);
 }
 
 
