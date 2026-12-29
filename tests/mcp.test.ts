@@ -231,6 +231,19 @@ describe('UNO Data Streamable HTTP MCP Server (/mcp)', () => {
       });
     expect(dashSummaryRes.status).toBe(200);
     expect(dashSummaryRes.body.result.structuredContent.summary.kpis.spend).toBeGreaterThan(0);
+    expect(dashSummaryRes.body.result.structuredContent.dashboard.htmlCode).toBeUndefined();
+
+    const dashSummaryWithHtmlRes = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${writeKey}`)
+      .send({
+        jsonrpc: '2.0',
+        id: 140,
+        method: 'tools/call',
+        params: { name: 'get_dashboard_summary', arguments: { dashboard_id: createdId, include_html: true } },
+      });
+    expect(dashSummaryWithHtmlRes.status).toBe(200);
+    expect(dashSummaryWithHtmlRes.body.result.structuredContent.dashboard.htmlCode).toContain('<div id="kpi">Ready</div>');
 
     // Trigger sync via MCP for meta_ads with write-scoped key
     const syncRes = await request(app)

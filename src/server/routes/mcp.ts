@@ -183,6 +183,10 @@ const MCP_TOOLS: McpToolDefinition[] = [
         date_preset: { type: 'string', description: 'Optional date preset override.' },
         date_from: { type: 'string', description: 'Optional ISO start date.' },
         date_to: { type: 'string', description: 'Optional ISO end date.' },
+        include_html: {
+          type: 'boolean',
+          description: 'When true, include the saved htmlCode and description for AI HTML dashboards.',
+        },
       },
       required: ['dashboard_id'],
       additionalProperties: false,
@@ -829,6 +833,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             clientScope: dash.clientScope,
             accountScope: dash.accountScope,
             viewerUrl: `${config.appUrl}/d/${dash.slug}`,
+            ...(args.include_html === true
+              ? {
+                  description: dash.description,
+                  htmlCode: dash.htmlCode,
+                }
+              : {}),
           },
           summary,
         };
