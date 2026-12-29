@@ -211,10 +211,11 @@ const optIsoDate = () =>
 
 const sdkQuerySchema = z
   .object({
-    action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData']).default('reportData'),
+    action: z.enum(['meta', 'summary', 'query', 'breakdowns', 'reportData', 'budgets']).default('reportData'),
     datePreset: optStr(60),
     dateFrom: optIsoDate(),
     dateTo: optIsoDate(),
+    month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
     compareMode: optCompareMode,
     campaign: optStr(300),
     source: optStr(80),

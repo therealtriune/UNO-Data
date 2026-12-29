@@ -2,6 +2,8 @@ import cron, { type ScheduledTask } from 'node-cron';
 import type { ScheduleRecord } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import { refreshLiveFxRates } from './fx-service.js';
+import { syncAllEnabledBudgetSheets } from './budget-sync-service.js';
+import type { AppConfig } from '../config.js';
 import type { SyncEngine } from './sync-engine.js';
 
 export class SyncScheduler {
@@ -10,7 +12,8 @@ export class SyncScheduler {
 
   constructor(
     private readonly repo: Repository,
-    private readonly syncEngine: SyncEngine
+    private readonly syncEngine: SyncEngine,
+    private readonly config?: AppConfig
   ) {}
 
   async start(): Promise<void> {
@@ -23,13 +26,13 @@ export class SyncScheduler {
       this.maintenanceTask.stop();
       this.maintenanceTask = null;
     }
-    // Daily 04:15 UTC maintenance: refresh ECB FX rates & check expiring OAuth tokens (locked across replicas)
+    // Daily 04:15 UTC maintenance: refresh ECB FX rates, sync enabled budget sheets & check expiring OAuth tokens
     this.maintenanceTask = cron.schedule('15 4 * * *', () => {
       void this.runMaintenance();
     });
   }
 
-  async runMaintenance(): Promise<{ acquired: boolean; fxUpdated?: number; expiringTokens?: number }> {
+  async runMaintenance(): Promise<{ acquired: boolean; fxUpdated?: number; expiringTokens?: number; budgetSheetsSynced?: number }> {
     const lockRes = await this.repo.db.withAdvisoryLock('uno_maintenance_daily', async () => {
       let fxUpdated = 0;
       try {
@@ -43,7 +46,19 @@ export class SyncScheduler {
       let expiringCount = 0;
       let staleCount = 0;
       let anomalyDigestSent = false;
+      let budgetSheetsSynced = 0;
       for (const workspaceId of targetWorkspaces) {
+        if (this.config) {
+          try {
+            const bRes = await syncAllEnabledBudgetSheets(this.repo, this.config, workspaceId);
+            budgetSheetsSynced += bRes.synced;
+          } catch (err) {
+            console.warn(
+              `[scheduler] Budget sheet sync skipped for workspace ${workspaceId}:`,
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
         try {
           const expiring = await this.syncEngine.checkExpiringTokens(7, workspaceId);
           expiringCount += expiring.length;
@@ -72,12 +87,13 @@ export class SyncScheduler {
           );
         }
       }
-      return { fxUpdated, expiringTokens: expiringCount, staleConnections: staleCount, anomalyDigestSent };
+      return { fxUpdated, expiringTokens: expiringCount, staleConnections: staleCount, anomalyDigestSent, budgetSheetsSynced };
     });
     return {
       acquired: lockRes.acquired,
       fxUpdated: lockRes.result?.fxUpdated,
       expiringTokens: lockRes.result?.expiringTokens,
+      budgetSheetsSynced: lockRes.result?.budgetSheetsSynced,
     };
   }
 

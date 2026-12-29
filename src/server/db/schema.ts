@@ -825,6 +825,54 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
 );
 
 CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges (expires_at);
+
+-- Live Budget Sync (Google Sheets monthly/daily budgets + Google Ads API campaign_budget.amount_micros)
+CREATE TABLE IF NOT EXISTS budget_sheets (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+  name TEXT NOT NULL,
+  spreadsheet_id TEXT NOT NULL,
+  sheet_tab TEXT NOT NULL,
+  daily_upload_tab TEXT,
+  default_source TEXT NOT NULL DEFAULT 'google_ads',
+  default_account_name TEXT,
+  campaign_map_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  auth_mode TEXT NOT NULL DEFAULT 'service_account',
+  secret_config_enc TEXT,
+  sync_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  last_synced_at TIMESTAMPTZ,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_budget_sheets_ws ON budget_sheets (workspace_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS campaign_budgets (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+  source TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  campaign TEXT NOT NULL,
+  sheet_name TEXT,
+  month TEXT NOT NULL DEFAULT '', -- YYYY-MM for monthly sheet budgets, '' for platform live daily budget snapshot
+  monthly_budget DOUBLE PRECISION NOT NULL DEFAULT 0,
+  sheet_daily_upload DOUBLE PRECISION NOT NULL DEFAULT 0,
+  platform_daily_budget DOUBLE PRECISION,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  channel_type TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  ends_after_month TEXT,
+  budget_source TEXT NOT NULL DEFAULT 'google_sheet',
+  raw_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_campaign_budgets_unique
+  ON campaign_budgets (workspace_id, source, campaign, month);
+CREATE INDEX IF NOT EXISTS idx_campaign_budgets_ws_month
+  ON campaign_budgets (workspace_id, month);
 `;
 
 const LEGACY_FOOTER_DEFAULTS = [

@@ -276,6 +276,9 @@ function buildInjectedBootstrap(token: string, includeChartJs: boolean): string 
     breakdowns: function (opts) {
       return sendQuery(Object.assign({}, opts || {}, { action: 'breakdowns' })).then(toRowList);
     },
+    budgets: function (opts) {
+      return sendQuery(Object.assign({}, opts || {}, { action: 'budgets' }));
+    },
     copyLink: function (hashState) {
       try {
         window.parent.postMessage({

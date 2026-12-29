@@ -39,6 +39,7 @@ import {
   createMcpOAuthWellKnownRouter,
 } from './routes/mcp-oauth.js';
 import { createAttributionRouter } from './routes/attribution.js';
+import { createBudgetsRouter } from './routes/budgets.js';
 
 export interface AppContext {
   app: Express;
@@ -65,7 +66,7 @@ function resolveAllowedOrigins(config: AppConfig): Set<string> {
 export function createApp(repo: Repository, config: AppConfig): AppContext {
   const app = express();
   const syncEngine = new SyncEngine(repo, config);
-  const scheduler = new SyncScheduler(repo, syncEngine);
+  const scheduler = new SyncScheduler(repo, syncEngine, config);
 
   // Trust single reverse proxy hop (e.g. Railway / Cloudflare) so rate limiters see real client IPs
   app.set('trust proxy', 1);
@@ -556,6 +557,7 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   app.use('/api/schedules', authGuard, createSchedulesRouter(repo, scheduler));
   app.use('/api/api-keys', authGuard, createApiKeysRouter(repo));
   app.use('/api/attribution', authGuard, createAttributionRouter(repo, config));
+  app.use('/api/budgets', authGuard, createBudgetsRouter(repo, config));
   app.use('/api', authGuard, createOverviewRouter(repo, config, scheduler));
 
   // Serve built React SPA in production

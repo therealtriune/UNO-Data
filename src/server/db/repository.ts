@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import type { Database } from './index.js';
 import type {
   ApiKeySummary,
+  BudgetQueryResponse,
+  BudgetSheetAuthMode,
+  BudgetSheetSummary,
   ConnectionAuthMode,
   ConnectionStatus,
   ConnectionSummary,
@@ -10,6 +13,7 @@ import type {
   DestinationSummary,
   DestinationType,
   NormalizedBreakdownRow,
+  NormalizedBudgetRow,
   NormalizedCommerceOrder,
   NormalizedMetricRow,
   NormalizedPeriodRollup,
@@ -51,6 +55,10 @@ export interface StoredOAuthGrant extends OAuthGrantSummary {
 
 export interface StoredDestination extends DestinationSummary {
   workspaceId: string;
+  secretConfig: Record<string, unknown>;
+}
+
+export interface StoredBudgetSheet extends BudgetSheetSummary {
   secretConfig: Record<string, unknown>;
 }
 
@@ -2799,6 +2807,401 @@ export class Repository {
       lastTestError: r.last_test_error ? String(r.last_test_error) : null,
       createdAt: toIso(r.created_at) || new Date().toISOString(),
       updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+    };
+  }
+
+  /* ==================== BUDGET SHEETS & CAMPAIGN BUDGETS ==================== */
+
+  private mapBudgetSheetRow(r: Record<string, unknown>, includeSecrets = false): StoredBudgetSheet {
+    let secretConfig: Record<string, unknown> = {};
+    if (includeSecrets && r.secret_config_enc) {
+      try {
+        secretConfig = decryptJson<Record<string, unknown>>(String(r.secret_config_enc), this.encryptionKey);
+      } catch {
+        secretConfig = {};
+      }
+    }
+    const rawMap = r.campaign_map_json;
+    const campaignMap =
+      rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)
+        ? (rawMap as BudgetSheetSummary['campaignMap'])
+        : typeof rawMap === 'string'
+        ? (JSON.parse(rawMap) as BudgetSheetSummary['campaignMap'])
+        : {};
+    const rawAuth = String(r.auth_mode || 'service_account');
+    const authMode: BudgetSheetAuthMode =
+      rawAuth === 'oauth' || rawAuth === 'public_csv' ? rawAuth : 'service_account';
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id || DEFAULT_WORKSPACE_ID),
+      name: String(r.name),
+      spreadsheetId: String(r.spreadsheet_id),
+      sheetTab: String(r.sheet_tab),
+      dailyUploadTab: r.daily_upload_tab ? String(r.daily_upload_tab) : null,
+      defaultSource: String(r.default_source || 'google_ads') as ConnectorId,
+      defaultAccountName: r.default_account_name ? String(r.default_account_name) : null,
+      campaignMap,
+      authMode,
+      hasSecret: Boolean(r.secret_config_enc),
+      syncEnabled: Boolean(r.sync_enabled),
+      lastSyncedAt: toIso(r.last_synced_at),
+      lastError: r.last_error ? String(r.last_error) : null,
+      createdAt: toIso(r.created_at) || new Date().toISOString(),
+      updatedAt: toIso(r.updated_at) || new Date().toISOString(),
+      secretConfig,
+    };
+  }
+
+  async listBudgetSheets(workspaceId?: string): Promise<BudgetSheetSummary[]> {
+    const ws = workspaceId || DEFAULT_WORKSPACE_ID;
+    const res = await this.db.query<Record<string, unknown>>(
+      `SELECT id, workspace_id, name, spreadsheet_id, sheet_tab, daily_upload_tab, default_source,
+              default_account_name, campaign_map_json, auth_mode, (secret_config_enc IS NOT NULL) AS secret_config_enc,
+              sync_enabled, last_synced_at, last_error, created_at, updated_at
+       FROM budget_sheets
+       WHERE workspace_id = $1
+       ORDER BY created_at DESC`,
+      [ws]
+    );
+    return res.rows.map((r) => {
+      const { secretConfig: _omit, ...summary } = this.mapBudgetSheetRow(r, false);
+      return summary;
+    });
+  }
+
+  async listStoredBudgetSheets(workspaceId?: string, enabledOnly = false): Promise<StoredBudgetSheet[]> {
+    const params: unknown[] = [];
+    const where: string[] = [];
+    if (workspaceId) {
+      params.push(workspaceId);
+      where.push(`workspace_id = $${params.length}`);
+    }
+    if (enabledOnly) {
+      where.push('sync_enabled = TRUE');
+    }
+    const sql = `SELECT * FROM budget_sheets ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC`;
+    const res = await this.db.query<Record<string, unknown>>(sql, params);
+    return res.rows.map((r) => this.mapBudgetSheetRow(r, true));
+  }
+
+  async getBudgetSheetById(id: string, workspaceId?: string): Promise<StoredBudgetSheet | null> {
+    const ws = workspaceId || DEFAULT_WORKSPACE_ID;
+    const res = await this.db.query<Record<string, unknown>>(
+      'SELECT * FROM budget_sheets WHERE id = $1 AND workspace_id = $2',
+      [id, ws]
+    );
+    return res.rows[0] ? this.mapBudgetSheetRow(res.rows[0], true) : null;
+  }
+
+  async upsertBudgetSheet(input: {
+    id?: string;
+    workspaceId?: string;
+    name: string;
+    spreadsheetId: string;
+    sheetTab: string;
+    dailyUploadTab?: string | null;
+    defaultSource?: ConnectorId;
+    defaultAccountName?: string | null;
+    campaignMap?: BudgetSheetSummary['campaignMap'];
+    authMode?: BudgetSheetAuthMode;
+    secretConfig?: Record<string, unknown>;
+    syncEnabled?: boolean;
+  }): Promise<StoredBudgetSheet> {
+    const ws = input.workspaceId || DEFAULT_WORKSPACE_ID;
+    const id = input.id?.trim() || createId('bsh');
+    const existing = input.id ? await this.getBudgetSheetById(input.id, ws) : null;
+    const mergedSecrets =
+      input.secretConfig !== undefined
+        ? Object.keys(input.secretConfig).length > 0
+          ? input.secretConfig
+          : null
+        : existing && existing.hasSecret
+        ? existing.secretConfig
+        : null;
+    const secretEnc = mergedSecrets ? encryptJson(mergedSecrets, this.encryptionKey) : null;
+    const campaignMapJson = JSON.stringify(input.campaignMap ?? existing?.campaignMap ?? {});
+    const authMode = input.authMode || existing?.authMode || 'service_account';
+    const defaultSource = input.defaultSource || existing?.defaultSource || 'google_ads';
+    const syncEnabled = input.syncEnabled !== undefined ? input.syncEnabled : existing?.syncEnabled ?? true;
+
+    await this.db.query(
+      `INSERT INTO budget_sheets (
+         id, workspace_id, name, spreadsheet_id, sheet_tab, daily_upload_tab, default_source,
+         default_account_name, campaign_map_json, auth_mode, secret_config_enc, sync_enabled, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         spreadsheet_id = EXCLUDED.spreadsheet_id,
+         sheet_tab = EXCLUDED.sheet_tab,
+         daily_upload_tab = EXCLUDED.daily_upload_tab,
+         default_source = EXCLUDED.default_source,
+         default_account_name = EXCLUDED.default_account_name,
+         campaign_map_json = EXCLUDED.campaign_map_json,
+         auth_mode = EXCLUDED.auth_mode,
+         secret_config_enc = EXCLUDED.secret_config_enc,
+         sync_enabled = EXCLUDED.sync_enabled,
+         updated_at = NOW()
+       WHERE budget_sheets.workspace_id = EXCLUDED.workspace_id`,
+      [
+        id,
+        ws,
+        input.name.trim(),
+        input.spreadsheetId.trim(),
+        input.sheetTab.trim(),
+        input.dailyUploadTab?.trim() || null,
+        defaultSource,
+        input.defaultAccountName?.trim() || null,
+        campaignMapJson,
+        authMode,
+        secretEnc,
+        syncEnabled,
+      ]
+    );
+    const saved = await this.getBudgetSheetById(id, ws);
+    if (!saved) throw new Error('Failed to persist budget sheet configuration');
+    return saved;
+  }
+
+  async markBudgetSheetSync(
+    id: string,
+    update: { status: 'success' | 'error'; lastError: string | null }
+  ): Promise<void> {
+    if (update.status === 'success') {
+      await this.db.query(
+        'UPDATE budget_sheets SET last_synced_at = NOW(), last_error = NULL, updated_at = NOW() WHERE id = $1',
+        [id]
+      );
+    } else {
+      await this.db.query(
+        'UPDATE budget_sheets SET last_error = $2, updated_at = NOW() WHERE id = $1',
+        [id, update.lastError]
+      );
+    }
+  }
+
+  async deleteBudgetSheet(id: string, workspaceId?: string): Promise<boolean> {
+    const ws = workspaceId || DEFAULT_WORKSPACE_ID;
+    const res = await this.db.query(
+      'DELETE FROM budget_sheets WHERE id = $1 AND workspace_id = $2',
+      [id, ws]
+    );
+    return (res.rowCount || 0) > 0;
+  }
+
+  async upsertCampaignBudgets(workspaceId: string, rows: NormalizedBudgetRow[]): Promise<number> {
+    if (!rows.length) return 0;
+    const ws = workspaceId || DEFAULT_WORKSPACE_ID;
+    let count = 0;
+    for (const r of rows) {
+      const id = createId('cbd');
+      const month = String(r.month || '').trim();
+      const rawJson = JSON.stringify(r.raw || {});
+      await this.db.query(
+        `INSERT INTO campaign_budgets (
+           id, workspace_id, source, account_id, account_name, campaign, sheet_name, month,
+           monthly_budget, sheet_daily_upload, platform_daily_budget, currency, channel_type,
+           is_active, ends_after_month, budget_source, raw_json, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,NOW())
+         ON CONFLICT (workspace_id, source, campaign, month) DO UPDATE SET
+           account_id = COALESCE(NULLIF(EXCLUDED.account_id, ''), campaign_budgets.account_id),
+           account_name = COALESCE(NULLIF(EXCLUDED.account_name, ''), campaign_budgets.account_name),
+           sheet_name = COALESCE(EXCLUDED.sheet_name, campaign_budgets.sheet_name),
+           monthly_budget = CASE
+             WHEN EXCLUDED.budget_source = 'google_ads_api' THEN campaign_budgets.monthly_budget
+             ELSE EXCLUDED.monthly_budget
+           END,
+           sheet_daily_upload = CASE
+             WHEN EXCLUDED.budget_source = 'google_ads_api' THEN campaign_budgets.sheet_daily_upload
+             ELSE EXCLUDED.sheet_daily_upload
+           END,
+           platform_daily_budget = COALESCE(EXCLUDED.platform_daily_budget, campaign_budgets.platform_daily_budget),
+           currency = COALESCE(NULLIF(EXCLUDED.currency, ''), campaign_budgets.currency),
+           channel_type = COALESCE(EXCLUDED.channel_type, campaign_budgets.channel_type),
+           is_active = EXCLUDED.is_active,
+           ends_after_month = CASE
+             WHEN EXCLUDED.budget_source = 'google_ads_api' THEN campaign_budgets.ends_after_month
+             ELSE EXCLUDED.ends_after_month
+           END,
+           budget_source = CASE
+             WHEN campaign_budgets.budget_source <> EXCLUDED.budget_source THEN 'merged'
+             ELSE EXCLUDED.budget_source
+           END,
+           raw_json = EXCLUDED.raw_json,
+           updated_at = NOW()`,
+        [
+          id,
+          ws,
+          r.source,
+          r.accountId || '',
+          r.accountName || '',
+          r.campaign,
+          r.sheetName ?? null,
+          month,
+          Number(r.monthlyBudget ?? 0),
+          Number(r.sheetDailyUpload ?? 0),
+          r.platformDailyBudget === undefined ? null : r.platformDailyBudget,
+          r.currency || 'USD',
+          r.channelType ?? null,
+          r.isActive !== undefined ? r.isActive : true,
+          r.endsAfterMonth ?? null,
+          r.budgetSource,
+          rawJson,
+        ]
+      );
+      count++;
+    }
+    return count;
+  }
+
+  async queryBudgets(params: {
+    workspaceId?: string;
+    month?: string;
+    sources?: string[];
+    accountNames?: string[];
+  }): Promise<BudgetQueryResponse> {
+    const ws = params.workspaceId || DEFAULT_WORKSPACE_ID;
+
+    const [monthsRes, sheetsRes] = await Promise.all([
+      this.db.query<{ month: string }>(
+        `SELECT DISTINCT month FROM campaign_budgets
+         WHERE workspace_id = $1 AND month <> ''
+         ORDER BY month ASC`,
+        [ws]
+      ),
+      this.db.query<Record<string, unknown>>(
+        `SELECT id, name, spreadsheet_id, sheet_tab, daily_upload_tab, last_synced_at, last_error
+         FROM budget_sheets
+         WHERE workspace_id = $1
+         ORDER BY created_at DESC`,
+        [ws]
+      ),
+    ]);
+
+    const months = monthsRes.rows.map((r) => String(r.month));
+    const currentYm = new Date().toISOString().slice(0, 7);
+    const selectedMonth =
+      params.month && /^\d{4}-\d{2}$/.test(params.month)
+        ? params.month
+        : months.includes(currentYm)
+        ? currentYm
+        : months[months.length - 1] || currentYm;
+
+    const where: string[] = ['workspace_id = $1'];
+    const sqlParams: unknown[] = [ws];
+
+    if (params.sources && params.sources.length > 0) {
+      sqlParams.push(params.sources);
+      where.push(`source = ANY($${sqlParams.length})`);
+    }
+    if (params.accountNames && params.accountNames.length > 0) {
+      const lowered = params.accountNames.map((a) => a.toLowerCase());
+      sqlParams.push(lowered);
+      where.push(
+        `(account_name = '' OR LOWER(account_name) = ANY($${sqlParams.length}) OR LOWER(account_id) = ANY($${sqlParams.length}))`
+      );
+    }
+
+    const monthlyParams = [...sqlParams, selectedMonth];
+    const [monthlyRes, platformRes] = await Promise.all([
+      this.db.query<Record<string, unknown>>(
+        `SELECT * FROM campaign_budgets
+         WHERE ${where.join(' AND ')} AND month = $${monthlyParams.length}
+         ORDER BY monthly_budget DESC, campaign ASC`,
+        monthlyParams
+      ),
+      this.db.query<Record<string, unknown>>(
+        `SELECT source, account_id, account_name, campaign, platform_daily_budget, currency, channel_type, is_active, updated_at
+         FROM campaign_budgets
+         WHERE ${where.join(' AND ')} AND month = ''`,
+        sqlParams
+      ),
+    ]);
+
+    const platformMap = new Map<string, Record<string, unknown>>();
+    for (const p of platformRes.rows) {
+      platformMap.set(`${String(p.source)}|${String(p.campaign)}`, p);
+    }
+
+    let lastSyncedAt: string | null = null;
+    const sheets = sheetsRes.rows.map((s) => {
+      const ts = toIso(s.last_synced_at);
+      if (ts && (!lastSyncedAt || ts > lastSyncedAt)) lastSyncedAt = ts;
+      return {
+        id: String(s.id),
+        name: String(s.name),
+        spreadsheetId: String(s.spreadsheet_id),
+        sheetTab: String(s.sheet_tab),
+        dailyUploadTab: s.daily_upload_tab ? String(s.daily_upload_tab) : null,
+        lastSyncedAt: ts,
+        lastError: s.last_error ? String(s.last_error) : null,
+      };
+    });
+
+    const rows = monthlyRes.rows.map((r) => {
+      const src = String(r.source);
+      const camp = String(r.campaign);
+      const plat = platformMap.get(`${src}|${camp}`);
+      const upd = toIso(r.updated_at) || new Date().toISOString();
+      if (!lastSyncedAt || upd > lastSyncedAt) lastSyncedAt = upd;
+      const platDailyRaw = r.platform_daily_budget ?? plat?.platform_daily_budget;
+      const rawObj =
+        r.raw_json && typeof r.raw_json === 'object'
+          ? (r.raw_json as Record<string, unknown>)
+          : typeof r.raw_json === 'string'
+          ? (JSON.parse(r.raw_json) as Record<string, unknown>)
+          : {};
+      return {
+        source: src,
+        accountId: String(r.account_id || plat?.account_id || ''),
+        accountName: String(r.account_name || plat?.account_name || ''),
+        campaign: camp,
+        sheetName: r.sheet_name ? String(r.sheet_name) : null,
+        month: String(r.month),
+        monthlyBudget: Number(r.monthly_budget || 0),
+        sheetDailyUpload: Number(r.sheet_daily_upload || 0),
+        platformDailyBudget: platDailyRaw !== null && platDailyRaw !== undefined ? Number(platDailyRaw) : null,
+        currency: String(r.currency || plat?.currency || 'USD'),
+        channelType: r.channel_type ? String(r.channel_type) : plat?.channel_type ? String(plat.channel_type) : null,
+        isActive: Boolean(r.is_active),
+        endsAfterMonth: r.ends_after_month ? String(r.ends_after_month) : null,
+        budgetSource: plat && r.budget_source === 'google_sheet' ? 'merged' : String(r.budget_source || 'google_sheet'),
+        raw: rawObj,
+        updatedAt: upd,
+      };
+    });
+
+    // If no monthly rows exist yet, still return live platform daily budgets (e.g. Google Ads API)
+    if (rows.length === 0 && platformRes.rows.length > 0) {
+      for (const p of platformRes.rows) {
+        const upd = toIso(p.updated_at) || new Date().toISOString();
+        if (!lastSyncedAt || upd > lastSyncedAt) lastSyncedAt = upd;
+        rows.push({
+          source: String(p.source),
+          accountId: String(p.account_id || ''),
+          accountName: String(p.account_name || ''),
+          campaign: String(p.campaign),
+          sheetName: null,
+          month: '',
+          monthlyBudget: 0,
+          sheetDailyUpload: 0,
+          platformDailyBudget: p.platform_daily_budget !== null && p.platform_daily_budget !== undefined ? Number(p.platform_daily_budget) : null,
+          currency: String(p.currency || 'USD'),
+          channelType: p.channel_type ? String(p.channel_type) : null,
+          isActive: Boolean(p.is_active),
+          endsAfterMonth: null,
+          budgetSource: 'google_ads_api',
+          raw: {},
+          updatedAt: upd,
+        });
+      }
+    }
+
+    return {
+      months,
+      selectedMonth,
+      lastSyncedAt,
+      sheets,
+      rows,
     };
   }
 }

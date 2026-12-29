@@ -893,3 +893,75 @@ export interface SuperAdminOverviewData {
   users: SuperAdminUserRow[];
 }
 
+export type BudgetSheetAuthMode = 'service_account' | 'oauth' | 'public_csv';
+
+export interface NormalizedBudgetRow {
+  source: ConnectorId;
+  accountId?: string;
+  accountName?: string;
+  campaign: string;
+  sheetName?: string;
+  /** YYYY-MM for monthly sheet budgets, '' for platform-only daily budget snapshots */
+  month: string;
+  monthlyBudget?: number;
+  sheetDailyUpload?: number;
+  platformDailyBudget?: number | null;
+  currency?: string;
+  channelType?: string;
+  isActive?: boolean;
+  endsAfterMonth?: string | null;
+  budgetSource: 'google_sheet' | 'google_ads_api' | 'merged';
+  raw?: Record<string, unknown>;
+}
+
+export interface BudgetSheetSummary {
+  id: string;
+  workspaceId: string;
+  name: string;
+  spreadsheetId: string;
+  sheetTab: string;
+  dailyUploadTab: string | null;
+  defaultSource: ConnectorId;
+  defaultAccountName: string | null;
+  campaignMap: Record<string, string | { campaign: string; source?: ConnectorId; channelType?: string }>;
+  authMode: BudgetSheetAuthMode;
+  hasSecret: boolean;
+  syncEnabled: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetQueryResponse {
+  months: string[];
+  selectedMonth: string;
+  lastSyncedAt: string | null;
+  sheets: Array<{
+    id: string;
+    name: string;
+    spreadsheetId: string;
+    sheetTab: string;
+    dailyUploadTab: string | null;
+    lastSyncedAt: string | null;
+    lastError: string | null;
+  }>;
+  rows: Array<{
+    source: string;
+    accountId: string;
+    accountName: string;
+    campaign: string;
+    sheetName: string | null;
+    month: string;
+    monthlyBudget: number;
+    sheetDailyUpload: number;
+    platformDailyBudget: number | null;
+    currency: string;
+    channelType: string | null;
+    isActive: boolean;
+    endsAfterMonth: string | null;
+    budgetSource: string;
+    raw: Record<string, unknown>;
+    updatedAt: string;
+  }>;
+}

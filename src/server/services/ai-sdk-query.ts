@@ -1068,6 +1068,16 @@ export async function executeAiSdkQuery(
     );
   }
 
+  if (req.action === 'budgets') {
+    const month = typeof req.month === 'string' && /^\d{4}-\d{2}$/.test(req.month) ? req.month : undefined;
+    return (await repo.queryBudgets({
+      workspaceId,
+      month,
+      sources,
+      accountNames: accounts,
+    })) as unknown as Record<string, unknown>;
+  }
+
   return req.action === 'breakdowns'
     ? executeBreakdowns(qs, req, { workspaceId, sources, accounts, clients, campaign, dateFrom, dateTo })
     : executeQuery(qs, req, { workspaceId, sources, accounts, clients, campaign, dateFrom, dateTo, reportingCurrency });

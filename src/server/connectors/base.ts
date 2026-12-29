@@ -1,6 +1,7 @@
 import type {
   ConnectorId,
   NormalizedBreakdownRow,
+  NormalizedBudgetRow,
   NormalizedCommerceOrder,
   NormalizedMetricRow,
   NormalizedPeriodRollup,
@@ -22,6 +23,7 @@ export interface ConnectorSyncResult {
   /** `rows` is everything the connection has for the synced dates, so older rows on those dates are stale. */
   replacesDateRange?: boolean;
   breakdowns?: NormalizedBreakdownRow[];
+  budgets?: NormalizedBudgetRow[];
   periodRollups?: NormalizedPeriodRollup[];
   orders?: NormalizedCommerceOrder[];
   updatedCredentials?: Record<string, unknown>;

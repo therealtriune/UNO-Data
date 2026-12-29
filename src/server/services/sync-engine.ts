@@ -569,6 +569,9 @@ export class SyncEngine {
       if (result.orders && result.orders.length > 0) {
         await this.repo.upsertCommerceOrders(result.orders);
       }
+      if (result.budgets && result.budgets.length > 0) {
+        await this.repo.upsertCampaignBudgets(conn.workspaceId, result.budgets);
+      }
       const durationMs = Date.now() - startMs;
 
       await this.repo.updateConnectionStatus(conn.id, 'connected', {

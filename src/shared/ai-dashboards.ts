@@ -178,10 +178,11 @@ export interface AiDashboardVersion {
 }
 
 export interface AiSdkQueryRequest {
-  action: 'meta' | 'summary' | 'query' | 'breakdowns' | 'reportData' | 'attribution' | 'creativeFatigue';
+  action: 'meta' | 'summary' | 'query' | 'breakdowns' | 'reportData' | 'attribution' | 'creativeFatigue' | 'budgets';
   datePreset?: string;
   dateFrom?: string;
   dateTo?: string;
+  month?: string;
   compareMode?: 'previous_period' | 'weekdays_matched' | 'none';
   campaign?: string;
   sources?: string[];

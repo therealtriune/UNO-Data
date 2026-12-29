@@ -1,4 +1,4 @@
-import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedBudgetRow, NormalizedMetricRow } from '../../shared/types.js';
 import { refreshGoogleOAuthToken } from '../destinations/google-auth.js';
 import {
   type ConnectorAdapter,
@@ -494,6 +494,69 @@ export const googleAdsConnector: ConnectorAdapter = {
       }
     }
 
-    return { rows, breakdowns };
+    // Sync live configured campaign daily budgets (campaign_budget.amount_micros) separately
+    // so paused/$0-spend campaigns are captured and permission/API quirks never break metrics sync.
+    const budgets: NormalizedBudgetRow[] = [];
+    try {
+      const budgetGaql = `
+        SELECT
+          customer.id,
+          customer.descriptive_name,
+          customer.currency_code,
+          campaign.id,
+          campaign.name,
+          campaign.status,
+          campaign.advertising_channel_type,
+          campaign_budget.amount_micros,
+          campaign_budget.explicitly_shared
+        FROM campaign
+        WHERE campaign.status != 'REMOVED'
+      `.trim();
+      const budgetChunks = await fetchJsonWithRetry<Array<{ results?: Array<Record<string, unknown>> }>>(
+        `${GOOGLE_ADS_API}/customers/${customerId}/googleAds:searchStream`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ query: budgetGaql }),
+        }
+      );
+      const seenBudgetCamps = new Set<string>();
+      for (const chunk of Array.isArray(budgetChunks) ? budgetChunks : []) {
+        for (const entry of chunk.results || []) {
+          const customer = (entry.customer || {}) as Record<string, unknown>;
+          const campaign = (entry.campaign || {}) as Record<string, unknown>;
+          const cb = (entry.campaignBudget || {}) as Record<string, unknown>;
+          const campName = String(campaign.name || '').trim();
+          if (!campName || seenBudgetCamps.has(campName)) continue;
+          seenBudgetCamps.add(campName);
+          const micros = Number(cb.amountMicros || 0);
+          const dailyBudget = Number.isFinite(micros) && micros > 0 ? Number((micros / 1_000_000).toFixed(2)) : 0;
+          const channelTypeRaw = String(campaign.advertisingChannelType || '');
+          const status = String(campaign.status || '');
+          budgets.push({
+            source: 'google_ads',
+            accountId: String(customer.id || customerId),
+            accountName: String(connection.accountName || customer.descriptiveName || customerId),
+            campaign: campName,
+            month: '',
+            platformDailyBudget: dailyBudget,
+            currency: String(customer.currencyCode || connection.currency || 'USD'),
+            channelType: CHANNEL_MAP[channelTypeRaw] || channelTypeRaw || 'Paid Search',
+            isActive: status === 'ENABLED',
+            budgetSource: 'google_ads_api',
+            raw: {
+              campaignId: String(campaign.id || ''),
+              status,
+              advertisingChannelType: channelTypeRaw,
+              explicitlyShared: Boolean(cb.explicitlyShared),
+            },
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[google_ads] Campaign budget sync skipped:', err instanceof Error ? err.message : String(err));
+    }
+
+    return { rows, breakdowns, budgets };
   },
 };

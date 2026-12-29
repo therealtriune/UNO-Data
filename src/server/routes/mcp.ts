@@ -7,7 +7,7 @@ import {
   type DashboardLayoutMode,
 } from '../../shared/dashboards.js';
 import { FIELD_CATALOG, resolveDateRange } from '../../shared/fields.js';
-import type { DatePreset } from '../../shared/types.js';
+import type { ConnectorId, DatePreset, NormalizedBudgetRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
 import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
@@ -21,6 +21,7 @@ import {
 } from '../services/api-key-auth.js';
 import { AnomalyAndMmmService } from '../services/anomaly-service.js';
 import { AttributionService } from '../services/attribution-service.js';
+import { syncBudgetSheet } from '../services/budget-sync-service.js';
 import { QueryService } from '../services/query-service.js';
 import type { SyncEngine } from '../services/sync-engine.js';
 
@@ -251,6 +252,100 @@ const MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: 'get_budgets',
+    description:
+      'Query monthly campaign budgets synced from Google Sheets merged with live platform daily budgets (e.g. Google Ads campaign_budget.amount_micros) for a given YYYY-MM month.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        month: { type: 'string', description: 'Optional month in YYYY-MM format (defaults to current month or latest synced month).' },
+        sources: { type: 'array', items: { type: 'string' }, description: 'Optional source filter (e.g. ["google_ads"]).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_budget_sheets',
+    description: 'List configured Google Sheet budget sources for the current workspace (secrets redacted).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'upsert_budget_sheet',
+    description:
+      'Create or update a Google Sheet budget sync configuration (supports service_account, oauth, or public_csv) and optionally trigger an immediate sync.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Optional existing budget sheet ID to update.' },
+        name: { type: 'string', description: 'Human-readable name for the budget sheet.' },
+        spreadsheet_id: { type: 'string', description: 'Google Spreadsheet ID from the sheet URL.' },
+        sheet_tab: { type: 'string', description: 'Exact tab name containing monthly budget columns (e.g. "USC Keck Recommended Budgets FY27").' },
+        daily_upload_tab: { type: 'string', description: 'Optional tab name for daily budget uploads (e.g. "Daily Budget (Upload)").' },
+        default_source: { type: 'string', description: 'Default connector source (default: google_ads).' },
+        default_account_name: { type: 'string', description: 'Optional account name to scope these budgets to.' },
+        campaign_map: { type: 'object', description: 'Optional map of sheet campaign names to platform campaign slugs (or { campaign, source, channelType }).' },
+        auth_mode: { type: 'string', enum: ['service_account', 'oauth', 'public_csv'], description: 'Auth method used to read the Google Sheet.' },
+        secret_config: { type: 'object', description: 'Optional credentials ({ serviceAccountJson } or { refreshToken }). Stored encrypted at rest.' },
+        sync_enabled: { type: 'boolean', description: 'Whether daily scheduled sync is enabled (default: true).' },
+        sync_now: { type: 'boolean', description: 'Run an immediate sync after saving (default: false).' },
+      },
+      required: ['name', 'spreadsheet_id', 'sheet_tab'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'sync_budget_sheet',
+    description: 'Trigger an immediate sync for a configured Google Sheet budget source by ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Budget sheet ID returned by list_budget_sheets / upsert_budget_sheet.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'upsert_budget_rows',
+    description: 'Upsert normalized monthly or daily campaign budget rows directly into the workspace campaign_budgets table.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rows: {
+          type: 'array',
+          description: 'Normalized budget rows to upsert.',
+          items: {
+            type: 'object',
+            properties: {
+              source: { type: 'string' },
+              accountId: { type: 'string' },
+              accountName: { type: 'string' },
+              campaign: { type: 'string' },
+              sheetName: { type: 'string' },
+              month: { type: 'string', description: 'YYYY-MM or empty string for platform daily snapshot.' },
+              monthlyBudget: { type: 'number' },
+              sheetDailyUpload: { type: 'number' },
+              platformDailyBudget: { type: 'number' },
+              currency: { type: 'string' },
+              channelType: { type: 'string' },
+              isActive: { type: 'boolean' },
+              endsAfterMonth: { type: 'string' },
+              budgetSource: { type: 'string', enum: ['google_sheet', 'google_ads_api', 'merged'] },
+              raw: { type: 'object' },
+            },
+            required: ['source', 'campaign', 'month'],
+          },
+        },
+      },
+      required: ['rows'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'get_attribution_summary',
     description:
       'Get Attribution Lite executive summary: MER, aMER (new-customer MER), blended CAC & nCAC, new vs. returning customer split, Platform-Reported vs. Verified first-party commerce revenue over-reporting gap, and channel/campaign UTM & Click-ID reconciliation.',
@@ -402,6 +497,8 @@ const TOOL_REQUIRED_PERMISSION: Record<string, RequiredPermission> = {
   query_metrics: 'metrics:read',
   query_breakdowns: 'metrics:read',
   list_supported_connectors: 'metrics:read',
+  get_budgets: 'metrics:read',
+  list_budget_sheets: 'metrics:read',
   get_attribution_summary: 'metrics:read',
   get_creative_fatigue: 'metrics:read',
   get_anomalies_and_pacing: 'metrics:read',
@@ -410,6 +507,9 @@ const TOOL_REQUIRED_PERMISSION: Record<string, RequiredPermission> = {
   get_dashboard_summary: 'dashboards:read',
   upsert_ai_dashboard: 'dashboards:write',
   trigger_sync: 'sync:write',
+  upsert_budget_sheet: 'sync:write',
+  sync_budget_sheet: 'sync:write',
+  upsert_budget_rows: 'sync:write',
 };
 
 class McpPermissionError extends Error {
@@ -1009,6 +1109,103 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
             supportsToken: c.supportsToken,
           })),
         };
+      }
+
+      case 'get_budgets': {
+        const month =
+          typeof args.month === 'string' && /^\d{4}-\d{2}$/.test(args.month)
+            ? args.month
+            : undefined;
+        const sources = Array.isArray(args.sources)
+          ? args.sources.map((s) => String(s || '').trim()).filter(Boolean)
+          : undefined;
+        return repo.queryBudgets({
+          workspaceId: key.workspaceId,
+          month,
+          sources,
+          accountNames: key.allowedAccounts && key.allowedAccounts.length > 0 ? key.allowedAccounts : undefined,
+        });
+      }
+
+      case 'list_budget_sheets': {
+        const sheets = await repo.listBudgetSheets(key.workspaceId);
+        return { count: sheets.length, sheets };
+      }
+
+      case 'upsert_budget_sheet': {
+        const name = typeof args.name === 'string' ? args.name.trim() : '';
+        const spreadsheetId = typeof args.spreadsheet_id === 'string' ? args.spreadsheet_id.trim() : '';
+        const sheetTab = typeof args.sheet_tab === 'string' ? args.sheet_tab.trim() : '';
+        if (!name || !spreadsheetId || !sheetTab) {
+          throw new Error('name, spreadsheet_id, and sheet_tab are required.');
+        }
+        const saved = await repo.upsertBudgetSheet({
+          id: typeof args.id === 'string' ? args.id.trim() : undefined,
+          workspaceId: key.workspaceId,
+          name,
+          spreadsheetId,
+          sheetTab,
+          dailyUploadTab: typeof args.daily_upload_tab === 'string' ? args.daily_upload_tab.trim() : null,
+          defaultSource: (typeof args.default_source === 'string' ? args.default_source.trim() : 'google_ads') as ConnectorId,
+          defaultAccountName: typeof args.default_account_name === 'string' ? args.default_account_name.trim() : null,
+          campaignMap:
+            args.campaign_map && typeof args.campaign_map === 'object' && !Array.isArray(args.campaign_map)
+              ? (args.campaign_map as Record<string, string | { campaign: string; source?: ConnectorId; channelType?: string }>)
+              : undefined,
+          authMode:
+            args.auth_mode === 'oauth' || args.auth_mode === 'public_csv' || args.auth_mode === 'service_account'
+              ? args.auth_mode
+              : undefined,
+          secretConfig:
+            args.secret_config && typeof args.secret_config === 'object' && !Array.isArray(args.secret_config)
+              ? (args.secret_config as Record<string, unknown>)
+              : undefined,
+          syncEnabled: typeof args.sync_enabled === 'boolean' ? args.sync_enabled : undefined,
+        });
+        let syncResult: { rowsUpserted: number; months: string[] } | null = null;
+        if (args.sync_now === true) {
+          syncResult = await syncBudgetSheet(repo, config, saved);
+        }
+        const { secretConfig: _omit, ...summary } = saved;
+        return { sheet: summary, syncResult };
+      }
+
+      case 'sync_budget_sheet': {
+        const id = typeof args.id === 'string' ? args.id.trim() : '';
+        if (!id) throw new Error('id is required.');
+        const sheet = await repo.getBudgetSheetById(id, key.workspaceId);
+        if (!sheet) throw new Error(`Budget sheet "${id}" not found.`);
+        const res = await syncBudgetSheet(repo, config, sheet);
+        return { ok: true, id: sheet.id, ...res };
+      }
+
+      case 'upsert_budget_rows': {
+        const rawRows = Array.isArray(args.rows) ? args.rows : [];
+        if (rawRows.length === 0) throw new Error('rows must be a non-empty array.');
+        const normalized: NormalizedBudgetRow[] = rawRows
+          .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+          .map((r) => ({
+            source: String(r.source || 'google_ads') as ConnectorId,
+            accountId: r.accountId ? String(r.accountId) : '',
+            accountName: r.accountName ? String(r.accountName) : '',
+            campaign: String(r.campaign || '').trim(),
+            sheetName: r.sheetName ? String(r.sheetName) : undefined,
+            month: String(r.month ?? '').trim(),
+            monthlyBudget: Number(r.monthlyBudget ?? 0),
+            sheetDailyUpload: Number(r.sheetDailyUpload ?? 0),
+            platformDailyBudget: r.platformDailyBudget === undefined ? undefined : Number(r.platformDailyBudget),
+            currency: r.currency ? String(r.currency) : 'USD',
+            channelType: r.channelType ? String(r.channelType) : undefined,
+            isActive: r.isActive !== undefined ? Boolean(r.isActive) : true,
+            endsAfterMonth: typeof r.endsAfterMonth === 'string' ? r.endsAfterMonth : null,
+            budgetSource: (r.budgetSource === 'google_ads_api' || r.budgetSource === 'merged'
+              ? r.budgetSource
+              : 'google_sheet') as NormalizedBudgetRow['budgetSource'],
+            raw: r.raw && typeof r.raw === 'object' ? (r.raw as Record<string, unknown>) : {},
+          }))
+          .filter((r) => Boolean(r.campaign));
+        const upserted = await repo.upsertCampaignBudgets(key.workspaceId, normalized);
+        return { ok: true, upserted };
       }
 
       default:
