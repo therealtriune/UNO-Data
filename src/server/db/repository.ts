@@ -1188,6 +1188,19 @@ export class Repository {
             campaignId: r.campaignId,
           });
         }
+        // When migrating to monthly _YYYY-MM_agg buckets, also purge the legacy un-month-tagged _agg snapshot.
+        const monthlyMatch = /^(.+)_(\d{4}-\d{2})_agg$/.exec(r.campaignId);
+        if (monthlyMatch) {
+          const legacyCampaignId = `${monthlyMatch[1]}_agg`;
+          const legacyKey = `${r.connectionId}|${r.breakdownType}|${legacyCampaignId}`;
+          if (!aggKeys.has(legacyKey)) {
+            aggKeys.set(legacyKey, {
+              connectionId: r.connectionId,
+              breakdownType: r.breakdownType,
+              campaignId: legacyCampaignId,
+            });
+          }
+        }
       }
     }
     for (const k of aggKeys.values()) {
