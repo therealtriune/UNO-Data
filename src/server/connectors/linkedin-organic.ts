@@ -1,4 +1,4 @@
-import type { NormalizedMetricRow } from '../../shared/types.js';
+import type { NormalizedBreakdownRow, NormalizedMetricRow } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import {
   type ConnectorAdapter,
@@ -415,6 +415,293 @@ export const linkedinOrganicConnector: ConnectorAdapter = {
         leads: 0,
       }));
 
-    return { rows, updatedCredentials };
+    const breakdowns: NormalizedBreakdownRow[] = [];
+    if (connection.includeBreakdowns) {
+      try {
+        interface LinkedInPostElement {
+          id?: string;
+          commentary?: string;
+          lifecycleState?: string;
+          publishedAt?: number;
+          createdAt?: number;
+          lastModifiedAt?: number;
+          reshareContext?: { parent?: string };
+          content?: {
+            media?: { id?: string; title?: string; altText?: string };
+            multiImage?: { images?: Array<{ id?: string; altText?: string }> };
+            article?: { source?: string; title?: string; description?: string; thumbnail?: string };
+            poll?: { question?: string };
+          };
+        }
+
+        const posts: LinkedInPostElement[] = [];
+        const MAX_PAGES = 3;
+        const PAGE_SIZE = 50;
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const start = page * PAGE_SIZE;
+          const postRes = await fetchJsonWithRetry<{ elements?: LinkedInPostElement[] }>(
+            `https://api.linkedin.com/rest/posts?q=author&author=${orgUrn}&count=${PAGE_SIZE}&start=${start}&sortBy=LAST_MODIFIED`,
+            { headers: linkedInHeaders(accessToken) },
+            2,
+            15_000
+          );
+          const batch = postRes.elements || [];
+          if (batch.length === 0) break;
+          let oldestInBatch = Infinity;
+          for (const p of batch) {
+            const ts = Number(p.publishedAt || p.createdAt || p.lastModifiedAt || 0);
+            if (ts > 0 && ts < oldestInBatch) oldestInBatch = ts;
+            if (p.lifecycleState && p.lifecycleState !== 'PUBLISHED') continue;
+            if (!p.id) continue;
+            // Keep posts published inside the sync window (with 7-day buffer for posts updated inside window)
+            if (ts > 0 && ts < startMs - 7 * 24 * 60 * 60 * 1000) continue;
+            posts.push(p);
+          }
+          if (batch.length < PAGE_SIZE || (oldestInBatch < startMs - 7 * 24 * 60 * 60 * 1000)) {
+            break;
+          }
+        }
+
+        // Batch-fetch per-post lifetime organic statistics via organizationalEntityShareStatistics
+        interface PostStats {
+          impressions: number;
+          reach: number;
+          clicks: number;
+          likes: number;
+          comments: number;
+          shares: number;
+        }
+        const statsByUrn = new Map<string, PostStats>();
+        const shareUrns = posts.map((p) => String(p.id || '')).filter((id) => id.startsWith('urn:li:share:'));
+        const ugcUrns = posts.map((p) => String(p.id || '')).filter((id) => id.startsWith('urn:li:ugcPost:'));
+
+        interface ShareStatEl {
+          share?: string;
+          ugcPost?: string;
+          totalShareStatistics?: {
+            impressionCount?: number;
+            uniqueImpressionsCount?: number;
+            uniqueImpressionsCounts?: number;
+            clickCount?: number;
+            likeCount?: number;
+            commentCount?: number;
+            shareCount?: number;
+          };
+        }
+
+        const ingestStatElements = (elements: ShareStatEl[] | undefined) => {
+          for (const el of elements || []) {
+            const urn = String(el.share || el.ugcPost || '').trim();
+            if (!urn) continue;
+            const s = el.totalShareStatistics || {};
+            statsByUrn.set(urn, {
+              impressions: Math.max(0, Math.round(Number(s.impressionCount || 0))),
+              reach: Math.max(0, Math.round(Number(s.uniqueImpressionsCount ?? s.uniqueImpressionsCounts ?? 0))),
+              clicks: Math.max(0, Math.round(Number(s.clickCount || 0))),
+              likes: Math.max(0, Math.round(Number(s.likeCount || 0))),
+              comments: Math.max(0, Math.round(Number(s.commentCount || 0))),
+              shares: Math.max(0, Math.round(Number(s.shareCount || 0))),
+            });
+          }
+        };
+
+        const STAT_CHUNK = 20;
+        for (let i = 0; i < shareUrns.length; i += STAT_CHUNK) {
+          const chunk = shareUrns.slice(i, i + STAT_CHUNK);
+          try {
+            const listParam = chunk.map((u) => encodeURIComponent(u)).join(',');
+            const statRes = await fetchJsonWithRetry<{ elements?: ShareStatEl[] }>(
+              `https://api.linkedin.com/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${orgUrn}&shares=List(${listParam})`,
+              { headers: linkedInHeaders(accessToken) },
+              2,
+              15_000
+            );
+            ingestStatElements(statRes.elements);
+          } catch (err) {
+            console.warn(
+              '[linkedin_organic] Per-share stats chunk skipped:',
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
+
+        for (let i = 0; i < ugcUrns.length; i += STAT_CHUNK) {
+          const chunk = ugcUrns.slice(i, i + STAT_CHUNK);
+          try {
+            const listParam = chunk.map((u) => encodeURIComponent(u)).join(',');
+            const statRes = await fetchJsonWithRetry<{ elements?: ShareStatEl[] }>(
+              `https://api.linkedin.com/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${orgUrn}&ugcPosts=List(${listParam})`,
+              { headers: linkedInHeaders(accessToken) },
+              2,
+              15_000
+            );
+            ingestStatElements(statRes.elements);
+          } catch (err) {
+            console.warn(
+              '[linkedin_organic] Per-ugcPost stats chunk skipped:',
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
+
+        // Best-effort thumbnail hydration for image/carousel/article posts via /rest/images
+        const imageUrns = Array.from(
+          new Set(
+            posts
+              .map((p) => extractLinkedInImageUrn(p))
+              .filter((u): u is string => Boolean(u && u.startsWith('urn:li:image:')))
+          )
+        );
+        const thumbByImageUrn = new Map<string, string>();
+        const IMG_CHUNK = 25;
+        for (let i = 0; i < imageUrns.length; i += IMG_CHUNK) {
+          const chunk = imageUrns.slice(i, i + IMG_CHUNK);
+          try {
+            const listParam = chunk.map((u) => encodeURIComponent(u)).join(',');
+            const imgRes = await fetchJsonWithRetry<{
+              results?: Record<string, { downloadUrl?: string }>;
+            }>(
+              `https://api.linkedin.com/rest/images?ids=List(${listParam})`,
+              { headers: linkedInHeaders(accessToken) },
+              1,
+              10_000
+            );
+            const resultsMap = imgRes.results || {};
+            for (const [urn, info] of Object.entries(resultsMap)) {
+              if (info?.downloadUrl) {
+                thumbByImageUrn.set(urn, info.downloadUrl);
+              }
+            }
+          } catch (err) {
+            console.warn(
+              '[linkedin_organic] Post thumbnail lookup skipped:',
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
+
+        for (const p of posts) {
+          const urn = String(p.id || '').trim();
+          if (!urn) continue;
+          const ts = Number(p.publishedAt || p.createdAt || p.lastModifiedAt || endMs);
+          const postDate = msToIsoDate(ts);
+          const formatLabel = classifyLinkedInPostFormat(p);
+          const caption = extractLinkedInPostCaption(p, formatLabel);
+          const postUrl = buildLinkedInPostUrl(urn);
+          const imgUrn = extractLinkedInImageUrn(p);
+          const thumbnailUrl = (imgUrn && thumbByImageUrn.get(imgUrn)) || '';
+          const st = statsByUrn.get(urn) || {
+            impressions: 0,
+            reach: 0,
+            clicks: 0,
+            likes: 0,
+            comments: 0,
+            shares: 0,
+          };
+          const engagements = st.clicks + st.likes + st.comments + st.shares;
+
+          breakdowns.push({
+            source: 'linkedin_organic',
+            connectionId: connection.id,
+            accountId: orgId,
+            accountName: pageName,
+            date: postDate,
+            breakdownType: 'content',
+            dimension1: caption,
+            dimension2: postUrl,
+            thumbnailUrl,
+            campaignId: `li_${orgId}_content`,
+            campaign: formatLabel,
+            currency: connection.currency || 'USD',
+            impressions: st.impressions,
+            reach: st.reach || st.impressions,
+            clicks: st.clicks,
+            engagements,
+            reactions: st.likes,
+            comments: st.comments,
+            shares: st.shares,
+            users: st.reach || st.impressions,
+            videoViews: formatLabel === 'LinkedIn Video' ? st.impressions : 0,
+          });
+        }
+      } catch (err) {
+        console.warn(
+          '[linkedin_organic] Post content breakdown skipped:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    }
+
+    return { rows, breakdowns, updatedCredentials };
   },
 };
+
+export function buildLinkedInPostUrl(postUrn: string): string {
+  const clean = String(postUrn || '').trim();
+  if (!clean) return '';
+  return `https://www.linkedin.com/feed/update/${clean}/`;
+}
+
+export function classifyLinkedInPostFormat(post: {
+  reshareContext?: { parent?: string };
+  content?: {
+    media?: { id?: string };
+    multiImage?: { images?: Array<{ id?: string }> };
+    article?: { source?: string; title?: string };
+    poll?: { question?: string };
+  };
+}): string {
+  const mediaId = String(post.content?.media?.id || '');
+  if (mediaId.startsWith('urn:li:video:')) return 'LinkedIn Video';
+  if (mediaId.startsWith('urn:li:document:')) return 'LinkedIn Document';
+  if ((post.content?.multiImage?.images?.length || 0) > 0) return 'LinkedIn Carousel';
+  if (mediaId.startsWith('urn:li:image:')) return 'LinkedIn Image';
+  if (post.content?.article) return 'LinkedIn Article';
+  if (post.content?.poll) return 'LinkedIn Poll';
+  if (post.reshareContext?.parent) return 'LinkedIn Repost';
+  return 'LinkedIn Post';
+}
+
+export function extractLinkedInImageUrn(post: {
+  content?: {
+    media?: { id?: string };
+    multiImage?: { images?: Array<{ id?: string }> };
+    article?: { thumbnail?: string };
+  };
+}): string | null {
+  const mediaId = String(post.content?.media?.id || '');
+  if (mediaId.startsWith('urn:li:image:')) return mediaId;
+  const firstMulti = String(post.content?.multiImage?.images?.[0]?.id || '');
+  if (firstMulti.startsWith('urn:li:image:')) return firstMulti;
+  const artThumb = String(post.content?.article?.thumbnail || '');
+  if (artThumb.startsWith('urn:li:image:')) return artThumb;
+  return null;
+}
+
+export function extractLinkedInPostCaption(
+  post: {
+    commentary?: string;
+    content?: {
+      media?: { title?: string; altText?: string };
+      article?: { title?: string; description?: string };
+      poll?: { question?: string };
+    };
+  },
+  fallbackLabel: string
+): string {
+  const raw =
+    post.commentary ||
+    post.content?.article?.title ||
+    post.content?.media?.title ||
+    post.content?.poll?.question ||
+    post.content?.article?.description ||
+    post.content?.media?.altText ||
+    fallbackLabel;
+  // Clean LinkedIn @[Name](urn:...) mention tokens & collapse whitespace for clean display
+  const cleaned = String(raw)
+    .replace(/@\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\{hashtag\|\\#\|([^}]+)\}/g, '#$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || fallbackLabel).slice(0, 160);
+}
