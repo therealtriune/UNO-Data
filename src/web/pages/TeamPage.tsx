@@ -4,6 +4,7 @@ import {
   Building2,
   Check,
   Copy,
+  Download,
   Fingerprint,
   History,
   KeyRound,
@@ -147,6 +148,13 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [passkeyLabel, setPasskeyLabel] = useState('');
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null);
   const [editingPasskeyLabel, setEditingPasskeyLabel] = useState('');
+
+  // Privacy & Data Rights (export & delete account) state
+  const [exportingData, setExportingData] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deleteAccountEmail, setDeleteAccountEmail] = useState('');
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Active sessions & workspace security policy + audit logs
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -1473,6 +1481,73 @@ export const TeamPage: React.FC<TeamPageProps> = ({
               )}
             </div>
           </section>
+
+          <section className="panel-elevated">
+            <div className="panel-header-rich">
+              <div className="panel-header-left">
+                <div className="panel-icon-box ink">
+                  <ShieldCheck size={17} />
+                </div>
+                <div>
+                  <h2 className="panel-title">Privacy &amp; Data Rights</h2>
+                  <p className="panel-desc">
+                    Download a JSON copy of your personal account data or permanently delete your account (CCPA/CPRA &amp; GDPR).
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="panel-body-rich" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={exportingData}
+                  onClick={async () => {
+                    setExportingData(true);
+                    try {
+                      const data = await api.exportAccountData();
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'uno-data-account-export.json';
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      URL.revokeObjectURL(url);
+                      onToast('Account data exported.', 'success');
+                      await loadAuditLogs();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to export account data', 'error');
+                    } finally {
+                      setExportingData(false);
+                    }
+                  }}
+                >
+                  <Download size={14} /> {exportingData ? 'Exporting...' : 'Export My Data (JSON)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ color: 'var(--status-err)', borderColor: 'var(--status-err)' }}
+                  onClick={() => {
+                    setDeleteAccountEmail('');
+                    setDeleteAccountPassword('');
+                    setDeleteAccountOpen(true);
+                  }}
+                >
+                  <Trash2 size={14} /> Delete My Account
+                </button>
+              </div>
+              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                View our full retention schedule and subprocessor disclosures in the{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-secondary)', fontWeight: 600 }}>
+                  Privacy Policy
+                </a>
+                .
+              </p>
+            </div>
+          </section>
         </div>
       )}
 
@@ -1723,6 +1798,98 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                   disabled={deletingWs || deleteConfirmText.trim() !== auth.activeWorkspace.name.trim()}
                 >
                   <Trash2 size={14} /> {deletingWs ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {deleteAccountOpen && auth.user && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Account">
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <h3 style={{ color: 'var(--status-err)' }}>
+                <AlertTriangle size={16} /> Delete My Account
+              </h3>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteAccountOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!auth.user) return;
+                if (deleteAccountEmail.trim().toLowerCase() !== auth.user.email.toLowerCase()) {
+                  onToast('Enter your exact account email to confirm deletion.', 'error');
+                  return;
+                }
+                setDeletingAccount(true);
+                try {
+                  await api.deleteAccount({
+                    confirmEmail: deleteAccountEmail.trim(),
+                    ...(deleteAccountPassword ? { password: deleteAccountPassword } : {}),
+                  });
+                  setDeleteAccountOpen(false);
+                  window.location.href = '/login';
+                } catch (err) {
+                  onToast(err instanceof Error ? err.message : 'Unable to delete account', 'error');
+                } finally {
+                  setDeletingAccount(false);
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 13, marginTop: 12 }}
+            >
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                This permanently deletes your user account (<strong>{auth.user.email}</strong>), all active sessions,
+                passkeys, verification tokens, and workspace memberships. Shared workspaces where you are the sole
+                owner must be transferred first.
+              </p>
+              <div className="field-group">
+                <label className="field-label" htmlFor="team-delete-acct-email">
+                  Type <strong>{auth.user.email}</strong> to confirm
+                </label>
+                <input
+                  id="team-delete-acct-email"
+                  type="email"
+                  className="input"
+                  value={deleteAccountEmail}
+                  onChange={(e) => setDeleteAccountEmail(e.target.value)}
+                  placeholder={auth.user.email}
+                  autoFocus
+                  required
+                />
+              </div>
+              {auth.user.hasPassword && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="team-delete-acct-pw">
+                    Current Password
+                  </label>
+                  <input
+                    id="team-delete-acct-pw"
+                    type="password"
+                    className="input"
+                    value={deleteAccountPassword}
+                    onChange={(e) => setDeleteAccountPassword(e.target.value)}
+                    placeholder="Enter your current password"
+                    required
+                  />
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setDeleteAccountOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ background: 'var(--status-err)', borderColor: 'var(--status-err)' }}
+                  disabled={
+                    deletingAccount ||
+                    deleteAccountEmail.trim().toLowerCase() !== auth.user.email.toLowerCase()
+                  }
+                >
+                  <Trash2 size={14} /> {deletingAccount ? 'Deleting...' : 'Delete Account Permanently'}
                 </button>
               </div>
             </form>

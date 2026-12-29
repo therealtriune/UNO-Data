@@ -162,6 +162,12 @@ export const api = {
     request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   revokeOtherSessions: () =>
     request<{ ok: boolean; revokedCount: number }>('/api/auth/sessions/revoke-others', { method: 'POST' }),
+  exportAccountData: () => request<Record<string, unknown>>('/api/auth/export'),
+  deleteAccount: (body: { confirmEmail: string; password?: string }) =>
+    request<{ ok: boolean; deleted: boolean }>('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify(body),
+    }),
   claimOwner: (body: {
     name: string;
     email: string;

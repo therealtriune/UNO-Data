@@ -1431,6 +1431,133 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
+  // Self-serve data export (CCPA/CPRA & GDPR Art. 15/20)
+  router.get('/export', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.status(400).json({ error: 'Data export requires a signed-in user account.' });
+      }
+      const user = await repo.auth.findUserById(req.auth.userId);
+      if (!user) return res.status(404).json({ error: 'User not found.' });
+
+      const workspaces = await repo.auth.listUserWorkspaces(user.id);
+      const passkeys = (await listUserPasskeys(repo.db, user.id)).map(toPasskeySummary);
+      const sessions = await repo.auth.listUserSessions(user.id, req.auth.sessionId || '');
+      const auditRes = await repo.db.query<Record<string, unknown>>(
+        `SELECT action, target_type, target_id, outcome, workspace_id, created_at
+         FROM audit_logs
+         WHERE actor_user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 500`,
+        [user.id]
+      );
+
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'auth.data_exported', {
+          metadata: { workspaceCount: workspaces.length, passkeyCount: passkeys.length },
+        })
+      );
+
+      const exportPayload = {
+        exportedAt: new Date().toISOString(),
+        schemaVersion: '1.0',
+        user: repo.auth.toPublicUser(user),
+        workspaces: workspaces.map((w) => ({
+          id: w.id,
+          name: w.name,
+          role: w.role,
+          clientScope: w.clientScope,
+          createdAt: w.createdAt,
+        })),
+        passkeys,
+        sessions: sessions.map((s) => ({
+          id: s.id,
+          activeWorkspaceId: s.activeWorkspaceId,
+          userAgent: s.userAgent,
+          ipAddress: s.ipAddress,
+          createdAt: s.createdAt,
+          lastSeenAt: s.lastSeenAt,
+          expiresAt: s.expiresAt,
+        })),
+        recentAuditEvents: auditRes.rows.map((r) => ({
+          action: String(r.action),
+          targetType: r.target_type ? String(r.target_type) : null,
+          targetId: r.target_id ? String(r.target_id) : null,
+          outcome: String(r.outcome || 'success'),
+          workspaceId: r.workspace_id ? String(r.workspace_id) : null,
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+        })),
+      };
+
+      res.setHeader('Content-Disposition', 'attachment; filename="uno-data-account-export.json"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json(exportPayload);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to export account data' });
+    }
+  });
+
+  // Self-serve account deletion (CCPA/CPRA & GDPR Art. 17)
+  router.delete('/account', requireAuth(repo, config), async (req, res) => {
+    try {
+      if (!req.auth?.userId) {
+        return res.status(400).json({ error: 'Account deletion requires a signed-in user account.' });
+      }
+      const user = await repo.auth.findUserById(req.auth.userId);
+      if (!user) return res.status(404).json({ error: 'User not found.' });
+
+      const confirmEmail = typeof req.body?.confirmEmail === 'string' ? req.body.confirmEmail.trim().toLowerCase() : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!confirmEmail || confirmEmail !== user.email.toLowerCase()) {
+        return res.status(400).json({ error: 'Enter your exact account email address to confirm permanent deletion.' });
+      }
+      if (user.passwordHash && (!password || !repo.auth.verifyUserPassword(user, password))) {
+        return res.status(401).json({ error: 'Current password is required to delete your account.' });
+      }
+
+      // Block deletion if user is the sole owner of any shared workspace with other members.
+      const soleOwnerRes = await repo.db.query<{ id: string; name: string }>(
+        `SELECT w.id, w.name
+         FROM workspaces w
+         INNER JOIN workspace_members self_m
+           ON self_m.workspace_id = w.id AND self_m.user_id = $1 AND self_m.role = 'owner'
+         WHERE (SELECT COUNT(*)::int FROM workspace_members m WHERE m.workspace_id = w.id AND m.user_id <> $1) > 0
+           AND (SELECT COUNT(*)::int FROM workspace_members m WHERE m.workspace_id = w.id AND m.role = 'owner' AND m.user_id <> $1) = 0`,
+        [user.id]
+      );
+      if (soleOwnerRes.rows.length > 0) {
+        const names = soleOwnerRes.rows.map((r) => r.name).join(', ');
+        return res.status(409).json({
+          error: `Transfer ownership of shared workspace(s) before deleting your account: ${names}.`,
+        });
+      }
+
+      // Record deletion in the append-only audit log without storing deleted user's email/IP/UA.
+      await recordAuditEvent(repo.db, {
+        workspaceId: req.auth.workspaceId,
+        actorUserId: user.id,
+        actorEmail: '[deleted]',
+        actorMode: 'user_session',
+        action: 'auth.account_deleted',
+        targetType: 'user',
+        targetId: user.id,
+        outcome: 'success',
+        ipAddress: null,
+        userAgent: null,
+      });
+
+      // Deleting from users cascades user_sessions, auth_tokens, user_passkeys, webauthn_challenges, and workspace_members.
+      // workspaces.owner_user_id and workspace_invitations.invited_by_user_id are ON DELETE SET NULL.
+      await repo.db.query('DELETE FROM users WHERE id = $1', [user.id]);
+
+      clearAuthCookies(res);
+      return res.json({ ok: true, deleted: true });
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to delete account' });
+    }
+  });
+
   router.patch('/profile', requireAuth(repo, config), async (req, res) => {
     if (!req.auth?.userId) {
       return res.status(400).json({ error: 'Profile editing requires a user account.' });

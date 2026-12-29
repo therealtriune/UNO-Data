@@ -21,6 +21,11 @@ export interface AppConfig {
     rpName?: string;
     origin?: string;
   };
+  piiHashKey?: string | null;
+  retention?: {
+    expiredAuthDays: number;
+    waitlistDays: number;
+  };
   email: {
     resendApiKey: string | null;
     fromEmail: string;
@@ -73,6 +78,11 @@ export function loadConfig(): AppConfig {
       rpId: process.env.WEBAUTHN_RP_ID?.trim() || undefined,
       rpName: process.env.WEBAUTHN_RP_NAME?.trim() || 'UNO Data',
       origin: process.env.WEBAUTHN_ORIGIN?.trim() || undefined,
+    },
+    piiHashKey: process.env.PII_HASH_KEY?.trim() || null,
+    retention: {
+      expiredAuthDays: Math.min(Math.max(Number(process.env.RETENTION_EXPIRED_AUTH_DAYS || 30), 1), 365),
+      waitlistDays: Math.min(Math.max(Number(process.env.RETENTION_WAITLIST_DAYS || 365), 30), 1825),
     },
     email: {
       resendApiKey: process.env.RESEND_API_KEY?.trim() || null,

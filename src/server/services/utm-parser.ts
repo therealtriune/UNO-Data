@@ -28,14 +28,33 @@ const CLICK_ID_KEYS: Array<{ param: string; type: string; channel: string }> = [
   { param: 'rdt_cid', type: 'rdt_cid', channel: 'Reddit Ads' },
 ];
 
+const EPHEMERAL_PII_HASH_KEY = crypto.randomBytes(32).toString('hex');
+
+function resolvePiiHashKey(explicitKey?: string | null): Buffer {
+  const configured = explicitKey?.trim() || process.env.PII_HASH_KEY?.trim();
+  if (configured) {
+    return crypto.createHash('sha256').update(configured).digest();
+  }
+  const encKey = process.env.ENCRYPTION_KEY?.trim();
+  if (encKey) {
+    // Domain-separate customer pseudonymization key from the AES-GCM encryption key.
+    return crypto.createHmac('sha256', encKey).update('uno-data:pii-hash:v1').digest();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('PII_HASH_KEY or ENCRYPTION_KEY is required in production for customer identifier hashing.');
+  }
+  return crypto.createHash('sha256').update(EPHEMERAL_PII_HASH_KEY).digest();
+}
+
 /**
- * Privacy-safe one-way hash for customer deduplication (never stores raw email or PII).
+ * Privacy-safe keyed HMAC-SHA256 pseudonym for customer deduplication (never stores raw email or PII).
+ * Resistant to rainbow-table / dictionary reversal against low-entropy email addresses.
  */
-export function hashCustomerIdentifier(raw?: string | number | null): string {
+export function hashCustomerIdentifier(raw?: string | number | null, explicitKey?: string | null): string {
   if (raw === undefined || raw === null) return '';
   const clean = String(raw).trim().toLowerCase();
   if (!clean) return '';
-  return crypto.createHash('sha256').update(clean).digest('hex').slice(0, 24);
+  return crypto.createHmac('sha256', resolvePiiHashKey(explicitKey)).update(clean).digest('hex').slice(0, 24);
 }
 
 export function extractDomain(rawUrl?: string | null): string {

@@ -3,6 +3,7 @@ import type { ScheduleRecord } from '../../shared/types.js';
 import type { Repository } from '../db/repository.js';
 import { refreshLiveFxRates } from './fx-service.js';
 import { syncAllEnabledBudgetSheets } from './budget-sync-service.js';
+import { runRetentionCleanup, type RetentionCleanupResult } from './retention-service.js';
 import type { AppConfig } from '../config.js';
 import type { SyncEngine } from './sync-engine.js';
 
@@ -26,13 +27,19 @@ export class SyncScheduler {
       this.maintenanceTask.stop();
       this.maintenanceTask = null;
     }
-    // Daily 04:15 UTC maintenance: refresh ECB FX rates, sync enabled budget sheets & check expiring OAuth tokens
+    // Daily 04:15 UTC maintenance: refresh ECB FX rates, sync enabled budget sheets, run PII retention cleanup & check expiring OAuth tokens
     this.maintenanceTask = cron.schedule('15 4 * * *', () => {
       void this.runMaintenance();
     });
   }
 
-  async runMaintenance(): Promise<{ acquired: boolean; fxUpdated?: number; expiringTokens?: number; budgetSheetsSynced?: number }> {
+  async runMaintenance(): Promise<{
+    acquired: boolean;
+    fxUpdated?: number;
+    expiringTokens?: number;
+    budgetSheetsSynced?: number;
+    retention?: RetentionCleanupResult;
+  }> {
     const lockRes = await this.repo.db.withAdvisoryLock('uno_maintenance_daily', async () => {
       let fxUpdated = 0;
       try {
@@ -40,6 +47,12 @@ export class SyncScheduler {
         fxUpdated = res.updated;
       } catch (err) {
         console.warn('[scheduler] Daily FX rate refresh skipped:', err instanceof Error ? err.message : String(err));
+      }
+      let retention: RetentionCleanupResult | undefined;
+      try {
+        retention = await runRetentionCleanup(this.repo.db, this.config);
+      } catch (err) {
+        console.warn('[scheduler] Daily retention cleanup skipped:', err instanceof Error ? err.message : String(err));
       }
       const workspaceIds = await this.repo.listWorkspaceIds();
       const targetWorkspaces = workspaceIds.length > 0 ? workspaceIds : ['ws_default'];
@@ -87,13 +100,14 @@ export class SyncScheduler {
           );
         }
       }
-      return { fxUpdated, expiringTokens: expiringCount, staleConnections: staleCount, anomalyDigestSent, budgetSheetsSynced };
+      return { fxUpdated, expiringTokens: expiringCount, staleConnections: staleCount, anomalyDigestSent, budgetSheetsSynced, retention };
     });
     return {
       acquired: lockRes.acquired,
       fxUpdated: lockRes.result?.fxUpdated,
       expiringTokens: lockRes.result?.expiringTokens,
       budgetSheetsSynced: lockRes.result?.budgetSheetsSynced,
+      retention: lockRes.result?.retention,
     };
   }
 
