@@ -331,6 +331,15 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'sf_partner', name: 'Agency Partner Referrals', adgroup: 'Channel Sales', ad: 'Closed Won', channel: 'CRM', dailySpend: 0, ctr: 0, cpc: 0, cvr: 0.35, aov: 2150, sessionsBase: 5, leadsRatio: 1 },
     ],
   },
+  sfmc: {
+    accountId: '514009912',
+    accountName: 'UNO Marketing Cloud BU (SFMC)',
+    campaigns: [
+      { id: 'sfmc_email_newsletter', name: 'Monthly Health & Wellness Digest', adgroup: 'SFMC Email Studio', ad: 'Your Monthly Update', channel: 'Email Marketing', dailySpend: 0, ctr: 0.039, cpc: 0, cvr: 0, aov: 0, sessionsBase: 4200 },
+      { id: 'sfmc_email_journey', name: 'Patient Awareness Journey — Email', adgroup: 'SFMC Email Studio', ad: 'Learn More About Our Specialists', channel: 'Email Marketing', dailySpend: 0, ctr: 0.052, cpc: 0, cvr: 0, aov: 0, sessionsBase: 1850 },
+      { id: 'sfmc_sms_reminder', name: 'Community Screening Outreach — SMS', adgroup: 'SFMC MobileConnect', ad: 'SMS Alert', channel: 'SMS Marketing', dailySpend: 0, ctr: 0.088, cpc: 0, cvr: 0, aov: 0, sessionsBase: 1120 },
+    ],
+  },
   mailchimp: {
     accountId: 'mc_us21_9921',
     accountName: 'UNO Newsletter & Lists (Mailchimp)',
@@ -554,12 +563,17 @@ export function generateDemoMetrics(
           leads: 0,
           raw: { demo: true },
         });
-      } else if (connection.connectorId === 'klaviyo' || connection.connectorId === 'mailchimp') {
+      } else if (
+        connection.connectorId === 'klaviyo' ||
+        connection.connectorId === 'mailchimp' ||
+        connection.connectorId === 'sfmc'
+      ) {
+        const isSms = cmp.channel === 'SMS Marketing';
         const sends = Math.max(50, Math.round((cmp.sessionsBase || 1000) * weekdayFactor * variance));
-        const opens = Math.round(sends * (0.36 + r1 * 0.14));
+        const opens = isSms ? 0 : Math.round(sends * (0.36 + r1 * 0.14));
         const clicks = Math.max(1, Math.round(sends * (cmp.ctr || 0.04) * qualityVar));
-        const conversions = Number((clicks * (cmp.cvr || 0.04) * qualityVar).toFixed(2));
-        const revenue = Number((conversions * (cmp.aov || 140)).toFixed(2));
+        const conversions = cmp.aov > 0 ? Number((clicks * (cmp.cvr || 0.04) * qualityVar).toFixed(2)) : 0;
+        const revenue = conversions > 0 ? Number((conversions * (cmp.aov || 140)).toFixed(2)) : 0;
         rows.push({
           source: connection.connectorId,
           connectionId: connection.id,
@@ -568,7 +582,7 @@ export function generateDemoMetrics(
           date,
           campaignId: cmp.id,
           campaign: cmp.name,
-          adgroupId: `${cmp.id}_ag`,
+          adgroupId: connection.connectorId === 'sfmc' ? (isSms ? 'sms' : 'email') : `${cmp.id}_ag`,
           adgroupName: cmp.adgroup,
           adId: '',
           adName: cmp.ad,
@@ -576,6 +590,9 @@ export function generateDemoMetrics(
           currency: connection.currency || 'USD',
           impressions: sends,
           clicks,
+          uniqueClicks: clicks,
+          linkClicks: clicks,
+          engagements: opens + clicks,
           spend: 0,
           sends,
           opens,

@@ -607,7 +607,7 @@ export class AnomalyAndMmmService {
         p.ga4_sessions += Number(m.sessions || 0);
       } else if (m.source === 'google_search_console') {
         p.organic_clicks += Number(m.clicks || 0);
-      } else if (m.source === 'klaviyo' || m.source === 'mailchimp') {
+      } else if (m.source === 'klaviyo' || m.source === 'mailchimp' || m.source === 'sfmc') {
         p.email_sends += Number(m.sends || 0);
       }
     }

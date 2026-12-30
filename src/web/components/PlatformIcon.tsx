@@ -146,6 +146,20 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             />
           </svg>
         );
+      case 'sfmc':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M7 15.8H17.2C19.1 15.8 20.5 14.4 20.5 12.6C20.5 11 19.3 9.7 17.7 9.5C17.2 7.3 15.3 5.8 13 5.8C11.1 5.8 9.4 6.9 8.7 8.5C6.5 8.6 4.8 10.3 4.8 12.4C4.8 14.3 5.8 15.8 7 15.8Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            />
+            <path d="M8.5 12L12 14.3L15.5 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="12" cy="19" r="1.1" fill="currentColor" />
+            <path d="M8.5 19H10M14 19H15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+          </svg>
+        );
       case 'mailchimp':
         return (
           <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">

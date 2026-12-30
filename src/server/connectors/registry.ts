@@ -28,6 +28,7 @@ import { adrollConnector } from './adroll.js';
 import { stackadaptConnector } from './stackadapt.js';
 import { hubspotConnector } from './hubspot.js';
 import { salesforceConnector } from './salesforce.js';
+import { sfmcConnector } from './sfmc.js';
 
 export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   meta_ads: metaAdsConnector,
@@ -58,6 +59,7 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   siteimprove: siteimproveConnector,
   hubspot: hubspotConnector,
   salesforce: salesforceConnector,
+  sfmc: sfmcConnector,
 };
 
 export function getConnectorAdapter(id: ConnectorId): ConnectorAdapter {

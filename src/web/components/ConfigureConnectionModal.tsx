@@ -65,6 +65,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'LinkedIn Organization (Company Page) ID'
       : connection.connectorId === 'siteimprove'
       ? 'Siteimprove Site ID'
+      : connection.connectorId === 'sfmc'
+      ? 'SFMC Business Unit MID'
       : 'Account / Property ID';
 
   const idPlaceholder =
@@ -82,6 +84,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'e.g. 2414183'
       : connection.connectorId === 'siteimprove'
       ? 'e.g. 123456789 (or pick a discovered site above)'
+      : connection.connectorId === 'sfmc'
+      ? 'e.g. 514001234 (Business Unit MID)'
       : 'Account ID';
 
   const runDiscovery = async () => {

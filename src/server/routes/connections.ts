@@ -121,6 +121,7 @@ export function createConnectionsRouter(
         data.accountId ||
         String(
           creds.accountId ||
+            creds.businessUnitMid ||
             creds.siteId ||
             creds.siteUrl ||
             creds.customerId ||
@@ -151,7 +152,7 @@ export function createConnectionsRouter(
         credentials: creds,
       });
 
-      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 / GSC Service Account / Siteimprove)
+      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 / GSC Service Account / Siteimprove / SFMC)
       if (!derivedAccountId && data.authMode === 'token') {
         const adapter = getConnectorAdapter(data.connectorId);
         if (adapter.discoverAccounts) {
@@ -166,6 +167,8 @@ export function createConnectionsRouter(
                   ? { siteUrl: first.id }
                   : data.connectorId === 'siteimprove'
                   ? { siteId: first.id }
+                  : data.connectorId === 'sfmc'
+                  ? { businessUnitMid: first.id }
                   : data.connectorId === 'google_ads'
                   ? { customerId: first.id }
                   : { accountId: first.id };
@@ -351,6 +354,7 @@ export function createConnectionsRouter(
         if (conn.connectorId === 'ga4') credPatch.propertyId = accountId.replace(/^properties\//, '');
         else if (conn.connectorId === 'google_search_console') credPatch.siteUrl = accountId;
         else if (conn.connectorId === 'siteimprove') credPatch.siteId = accountId;
+        else if (conn.connectorId === 'sfmc') credPatch.businessUnitMid = accountId;
         else if (conn.connectorId === 'google_business_profile') credPatch.locationId = accountId.replace(/^locations\//, '');
         else if (conn.connectorId === 'youtube_analytics') credPatch.channelId = accountId;
         else if (conn.connectorId === 'meta_organic') credPatch.pageId = accountId;
@@ -440,6 +444,7 @@ export function createConnectionsRouter(
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
       else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
       else if (sourceConn.connectorId === 'siteimprove') nextCreds.siteId = rawAccountId;
+      else if (sourceConn.connectorId === 'sfmc') nextCreds.businessUnitMid = rawAccountId;
       else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');
       else if (sourceConn.connectorId === 'youtube_analytics') nextCreds.channelId = rawAccountId;
       else if (sourceConn.connectorId === 'meta_organic') nextCreds.pageId = rawAccountId;
@@ -524,6 +529,7 @@ export function createConnectionsRouter(
         if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
         else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
         else if (sourceConn.connectorId === 'siteimprove') nextCreds.siteId = rawAccountId;
+        else if (sourceConn.connectorId === 'sfmc') nextCreds.businessUnitMid = rawAccountId;
         else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');
         else if (sourceConn.connectorId === 'youtube_analytics') nextCreds.channelId = rawAccountId;
         else if (sourceConn.connectorId === 'meta_organic') nextCreds.pageId = rawAccountId;

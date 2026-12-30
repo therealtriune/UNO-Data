@@ -207,6 +207,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'mailchimp':
     case 'callrail':
     case 'siteimprove':
+    case 'sfmc':
       return false;
   }
 }

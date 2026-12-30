@@ -26,7 +26,8 @@ export type ConnectorId =
   | 'mailchimp'
   | 'callrail'
   | 'siteimprove'
-  | 'salesforce';
+  | 'salesforce'
+  | 'sfmc';
 
 export type ConnectorCategory = 'paid_media' | 'analytics' | 'commerce' | 'crm';
 
