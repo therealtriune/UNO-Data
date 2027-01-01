@@ -18,6 +18,7 @@ export type ConnectorId =
   | 'apple_ads'
   | 'adroll'
   | 'stackadapt'
+  | 'chatgpt_ads'
   | 'shopify'
   | 'woocommerce'
   | 'stripe'

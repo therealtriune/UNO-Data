@@ -29,6 +29,7 @@ export const PAID_MEDIA_SOURCES: readonly ConnectorId[] = [
   'apple_ads',
   'adroll',
   'stackadapt',
+  'chatgpt_ads',
 ];
 
 export const COMMERCE_SOURCES: readonly ConnectorId[] = ['shopify', 'woocommerce', 'stripe'];
@@ -47,6 +48,7 @@ export const CONNECTOR_TO_CHANNEL: Record<string, string> = {
   apple_ads: 'Apple Ads',
   adroll: 'AdRoll',
   stackadapt: 'StackAdapt',
+  chatgpt_ads: 'ChatGPT Ads',
 };
 
 const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
@@ -63,6 +65,7 @@ const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
   'Apple Ads': 'apple_ads',
   AdRoll: 'adroll',
   StackAdapt: 'stackadapt',
+  'ChatGPT Ads': 'chatgpt_ads',
 };
 
 function safeDiv(num: number, den: number, multiplier = 1, digits = 2): number {

@@ -138,6 +138,9 @@ export function resolveAttributedChannel(input: {
   if (/amazon/i.test(src)) {
     return isPaidMedium ? 'Amazon Ads' : 'Referral';
   }
+  if (/(chatgpt|openai)/i.test(src)) {
+    return isPaidMedium || src === 'chatgpt_ads' ? 'ChatGPT Ads' : 'Referral';
+  }
   if (/(klaviyo|mailchimp|email|newsletter|sms|attentive|postscript)/i.test(src) || /(email|sms)/i.test(med)) {
     return 'Email & SMS';
   }

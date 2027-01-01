@@ -641,7 +641,8 @@ table.data-table tbody tr.selected { background: color-mix(in srgb, var(--accent
     callrail: 'CallRail', google_business_profile: 'Google Business',
     pinterest_ads: 'Pinterest Ads', snapchat_ads: 'Snapchat Ads',
     reddit_ads: 'Reddit Ads', amazon_ads: 'Amazon Ads', amazon_dsp: 'Amazon DSP',
-    apple_ads: 'Apple Ads', adroll: 'AdRoll', stackadapt: 'StackAdapt'
+    apple_ads: 'Apple Ads', adroll: 'AdRoll', stackadapt: 'StackAdapt',
+    chatgpt_ads: 'ChatGPT Ads', sfmc: 'SFMC'
   };
 
   var state = {

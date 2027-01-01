@@ -201,6 +201,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       return Boolean(config.oauth.salesforce.clientId && config.oauth.salesforce.clientSecret);
     case 'apple_ads':
     case 'stackadapt':
+    case 'chatgpt_ads':
     case 'woocommerce':
     case 'stripe':
     case 'klaviyo':

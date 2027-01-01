@@ -287,6 +287,23 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             <path d="M5 16.4L12 20.2L19 16.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         );
+      case 'chatgpt_ads':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 3.8C13.8 3.8 15.3 4.8 16 6.3C17.6 6.4 19.1 7.4 19.7 9C20.4 10.6 20 12.4 18.8 13.6C19.5 15.1 19.2 16.9 18 18.1C16.8 19.3 15 19.7 13.4 19C12.3 20.2 10.5 20.6 8.9 20C7.3 19.3 6.3 17.8 6.2 16.2C4.7 15.5 3.8 14 3.8 12.2C3.8 10.4 4.8 8.9 6.3 8.2C6.4 6.6 7.4 5.1 9 4.5C10 4 11 3.8 12 3.8Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M12 8.4L15.1 10.2V13.8L12 15.6L8.9 13.8V10.2L12 8.4Z"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            />
+          </svg>
+        );
       default:
         return <span style={{ fontWeight: 700, fontSize: Math.max(10, Math.round(size * 0.34)) }}>{(def?.shortName || connectorId).slice(0, 2).toUpperCase()}</span>;
     }

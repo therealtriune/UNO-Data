@@ -67,6 +67,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'Siteimprove Site ID'
       : connection.connectorId === 'sfmc'
       ? 'SFMC Business Unit MID'
+      : connection.connectorId === 'chatgpt_ads'
+      ? 'ChatGPT Ad Account ID'
       : 'Account / Property ID';
 
   const idPlaceholder =
@@ -86,6 +88,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'e.g. 123456789 (or pick a discovered site above)'
       : connection.connectorId === 'sfmc'
       ? 'e.g. 514001234 (Business Unit MID)'
+      : connection.connectorId === 'chatgpt_ads'
+      ? 'e.g. adacct_123456789 (auto-discovered from your API key)'
       : 'Account ID';
 
   const runDiscovery = async () => {

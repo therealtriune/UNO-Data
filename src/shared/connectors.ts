@@ -730,6 +730,38 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     defaultLookbackDays: 30,
     docsUrl: 'https://www.stackadapt.com/enterprise-api-solution',
   },
+  chatgpt_ads: {
+    id: 'chatgpt_ads',
+    name: 'ChatGPT Ads',
+    shortName: 'ChatGPT Ads',
+    category: 'paid_media',
+    description: 'Daily ChatGPT ad campaign, ad group, and ad spend, impressions, reach, clicks, conversions, and attributed sales + Country, Device & Platform breakdowns via OpenAI Ads API v1.',
+    color: '#10A37F',
+    supportsOAuth: false,
+    supportsToken: true,
+    supportsBreakdowns: true,
+    supportedBreakdownTypes: ['geo', 'device', 'placement'],
+    oauthEnvVars: [],
+    manualFields: [
+      {
+        key: 'apiKey',
+        label: 'ChatGPT Ads API Key',
+        placeholder: 'Paste your OpenAI Ads API key',
+        secret: true,
+        required: true,
+        helpText: 'Create in ChatGPT Ads Manager → Settings → API Keys. Each key is scoped to one ad account; UNO Data auto-discovers the account name, timezone, and currency.',
+      },
+      {
+        key: 'attributionWindow',
+        label: 'Click Attribution Window Days (Optional: 7, 14, or 30)',
+        placeholder: 'Leave blank for account default',
+        required: false,
+        helpText: 'Optional click attribution window (7, 14, or 30 days). Blank uses your ChatGPT ad account default reporting policy.',
+      },
+    ],
+    defaultLookbackDays: 30,
+    docsUrl: 'https://developers.openai.com/ads/reporting',
+  },
 };
 
 export const ALL_CONNECTOR_LIST: ConnectorDefinition[] = Object.values(CONNECTOR_DEFINITIONS);

@@ -449,6 +449,14 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'sa_cmp_2', name: 'Native Content & Display Retargeting', adgroup: 'Contextual + Site Visitors', ad: 'Native_Editorial_01', channel: 'Programmatic DSP', dailySpend: 145, ctr: 0.0081, cpc: 1.12, cvr: 0.052, aov: 265 },
     ],
   },
+  chatgpt_ads: {
+    accountId: 'adacct_uno_gpt_01',
+    accountName: 'UNO AI Search & Discovery (ChatGPT Ads)',
+    campaigns: [
+      { id: 'gpt_cmp_1', name: 'ChatGPT Sponsored — High-Intent Solutions', adgroup: 'Contextual Prompt Intent', ad: 'Sponsored_Card_Core_v1', channel: 'AI Ads', dailySpend: 225, ctr: 0.042, cpc: 1.65, cvr: 0.068, aov: 185 },
+      { id: 'gpt_cmp_2', name: 'ChatGPT Sponsored — Product Comparison', adgroup: 'Category Research Prompts', ad: 'Sponsored_Offer_Compare', channel: 'AI Ads', dailySpend: 140, ctr: 0.031, cpc: 1.42, cvr: 0.054, aov: 162 },
+    ],
+  },
 };
 
 export function generateDemoMetrics(
@@ -940,6 +948,47 @@ export function generateDemoBreakdowns(
           clicks: Math.round(160 * q.weight * r),
           conversions: Number((9 * q.weight * r).toFixed(2)),
           revenue: Number((1450 * q.weight * r).toFixed(2)),
+        });
+      }
+    } else if (connection.connectorId === 'chatgpt_ads') {
+      const chatgptPlatforms = [
+        { d1: 'chatgpt', d2: 'desktop_web', weight: 0.44 },
+        { d1: 'chatgpt', d2: 'ios', weight: 0.31 },
+        { d1: 'chatgpt', d2: 'android', weight: 0.17 },
+        { d1: 'chatgpt', d2: 'ios_web', weight: 0.08 },
+      ];
+      for (const g of geos) {
+        rows.push({
+          source: 'chatgpt_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'geo', dimension1: g.d1, dimension2: '', currency,
+          spend: Number((365 * g.weight * r).toFixed(2)),
+          impressions: Math.round(7800 * g.weight * r),
+          reach: Math.round(6200 * g.weight * r),
+          clicks: Math.round(270 * g.weight * r),
+          conversions: Number((16 * g.weight * r).toFixed(2)),
+          revenue: Number((2850 * g.weight * r).toFixed(2)),
+        });
+      }
+      for (const dev of devices) {
+        rows.push({
+          source: 'chatgpt_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'device', dimension1: dev.d1, currency,
+          spend: Number((365 * dev.weight * r).toFixed(2)),
+          impressions: Math.round(7800 * dev.weight * r),
+          reach: Math.round(6200 * dev.weight * r),
+          clicks: Math.round(270 * dev.weight * r),
+          conversions: Number((16 * dev.weight * r).toFixed(2)),
+          revenue: Number((2850 * dev.weight * r).toFixed(2)),
+        });
+      }
+      for (const p of chatgptPlatforms) {
+        rows.push({
+          source: 'chatgpt_ads', connectionId: connection.id, accountId, accountName, date,
+          breakdownType: 'placement', dimension1: p.d1, dimension2: p.d2, currency,
+          spend: Number((365 * p.weight * r).toFixed(2)),
+          impressions: Math.round(7800 * p.weight * r),
+          reach: Math.round(6200 * p.weight * r),
+          clicks: Math.round(270 * p.weight * r),
         });
       }
     } else if (connection.connectorId === 'apple_ads') {

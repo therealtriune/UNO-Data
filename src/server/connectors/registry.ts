@@ -26,6 +26,7 @@ import { amazonDspConnector } from './amazon-dsp.js';
 import { appleAdsConnector } from './apple-ads.js';
 import { adrollConnector } from './adroll.js';
 import { stackadaptConnector } from './stackadapt.js';
+import { chatgptAdsConnector } from './chatgpt-ads.js';
 import { hubspotConnector } from './hubspot.js';
 import { salesforceConnector } from './salesforce.js';
 import { sfmcConnector } from './sfmc.js';
@@ -50,6 +51,7 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   apple_ads: appleAdsConnector,
   adroll: adrollConnector,
   stackadapt: stackadaptConnector,
+  chatgpt_ads: chatgptAdsConnector,
   shopify: shopifyConnector,
   woocommerce: woocommerceConnector,
   stripe: stripeConnector,

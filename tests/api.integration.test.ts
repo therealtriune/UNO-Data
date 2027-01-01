@@ -367,7 +367,7 @@ describe('UNO Data full API integration', () => {
     expect(cloneRes.body.dashboard.slug).not.toBe(dash.slug);
   });
 
-  it('syncs and queries all 11 active expanded agency connectors in sandbox mode and blocks coming-soon connectors', async () => {
+  it('syncs and queries all 12 active expanded agency connectors in sandbox mode and blocks coming-soon connectors', async () => {
     const expandedConnectors = [
       'mailchimp',
       'meta_organic',
@@ -380,6 +380,7 @@ describe('UNO Data full API integration', () => {
       'apple_ads',
       'adroll',
       'stackadapt',
+      'chatgpt_ads',
     ] as const;
 
     for (const connectorId of expandedConnectors) {
