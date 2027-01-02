@@ -61,7 +61,7 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     supportsOAuth: true,
     supportsToken: true,
     supportsBreakdowns: true,
-    supportedBreakdownTypes: ['device', 'geo', 'search_term'],
+    supportedBreakdownTypes: ['device', 'geo', 'search_term', 'content'],
     oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
       { key: 'refreshToken', label: 'OAuth Refresh Token', placeholder: '1//0g...', secret: true, required: true },

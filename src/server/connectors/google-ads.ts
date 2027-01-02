@@ -492,6 +492,80 @@ export const googleAdsConnector: ConnectorAdapter = {
       } catch (err) {
         console.warn('[google_ads] Search term breakdown skipped:', err instanceof Error ? err.message : String(err));
       }
+
+      // 4) Call View breakdown (aggregate call quality by date, campaign, hour-of-day, and duration bucket — zero PII)
+      try {
+        const callEntries = await runGaql(`
+          SELECT campaign.id, campaign.name, customer.id, customer.descriptive_name, customer.currency_code,
+                 call_view.start_call_date_time, call_view.call_status, call_view.call_duration_seconds, call_view.type
+          FROM call_view
+          WHERE call_view.start_call_date_time >= '${dateFrom} 00:00:00'
+            AND call_view.start_call_date_time <= '${dateTo} 23:59:59'
+        `.trim());
+        const callBuckets = new Map<string, NormalizedBreakdownRow>();
+        for (const entry of callEntries) {
+          const callView = (entry.callView || {}) as Record<string, unknown>;
+          const customer = (entry.customer || {}) as Record<string, unknown>;
+          const campaign = (entry.campaign || {}) as Record<string, unknown>;
+          const startDt = String(callView.startCallDateTime || '').trim();
+          const dtMatch = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):/.exec(startDt);
+          if (!dtMatch) continue;
+          const callDate = dtMatch[1];
+          if (callDate < dateFrom || callDate > dateTo) continue;
+          const hourTag = `call_h${dtMatch[2]}`;
+          const status = String(callView.callStatus || '').toUpperCase();
+          const isReceived = status === 'RECEIVED';
+          const isMissed = status === 'MISSED';
+          const durSec = Math.max(0, Math.round(Number(callView.callDurationSeconds || 0)));
+          const durBucket =
+            durSec < 30 ? 'b0' : durSec < 60 ? 'b1' : durSec < 180 ? 'b2' : durSec < 300 ? 'b3' : 'b4';
+          const callType = String(callView.type || '').toUpperCase();
+          const isMobile = callType === 'HIGH_END_MOBILE_SEARCH';
+          const isManual = callType === 'MANUALLY_DIALED';
+          const campId = String(campaign.id || '');
+          const campName = String(campaign.name || '');
+          const key = `${callDate}|${campId}|${hourTag}|${durBucket}`;
+          let agg = callBuckets.get(key);
+          if (!agg) {
+            agg = {
+              source: 'google_ads',
+              connectionId: connection.id,
+              accountId: String(customer.id || customerId),
+              accountName: String(connection.accountName || customer.descriptiveName || accountLabel),
+              date: callDate,
+              breakdownType: 'content',
+              dimension1: hourTag,
+              dimension2: durBucket,
+              campaignId: campId,
+              campaign: campName,
+              currency: String(customer.currencyCode || defaultCurrency),
+              spend: 0,
+              impressions: 0,
+              clicks: 0,
+              conversions: 0,
+              revenue: 0,
+              pageviews: 0,
+              leads: 0,
+              sessions: 0,
+            };
+            callBuckets.set(key, agg);
+          }
+          agg.impressions = (agg.impressions || 0) + 1;
+          if (isReceived) {
+            agg.clicks = (agg.clicks || 0) + 1;
+            agg.pageviews = (agg.pageviews || 0) + durSec;
+          } else if (isMissed) {
+            agg.conversions = (agg.conversions || 0) + 1;
+          }
+          if (isMobile) agg.leads = (agg.leads || 0) + 1;
+          else if (isManual) agg.sessions = (agg.sessions || 0) + 1;
+        }
+        for (const row of callBuckets.values()) {
+          breakdowns.push(row);
+        }
+      } catch (err) {
+        console.warn('[google_ads] Call view breakdown skipped:', err instanceof Error ? err.message : String(err));
+      }
     }
 
     // Sync live configured campaign daily budgets (campaign_budget.amount_micros) separately

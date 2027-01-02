@@ -396,6 +396,11 @@ export const SharedDashboardPage: React.FC<Props> = ({ slug }) => {
           ref={aiFrameRef}
           htmlCode={dashboard.htmlCode}
           filterVersion={aiFilterVersion}
+          filters={{
+            datePreset,
+            dateFrom: datePreset === 'custom' ? customFrom : undefined,
+            dateTo: datePreset === 'custom' ? customTo : undefined,
+          }}
           title={dashboard.title}
           minHeight={680}
           onSdkQuery={handlePublicSdkQuery}

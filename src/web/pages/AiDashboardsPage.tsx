@@ -2607,6 +2607,11 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 ref={frameRef}
                 htmlCode={draft.htmlCode}
                 filterVersion={filterVersion}
+                filters={{
+                  datePreset,
+                  dateFrom: datePreset === 'custom' ? customFrom : undefined,
+                  dateTo: datePreset === 'custom' ? customTo : undefined,
+                }}
                 title={draft.title}
                 onSdkQuery={handleSdkQuery}
                 onRuntimeError={setRuntimeError}

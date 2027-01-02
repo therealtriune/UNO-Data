@@ -10,6 +10,7 @@ export interface AiDashboardFrameHandle {
 interface Props {
   htmlCode: string;
   filterVersion: number;
+  filters?: { datePreset?: string; dateFrom?: string; dateTo?: string };
   title?: string;
   minHeight?: number;
   onSdkQuery: (req: AiSdkQueryRequest) => Promise<Record<string, unknown>>;
@@ -414,17 +415,19 @@ export function compileSandboxedHtml(rawHtml: string, token: string): string {
 }
 
 export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
-  ({ htmlCode, filterVersion, title, minHeight = 680, onSdkQuery, onRuntimeError, onLoadingChange }, ref) => {
+  ({ htmlCode, filterVersion, filters, title, minHeight = 680, onSdkQuery, onRuntimeError, onLoadingChange }, ref) => {
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const onSdkQueryRef = useRef(onSdkQuery);
     const onRuntimeErrorRef = useRef(onRuntimeError);
     const onLoadingChangeRef = useRef(onLoadingChange);
+    const filtersRef = useRef(filters);
     const inFlightRef = useRef(0);
     const [renderNonce, setRenderNonce] = useState(0);
 
     onSdkQueryRef.current = onSdkQuery;
     onRuntimeErrorRef.current = onRuntimeError;
     onLoadingChangeRef.current = onLoadingChange;
+    filtersRef.current = filters;
 
     const channelToken = useMemo(() => createChannelToken(), [htmlCode, renderNonce]);
     const channelTokenRef = useRef(channelToken);
@@ -450,7 +453,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         },
         notifyFiltersChanged: () => {
           iframeRef.current?.contentWindow?.postMessage(
-            { type: 'uno:filters-changed', token: channelTokenRef.current },
+            { type: 'uno:filters-changed', token: channelTokenRef.current, filters: filtersRef.current || {} },
             '*'
           );
         },
@@ -499,7 +502,7 @@ export const AiDashboardFrame = React.forwardRef<AiDashboardFrameHandle, Props>(
         prevFilterVersionRef.current = filterVersion;
         if (iframeRef.current?.contentWindow && htmlCode.trim()) {
           iframeRef.current.contentWindow.postMessage(
-            { type: 'uno:filters-changed', token: channelTokenRef.current },
+            { type: 'uno:filters-changed', token: channelTokenRef.current, filters: filtersRef.current || {} },
             '*'
           );
         }
