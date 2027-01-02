@@ -769,16 +769,16 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     category: 'paid_media',
     description: 'Pull Offline Media (TV, Radio, OOH/Billboards, Print, Sponsorships, Direct Mail) or Custom KPIs from a standardized Google Sheet or pasted CSV directly into unified spend, dashboards, and MMM exports.',
     color: '#0F9D58',
-    supportsOAuth: true,
+    supportsOAuth: false,
     supportsToken: true,
-    oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+    oauthEnvVars: [],
     manualFields: [
       {
         key: 'spreadsheetId',
         label: 'Google Sheet URL or Spreadsheet ID (Optional if using pasted CSV)',
         placeholder: 'https://docs.google.com/spreadsheets/d/... or Spreadsheet ID',
         required: false,
-        helpText: 'Required when pulling from Google Sheets via OAuth or Service Account. Columns: date, channel, campaign, spend, impressions, clicks, conversions, leads, revenue.',
+        helpText: 'Share your Sheet (Viewer) with the UNO Data service account email above and paste the URL here. Row 1 headers: date, channel, campaign, spend, impressions, clicks, conversions, leads, revenue.',
       },
       {
         key: 'sheetRange',
@@ -794,20 +794,20 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
       },
       {
         key: 'serviceAccountJson',
-        label: 'Google Service Account JSON (Optional)',
+        label: 'Custom Google Service Account JSON (Optional — leave blank to use UNO Data shared account)',
         placeholder: '{"type":"service_account",...}',
         secret: true,
         multiline: true,
         required: false,
-        helpText: 'Use Google OAuth above, paste a Service Account JSON shared with the Sheet, or paste CSV data below.',
+        helpText: 'Only needed if your organization requires its own dedicated Google Service Account.',
       },
       {
         key: 'csvData',
-        label: 'Direct CSV Data (Optional — no Google login required)',
+        label: 'Direct CSV Data (Optional — no Google sharing required)',
         placeholder: 'date,channel,campaign,spend,impressions,conversions,leads,revenue\n2026-12-01,TV,Local Broadcast Q4,4500,185000,12,24,18000',
         multiline: true,
         required: false,
-        helpText: 'Paste CSV rows directly for instant offline media or custom KPI ingestion without connecting Google Sheets.',
+        helpText: 'Paste CSV rows directly for instant offline media or custom KPI ingestion.',
       },
     ],
     defaultLookbackDays: 90,
@@ -1021,6 +1021,10 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
 export const ALL_CONNECTOR_LIST: ConnectorDefinition[] = Object.values(CONNECTOR_DEFINITIONS);
 
 export const CONNECTOR_LIST: ConnectorDefinition[] = ALL_CONNECTOR_LIST.filter((c) => !c.comingSoon);
+
+export const SORTED_CONNECTOR_LIST: ConnectorDefinition[] = [...CONNECTOR_LIST].sort((a, b) =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+);
 
 export const COMING_SOON_CONNECTOR_LIST: ConnectorDefinition[] = ALL_CONNECTOR_LIST.filter((c) => Boolean(c.comingSoon));
 

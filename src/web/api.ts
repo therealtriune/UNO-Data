@@ -44,6 +44,7 @@ export interface SystemStatus {
   embeddedWorkerEnabled: boolean;
   syncAlertConfigured?: boolean;
   activeCronJobs: number;
+  googleSheetsServiceAccountEmail?: string | null;
   oauthProviders: Array<{
     connectorId: string;
     name: string;

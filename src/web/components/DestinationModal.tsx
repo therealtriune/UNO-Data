@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { CONNECTOR_LIST } from '../../shared/connectors';
+import { SORTED_CONNECTOR_LIST } from '../../shared/connectors';
 import { DATE_PRESETS } from '../../shared/fields';
 import type { ConnectorId, DatePreset, DestinationType, SyncMode } from '../../shared/types';
 import { api } from '../api';
@@ -270,7 +270,7 @@ export const DestinationModal: React.FC<Props> = ({ initialType = 'google_sheets
           <div className="field-group">
             <label className="field-label">Source Filter (leave empty to sync all connected sources)</label>
             <div className="chip-bar">
-              {CONNECTOR_LIST.map((c) => (
+              {SORTED_CONNECTOR_LIST.map((c) => (
                 <button
                   type="button"
                   key={c.id}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
 import type { ConnectorDefinition } from '../../shared/connectors';
 import { api, type SystemStatus } from '../api';
 import { PlatformIcon } from './PlatformIcon';
@@ -22,8 +22,19 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
   const [includeBreakdowns, setIncludeBreakdowns] = useState(Boolean(connector.supportsBreakdowns));
   const [shopDomain, setShopDomain] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [copiedShareEmail, setCopiedShareEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleCopyShareEmail = async (email: string) => {
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopiedShareEmail(true);
+      setTimeout(() => setCopiedShareEmail(false), 2000);
+    } catch {
+      // ignore clipboard error
+    }
+  };
 
   const handleOAuthLaunch = async () => {
     setError(null);
@@ -262,6 +273,54 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 >
                   <strong style={{ color: 'var(--ink-primary)' }}>Recommended — Never-Expiring System User Token:</strong>{' '}
                   In Meta Business Settings → <em>Users → System Users</em>, assign your Ad Accounts/Pages and generate a permanent token with <code>ads_read</code> (and <code>pages_read_engagement</code> / <code>instagram_basic</code> for Organic). You can bulk-add all client accounts from this single token after connecting.
+                </div>
+              )}
+              {connector.id === 'google_sheets_source' && systemStatus?.googleSheetsServiceAccountEmail && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: 'rgba(15, 157, 88, 0.08)',
+                    border: '1px solid rgba(15, 157, 88, 0.25)',
+                    fontSize: 12.5,
+                    color: 'var(--ink-secondary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: 'var(--ink-primary)' }}>Connect any Google Sheet in 2 steps (no Google login required):</strong>
+                    <br />
+                    1. In Google Sheets, click <strong>Share</strong> and grant <strong>Viewer</strong> access to:
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '7px 10px',
+                      borderRadius: 7,
+                      background: 'var(--surface, #fff)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <code style={{ fontSize: 12, wordBreak: 'break-all', color: 'var(--ink-primary)' }}>
+                      {systemStatus.googleSheetsServiceAccountEmail}
+                    </code>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flexShrink: 0 }}
+                      onClick={() => void handleCopyShareEmail(systemStatus.googleSheetsServiceAccountEmail!)}
+                    >
+                      {copiedShareEmail ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedShareEmail ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <div>2. Paste your Google Sheet URL below and click <strong>Connect</strong>. (Leave Custom Service Account JSON blank.)</div>
                 </div>
               )}
               <div className="grid-form-2">

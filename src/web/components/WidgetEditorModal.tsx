@@ -10,7 +10,7 @@ import {
   type DashboardWidget,
   type DashboardWidgetType,
 } from '../../shared/dashboards';
-import { CONNECTOR_LIST, CONNECTOR_DEFINITIONS } from '../../shared/connectors';
+import { SORTED_CONNECTOR_LIST, CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { BreakdownType, ConnectionSummary, ConnectorId } from '../../shared/types';
 
 interface AccountOption {
@@ -142,8 +142,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
     if (sourceFilter !== 'all') {
       connectedIds.add(sourceFilter as ConnectorId);
     }
-    if (connectedIds.size === 0) return CONNECTOR_LIST;
-    return CONNECTOR_LIST.filter((c) => connectedIds.has(c.id));
+    if (connectedIds.size === 0) return SORTED_CONNECTOR_LIST;
+    return SORTED_CONNECTOR_LIST.filter((c) => connectedIds.has(c.id));
   }, [accountOptions, sourceFilter]);
 
   // Effective active accounts (widget override if set, else dashboard scope)

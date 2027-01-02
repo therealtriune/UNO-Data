@@ -117,7 +117,7 @@ describe('Tier-1 Connectors: Registration, OAuth, Attribution & UTM Rules', () =
     }
 
     // OAuth configuration checks
-    expect(isOAuthConfigured(BASE_CONFIG, 'google_sheets_source')).toBe(true);
+    expect(isOAuthConfigured(BASE_CONFIG, 'google_sheets_source')).toBe(false);
     expect(isOAuthConfigured(BASE_CONFIG, 'dv360')).toBe(true);
     expect(isOAuthConfigured(BASE_CONFIG, 'tiktok_organic')).toBe(true);
     expect(isOAuthConfigured(BASE_CONFIG, 'the_trade_desk')).toBe(false);
@@ -277,7 +277,7 @@ describe('Google DV360 connector', () => {
   it('discovers DV360 advertisers, runs DBM v2 report, and blocks untrusted download hosts', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes('displayvideo.googleapis.com/v3/advertisers')) {
+      if (url.includes('displayvideo.googleapis.com/v4/advertisers')) {
         return jsonResponse({
           advertisers: [{ advertiserId: '742019', displayName: 'Keck DV360', generalConfig: { currencyCode: 'USD' } }],
         });

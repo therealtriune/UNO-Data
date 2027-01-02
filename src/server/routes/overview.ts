@@ -97,6 +97,7 @@ export function createOverviewRouter(
       syncAlertConfigured: Boolean(alertWebhookUrl),
       activeCronJobs: scheduler.activeCount(),
       expiringTokens,
+      googleSheetsServiceAccountEmail: config.googleSheetsServiceAccountEmail || null,
       oauthProviders: getOAuthSetupStatus(config),
     });
   });

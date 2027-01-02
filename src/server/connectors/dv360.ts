@@ -18,7 +18,7 @@ const DV360_SCOPES = [
   'https://www.googleapis.com/auth/doubleclickbidmanager',
   'https://www.googleapis.com/auth/display-video',
 ];
-const DV360_API = 'https://displayvideo.googleapis.com/v3';
+const DV360_API = 'https://displayvideo.googleapis.com/v4';
 const DBM_API = 'https://doubleclickbidmanager.googleapis.com/v2';
 const MAX_REPORT_POLL_ATTEMPTS = 24;
 const REPORT_POLL_INTERVAL_MS = 2_500;

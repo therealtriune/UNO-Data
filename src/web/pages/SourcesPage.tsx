@@ -13,7 +13,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import { CONNECTOR_DEFINITIONS, CONNECTOR_LIST, type ConnectorDefinition } from '../../shared/connectors';
+import { CONNECTOR_DEFINITIONS, CONNECTOR_LIST, SORTED_CONNECTOR_LIST, type ConnectorDefinition } from '../../shared/connectors';
 import type { ConnectionSummary, ConnectorCategory, OAuthGrantSummary } from '../../shared/types';
 import { api, formatNumber, formatRelativeTime, type SystemStatus } from '../api';
 import { ConnectModal } from '../components/ConnectModal';
@@ -106,7 +106,12 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   );
 
   const connectedPlatforms = useMemo(
-    () => Array.from(new Set(connections.map((c) => c.connectorId))).sort(),
+    () =>
+      Array.from(new Set(connections.map((c) => c.connectorId))).sort((a, b) =>
+        (CONNECTOR_DEFINITIONS[a]?.name || a).localeCompare(CONNECTOR_DEFINITIONS[b]?.name || b, undefined, {
+          sensitivity: 'base',
+        })
+      ),
     [connections]
   );
 
@@ -195,7 +200,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   };
 
   const filteredCatalog =
-    category === 'all' ? CONNECTOR_LIST : CONNECTOR_LIST.filter((c) => c.category === category);
+    category === 'all' ? SORTED_CONNECTOR_LIST : SORTED_CONNECTOR_LIST.filter((c) => c.category === category);
 
   const handleSync = async (conn: ConnectionSummary) => {
     setSyncingId(conn.id);

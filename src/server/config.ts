@@ -30,6 +30,8 @@ export interface AppConfig {
     resendApiKey: string | null;
     fromEmail: string;
   };
+  googleSheetsServiceAccountJson?: string | null;
+  googleSheetsServiceAccountEmail?: string | null;
   oauth: {
     meta: { clientId?: string; clientSecret?: string };
     google: { clientId?: string; clientSecret?: string; developerToken?: string };
@@ -50,11 +52,35 @@ export interface AppConfig {
   };
 }
 
+function parseSharedGoogleServiceAccount(raw?: string): { json: string | null; email: string | null } {
+  const trimmed = raw?.trim();
+  if (!trimmed) return { json: null, email: null };
+  let decoded = trimmed;
+  if (!trimmed.startsWith('{')) {
+    try {
+      const b64 = Buffer.from(trimmed, 'base64').toString('utf8').trim();
+      if (b64.startsWith('{')) decoded = b64;
+    } catch {
+      // fall through to JSON.parse
+    }
+  }
+  try {
+    const parsed = JSON.parse(decoded) as { client_email?: string; private_key?: string };
+    if (parsed.client_email && parsed.private_key) {
+      return { json: decoded, email: String(parsed.client_email).trim() };
+    }
+  } catch {
+    // Ignore malformed env var at boot; connector will report a helpful error when used
+  }
+  return { json: null, email: null };
+}
+
 export function loadConfig(): AppConfig {
   const port = Number(process.env.PORT || 3001);
   const rawAppUrl =
     process.env.APP_URL ||
     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${port}`);
+  const sharedSheetsSa = parseSharedGoogleServiceAccount(process.env.GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON);
 
   return {
     port,
@@ -89,6 +115,8 @@ export function loadConfig(): AppConfig {
       resendApiKey: process.env.RESEND_API_KEY?.trim() || null,
       fromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'UNO Data Reports <reports@unomarketing.net>',
     },
+    googleSheetsServiceAccountJson: sharedSheetsSa.json,
+    googleSheetsServiceAccountEmail: sharedSheetsSa.email,
     oauth: {
       meta: {
         clientId: (process.env.META_CLIENT_ID || process.env.META_APP_ID)?.trim(),
@@ -171,7 +199,6 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'google_search_console':
     case 'google_business_profile':
     case 'youtube_analytics':
-    case 'google_sheets_source':
     case 'dv360':
       return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
     case 'microsoft_ads':
@@ -211,6 +238,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'apple_ads':
     case 'stackadapt':
     case 'chatgpt_ads':
+    case 'google_sheets_source':
     case 'the_trade_desk':
     case 'woocommerce':
     case 'stripe':

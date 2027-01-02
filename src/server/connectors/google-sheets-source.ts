@@ -263,10 +263,21 @@ async function resolveGoogleSheetsAccessToken(
   credentials: Record<string, unknown>,
   config: AppConfig,
   hooks: TokenRefreshHooks = {}
-): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown> }> {
+): Promise<{ accessToken: string; updatedCredentials?: Record<string, unknown>; usingSharedServiceAccount?: boolean }> {
   if (credentials.serviceAccountJson) {
     const saAuth = await getGoogleServiceAccountAccessToken(credentials.serviceAccountJson, GOOGLE_SHEETS_SCOPES);
     return { accessToken: saAuth.accessToken };
+  }
+
+  const hasPerConnectionOAuth = Boolean(
+    String(credentials.refreshToken || '').trim() || String(credentials.accessToken || '').trim()
+  );
+
+  if (!hasPerConnectionOAuth && config.googleSheetsServiceAccountJson) {
+    const saAuth = await getGoogleServiceAccountAccessToken(config.googleSheetsServiceAccountJson, [
+      'https://www.googleapis.com/auth/spreadsheets.readonly',
+    ]);
+    return { accessToken: saAuth.accessToken, usingSharedServiceAccount: true };
   }
 
   return runLockedTokenRefresh(credentials, hooks, async (latestCreds) => {
@@ -297,7 +308,9 @@ async function resolveGoogleSheetsAccessToken(
 
     if (!accessToken) {
       throw new Error(
-        'Google Sheets source requires Google OAuth, Service Account JSON, or pasted CSV data.'
+        config.googleSheetsServiceAccountEmail
+          ? `Share your Google Sheet (Viewer access) with ${config.googleSheetsServiceAccountEmail}, or paste CSV data directly.`
+          : 'Google Sheets source requires a Service Account JSON, Google OAuth, or pasted CSV data.'
       );
     }
     return { accessToken };
@@ -407,10 +420,16 @@ export const googleSheetsSourceConnector: ConnectorAdapter = {
         },
       ];
     }
-    const { accessToken } = await resolveGoogleSheetsAccessToken(connection.credentials, config, {
-      onCredentialsUpdated,
-      withTokenRefreshLock,
-    });
+    const { accessToken, usingSharedServiceAccount } = await resolveGoogleSheetsAccessToken(
+      connection.credentials,
+      config,
+      {
+        onCredentialsUpdated,
+        withTokenRefreshLock,
+      }
+    );
+    // Never enumerate shared service account Drive files across workspaces; users paste their own Sheet URL/ID
+    if (usingSharedServiceAccount) return [];
     return listAccessibleSpreadsheets(accessToken);
   },
 

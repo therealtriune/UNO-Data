@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, Layers, Play, Terminal } from 'lucide-react';
-import { CONNECTOR_LIST } from '../../shared/connectors';
+import { SORTED_CONNECTOR_LIST } from '../../shared/connectors';
 import {
   DATE_PRESETS,
   DEFAULT_WINDSOR_FIELDS,
@@ -38,7 +38,7 @@ const BREAKDOWN_OPTIONS: Array<{ value: 'all' | BreakdownType; label: string }> 
   { value: 'content', label: 'Posts, Reels & Videos' },
 ];
 
-const BREAKDOWN_SOURCES = CONNECTOR_LIST.filter((c) => c.supportsBreakdowns);
+const BREAKDOWN_SOURCES = SORTED_CONNECTOR_LIST.filter((c) => c.supportsBreakdowns);
 
 export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestRawKey, appUrl, onToast }) => {
   const [datasetMode, setDatasetMode] = useState<'metrics' | 'breakdowns'>('metrics');
@@ -329,7 +329,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                   }}
                 >
                   <option value="all">/api/v1/all (Blended)</option>
-                  {CONNECTOR_LIST.map((c) => (
+                  {SORTED_CONNECTOR_LIST.map((c) => (
                     <option key={c.id} value={c.id}>
                       /api/v1/{c.id} ({c.name})
                     </option>
