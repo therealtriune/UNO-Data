@@ -127,6 +127,17 @@ export function splitDateWindows(
   return windows;
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return formatIsoDate(dt);
+}
+
+function isFutureDateRangeError(message: string): boolean {
+  return /time_ranges\.end|cannot be in the future|in the future/i.test(message);
+}
+
 function pickFiniteNumber(record: Record<string, unknown>, keys: string[]): number | null {
   for (const key of keys) {
     const val = record[key];
@@ -363,32 +374,55 @@ export const chatgptAdsConnector: ConnectorAdapter = {
       .trim()
       .toUpperCase();
     const accountTimezone = String(accountMeta.timezone || 'UTC').trim() || 'UTC';
+    const accountToday = formatUnixInTimezone(Math.floor(Date.now() / 1000), accountTimezone) || formatIsoDate(new Date());
 
-    const windows = splitDateWindows(dateFrom, dateTo);
+    let effectiveMaxUntil = dateTo > accountToday ? accountToday : dateTo;
+    const windows = splitDateWindows(dateFrom, effectiveMaxUntil, MAX_DAYS_PER_WINDOW, accountToday);
     const rows: NormalizedMetricRow[] = [];
     let activeAggregationLevel: 'ad' | 'campaign' = 'ad';
+
+    const fetchWindowSafe = async (
+      win: DateWindow,
+      aggregationLevel: 'ad' | 'campaign',
+      segment?: 'country' | 'device' | 'platform',
+      attrWindow?: '7' | '14' | '30' | null
+    ): Promise<Array<Record<string, unknown>>> => {
+      let currentUntil = win.until > effectiveMaxUntil ? effectiveMaxUntil : win.until;
+      for (let stepBack = 0; stepBack < 3; stepBack++) {
+        if (currentUntil < win.since) return [];
+        try {
+          return await fetchPaginatedInsights({
+            apiKey,
+            aggregationLevel,
+            window: { since: win.since, until: currentUntil },
+            timezone: accountTimezone,
+            segment,
+            attributionWindow: attrWindow,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (isFutureDateRangeError(msg) && stepBack < 2) {
+            currentUntil = shiftIsoDate(currentUntil, -1);
+            if (currentUntil < effectiveMaxUntil) {
+              effectiveMaxUntil = currentUntil;
+            }
+            continue;
+          }
+          throw err;
+        }
+      }
+      return [];
+    };
 
     for (const win of windows) {
       let items: Array<Record<string, unknown>>;
       try {
-        items = await fetchPaginatedInsights({
-          apiKey,
-          aggregationLevel: activeAggregationLevel,
-          window: win,
-          timezone: accountTimezone,
-          attributionWindow,
-        });
+        items = await fetchWindowSafe(win, activeAggregationLevel, undefined, attributionWindow);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (activeAggregationLevel === 'ad' && /HTTP 400|HTTP 422/i.test(msg)) {
+        if (activeAggregationLevel === 'ad' && /HTTP 400|HTTP 422/i.test(msg) && !isFutureDateRangeError(msg)) {
           activeAggregationLevel = 'campaign';
-          items = await fetchPaginatedInsights({
-            apiKey,
-            aggregationLevel: 'campaign',
-            window: win,
-            timezone: accountTimezone,
-            attributionWindow,
-          });
+          items = await fetchWindowSafe(win, 'campaign', undefined, attributionWindow);
         } else {
           throw err;
         }
@@ -519,14 +553,12 @@ export const chatgptAdsConnector: ConnectorAdapter = {
       for (const seg of segmentConfigs) {
         try {
           for (const win of windows) {
-            const segItems = await fetchPaginatedInsights({
-              apiKey,
-              aggregationLevel: 'campaign',
-              window: win,
-              timezone: accountTimezone,
-              segment: seg.segment,
-              attributionWindow: seg.supportsConversions ? attributionWindow : null,
-            });
+            const segItems = await fetchWindowSafe(
+              win,
+              'campaign',
+              seg.segment,
+              seg.supportsConversions ? attributionWindow : null
+            );
 
             for (const item of segItems) {
               const date = extractInsightDate(item, accountTimezone, win.since);

@@ -497,4 +497,74 @@ describe('ChatGPT Ads (OpenAI Ads API v1) Connector', () => {
 
     await db.close();
   });
+
+  it('clamps to account local date and steps back automatically if OpenAI rejects time_ranges.end as in the future', async () => {
+    const requestedUntils: string[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `${OPENAI_ADS_API_BASE}/ad_account`) {
+        return new Response(
+          JSON.stringify({
+            id: 'adacct_tz_test',
+            account_name: 'UNO Marketing - ChatGPT Ads',
+            timezone: 'America/Los_Angeles',
+            currency_code: 'USD',
+          }),
+          { status: 200 }
+        );
+      }
+
+      const parsed = new URL(url);
+      const rawRange = parsed.searchParams.get('time_ranges[]') || '{}';
+      const range = JSON.parse(rawRange) as { since?: string; until?: string };
+      requestedUntils.push(range.until || '');
+
+      // Simulate OpenAI rejecting the first requested inclusive until date as in the future
+      if (requestedUntils.length === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: '400: time_ranges.end cannot be in the future.',
+              type: 'server_error',
+              param: null,
+              code: null,
+            },
+          }),
+          { status: 400 }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          has_more: false,
+          data: [
+            {
+              readable_time: '2026-12-30',
+              campaign_id: 'cmp_tz',
+              campaign_name: 'AI Awareness',
+              impressions: 1500,
+              clicks: 45,
+              spend: 55.2,
+              conversions: 2,
+              order_created_attributed_sales: 240,
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    });
+
+    const result = await chatgptAdsConnector.fetchMetrics({
+      connection: makeConn(),
+      config: testConfig,
+      dateFrom: '2026-11-04',
+      dateTo: '2029-12-31', // far future date should be clamped to accountToday, then stepped back 1 day on 400
+    });
+
+    expect(requestedUntils.length).toBe(2);
+    expect(requestedUntils[1] < requestedUntils[0]).toBe(true);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].spend).toBe(55.2);
+  });
 });
