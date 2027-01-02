@@ -620,6 +620,12 @@ export function createConnectionsRouter(
       if (typeof req.query.shopDomain === 'string' && req.query.shopDomain.trim()) {
         metadata.shopDomain = req.query.shopDomain.trim();
       }
+      if (typeof req.query.spreadsheetId === 'string' && req.query.spreadsheetId.trim()) {
+        metadata.spreadsheetId = req.query.spreadsheetId.trim();
+      }
+      if (typeof req.query.sheetRange === 'string' && req.query.sheetRange.trim()) {
+        metadata.sheetRange = req.query.sheetRange.trim();
+      }
 
       const reconnectGrantId =
         typeof req.query.reconnectGrantId === 'string' ? req.query.reconnectGrantId.trim() : '';
@@ -811,8 +817,10 @@ export function createConnectionsRouter(
         credentials: exchanged.credentials,
       });
 
-      // Kick off initial sync asynchronously so redirect is instant
-      void syncEngine.syncConnection(conn.id, { trigger: 'oauth_initial' }).catch(() => {});
+      // Kick off initial sync asynchronously so redirect is instant (skip if Google Sheets user hasn't pasted a Sheet URL yet)
+      if (!(stateRecord.connectorId === 'google_sheets_source' && !exchanged.accountId)) {
+        void syncEngine.syncConnection(conn.id, { trigger: 'oauth_initial' }).catch(() => {});
+      }
 
       return res.redirect(`/sources?oauth_connected=${encodeURIComponent(conn.name)}`);
     } catch (err) {

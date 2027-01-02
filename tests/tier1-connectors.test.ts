@@ -117,7 +117,7 @@ describe('Tier-1 Connectors: Registration, OAuth, Attribution & UTM Rules', () =
     }
 
     // OAuth configuration checks
-    expect(isOAuthConfigured(BASE_CONFIG, 'google_sheets_source')).toBe(false);
+    expect(isOAuthConfigured(BASE_CONFIG, 'google_sheets_source')).toBe(true);
     expect(isOAuthConfigured(BASE_CONFIG, 'dv360')).toBe(true);
     expect(isOAuthConfigured(BASE_CONFIG, 'tiktok_organic')).toBe(true);
     expect(isOAuthConfigured(BASE_CONFIG, 'the_trade_desk')).toBe(false);
@@ -188,13 +188,19 @@ describe('Google Sheets / CSV Data Source connector', () => {
     });
   });
 
-  it('discovers Google Sheets via Drive API and fetches values via Sheets API v4', async () => {
+  it('requests spreadsheets.readonly only (no restricted Drive scope), resolves Sheet title on OAuth exchange, and fetches values via Sheets API v4', async () => {
+    const authUrl = googleSheetsSourceConnector.getOAuthUrl!({
+      config: BASE_CONFIG,
+      state: 'st_sheets',
+      redirectUri: 'https://data.unomarketing.net/api/connections/oauth/google_sheets_source/callback',
+    });
+    expect(authUrl).toContain('spreadsheets.readonly');
+    expect(authUrl).not.toContain('drive.metadata.readonly');
+
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes('googleapis.com/drive/v3/files')) {
-        return jsonResponse({
-          files: [{ id: 'sheet_abc_123', name: 'Keck Offline Media 2026' }],
-        });
+      if (url.includes('oauth2.googleapis.com/token')) {
+        return jsonResponse({ access_token: 'goog-access-tok', refresh_token: 'goog-ref-tok', expires_in: 3600 });
       }
       if (url.includes('sheets.googleapis.com/v4/spreadsheets/sheet_abc_123/values')) {
         return jsonResponse({
@@ -213,18 +219,24 @@ describe('Google Sheets / CSV Data Source connector', () => {
       return jsonResponse({}, 404);
     });
 
+    const exchanged = await googleSheetsSourceConnector.exchangeOAuthCode!({
+      config: BASE_CONFIG,
+      code: 'oauth_code_1',
+      redirectUri: 'https://data.unomarketing.net/api/connections/oauth/google_sheets_source/callback',
+      metadata: {
+        spreadsheetId: 'https://docs.google.com/spreadsheets/d/sheet_abc_123/edit#gid=0',
+        sheetRange: 'Offline!A:Z',
+      },
+    });
+    expect(exchanged.accountId).toBe('sheet_abc_123');
+    expect(exchanged.accountName).toBe('Keck Offline Media 2026');
+    expect(exchanged.credentials.sheetRange).toBe('Offline!A:Z');
+
     const conn = makeConn('google_sheets_source', {
       accessToken: 'goog-access-tok',
       spreadsheetId: 'sheet_abc_123',
       sheetRange: 'Offline!A:Z',
     });
-
-    const discovered = await googleSheetsSourceConnector.discoverAccounts!({
-      connection: conn,
-      config: BASE_CONFIG,
-    });
-    expect(discovered).toHaveLength(1);
-    expect(discovered[0]).toMatchObject({ id: 'sheet_abc_123', name: 'Keck Offline Media 2026' });
 
     const res = await googleSheetsSourceConnector.fetchMetrics({
       connection: conn,

@@ -769,9 +769,9 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
     category: 'paid_media',
     description: 'Pull Offline Media (TV, Radio, OOH/Billboards, Print, Sponsorships, Direct Mail) or Custom KPIs from a standardized Google Sheet or pasted CSV directly into unified spend, dashboards, and MMM exports.',
     color: '#0F9D58',
-    supportsOAuth: false,
+    supportsOAuth: true,
     supportsToken: true,
-    oauthEnvVars: [],
+    oauthEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     manualFields: [
       {
         key: 'spreadsheetId',

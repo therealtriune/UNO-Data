@@ -21,6 +21,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
   const [lookbackDays, setLookbackDays] = useState(connector.defaultLookbackDays);
   const [includeBreakdowns, setIncludeBreakdowns] = useState(Boolean(connector.supportsBreakdowns));
   const [shopDomain, setShopDomain] = useState('');
+  const [oauthSheetUrl, setOauthSheetUrl] = useState('');
+  const [oauthSheetRange, setOauthSheetRange] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [copiedShareEmail, setCopiedShareEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -40,7 +42,14 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
     setError(null);
     setSubmitting(true);
     try {
-      const res = await api.getOAuthStartUrl(connector.id, connector.id === 'shopify' ? shopDomain : undefined);
+      const res = await api.getOAuthStartUrl(
+        connector.id,
+        connector.id === 'shopify'
+          ? { shopDomain }
+          : connector.id === 'google_sheets_source'
+          ? { spreadsheetId: oauthSheetUrl.trim(), sheetRange: oauthSheetRange.trim() }
+          : undefined
+      );
       window.location.href = res.url;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -168,6 +177,32 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                     onChange={(e) => setShopDomain(e.target.value)}
                   />
                 </div>
+              )}
+
+              {connector.id === 'google_sheets_source' && (
+                <>
+                  <div className="field-group">
+                    <label className="field-label">Google Sheet URL or Spreadsheet ID</label>
+                    <input
+                      className="input"
+                      placeholder="https://docs.google.com/spreadsheets/d/..."
+                      value={oauthSheetUrl}
+                      onChange={(e) => setOauthSheetUrl(e.target.value)}
+                    />
+                    <span className="field-help">
+                      Paste the link to the Google Sheet you want to sync (you can also set or change it anytime under Configure). Row 1 headers: <code>date</code>, <code>channel</code>, <code>campaign</code>, <code>spend</code>, <code>impressions</code>, <code>clicks</code>, <code>leads</code>, <code>conversions</code>, <code>revenue</code>.
+                    </span>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label">Sheet Tab / Range (Optional)</label>
+                    <input
+                      className="input"
+                      placeholder="Sheet1!A:Z (defaults to first tab)"
+                      value={oauthSheetRange}
+                      onChange={(e) => setOauthSheetRange(e.target.value)}
+                    />
+                  </div>
+                </>
               )}
 
               <div

@@ -199,6 +199,7 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'google_search_console':
     case 'google_business_profile':
     case 'youtube_analytics':
+    case 'google_sheets_source':
     case 'dv360':
       return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
     case 'microsoft_ads':
@@ -238,7 +239,6 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'apple_ads':
     case 'stackadapt':
     case 'chatgpt_ads':
-    case 'google_sheets_source':
     case 'the_trade_desk':
     case 'woocommerce':
     case 'stripe':

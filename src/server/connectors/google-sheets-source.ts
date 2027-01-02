@@ -16,7 +16,6 @@ import {
 
 const GOOGLE_SHEETS_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets.readonly',
-  'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
 
 function stableId(prefix: string, input: string): string {
@@ -317,30 +316,6 @@ async function resolveGoogleSheetsAccessToken(
   });
 }
 
-async function listAccessibleSpreadsheets(accessToken: string): Promise<DiscoveredAccount[]> {
-  const params = new URLSearchParams({
-    q: "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
-    fields: 'files(id,name,modifiedTime)',
-    orderBy: 'modifiedTime desc',
-    pageSize: '50',
-    includeItemsFromAllDrives: 'true',
-    supportsAllDrives: 'true',
-  });
-  const res = await fetchJsonWithRetry<{
-    files?: Array<{ id?: string; name?: string; modifiedTime?: string }>;
-  }>(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  return (res.files || [])
-    .filter((f) => Boolean(f.id))
-    .map((f) => ({
-      id: String(f.id),
-      name: f.name || `Spreadsheet ${f.id}`,
-      currency: 'USD',
-      extra: f.modifiedTime ? `Updated ${String(f.modifiedTime).slice(0, 10)}` : undefined,
-    }));
-}
-
 export const googleSheetsSourceConnector: ConnectorAdapter = {
   id: 'google_sheets_source',
 
@@ -359,7 +334,7 @@ export const googleSheetsSourceConnector: ConnectorAdapter = {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   },
 
-  async exchangeOAuthCode({ config, code, redirectUri }) {
+  async exchangeOAuthCode({ config, code, redirectUri, metadata }) {
     const { clientId, clientSecret } = config.oauth.google;
     if (!clientId || !clientSecret) {
       throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set.');
@@ -383,35 +358,53 @@ export const googleSheetsSourceConnector: ConnectorAdapter = {
       body: body.toString(),
     });
 
-    let spreadsheetId: string | null = null;
+    const rawSheetInput = typeof metadata?.spreadsheetId === 'string' ? metadata.spreadsheetId.trim() : '';
+    const sheetRange = typeof metadata?.sheetRange === 'string' ? metadata.sheetRange.trim() : '';
+    const spreadsheetId = extractSpreadsheetId(rawSheetInput) || null;
     let spreadsheetName: string | null = null;
-    try {
-      const sheets = await listAccessibleSpreadsheets(tokenRes.access_token);
-      if (sheets[0]) {
-        spreadsheetId = sheets[0].id;
-        spreadsheetName = sheets[0].name;
+
+    if (spreadsheetId) {
+      try {
+        const meta = await fetchJsonWithRetry<{ properties?: { title?: string } }>(
+          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title`,
+          { headers: { Authorization: `Bearer ${tokenRes.access_token}` } }
+        );
+        spreadsheetName = meta.properties?.title?.trim() || null;
+      } catch (err) {
+        console.warn(
+          '[google_sheets_source] Spreadsheet title lookup skipped:',
+          err instanceof Error ? err.message : String(err)
+        );
       }
-    } catch {
-      // User can pick spreadsheet in Configure modal
     }
 
     return {
-      name: spreadsheetName ? `Google Sheets — ${spreadsheetName}` : 'Google Sheets / Offline Media',
+      name: spreadsheetName
+        ? `Google Sheets — ${spreadsheetName}`
+        : spreadsheetId
+        ? `Google Sheets — ${spreadsheetId.slice(0, 12)}`
+        : 'Google Sheets / Offline Media',
       accountId: spreadsheetId,
-      accountName: spreadsheetName,
+      accountName: spreadsheetName || spreadsheetId,
       currency: 'USD',
       credentials: {
         accessToken: tokenRes.access_token,
         refreshToken: tokenRes.refresh_token || '',
         expiresAt: tokenRes.expires_in ? Date.now() + tokenRes.expires_in * 1000 : null,
         spreadsheetId: spreadsheetId || '',
+        ...(sheetRange ? { sheetRange } : {}),
       },
     };
   },
 
-  async discoverAccounts({ connection, config, onCredentialsUpdated, withTokenRefreshLock }) {
+  async discoverAccounts({ connection }) {
     if (connection.authMode === 'demo') return [];
-    if (connection.credentials.csvData && !connection.credentials.accessToken && !connection.credentials.refreshToken && !connection.credentials.serviceAccountJson) {
+    if (
+      connection.credentials.csvData &&
+      !connection.credentials.accessToken &&
+      !connection.credentials.refreshToken &&
+      !connection.credentials.serviceAccountJson
+    ) {
       return [
         {
           id: connection.accountId || 'csv_upload',
@@ -420,17 +413,8 @@ export const googleSheetsSourceConnector: ConnectorAdapter = {
         },
       ];
     }
-    const { accessToken, usingSharedServiceAccount } = await resolveGoogleSheetsAccessToken(
-      connection.credentials,
-      config,
-      {
-        onCredentialsUpdated,
-        withTokenRefreshLock,
-      }
-    );
-    // Never enumerate shared service account Drive files across workspaces; users paste their own Sheet URL/ID
-    if (usingSharedServiceAccount) return [];
-    return listAccessibleSpreadsheets(accessToken);
+    // Intentionally skips Google Drive files.list so UNO Data uses spreadsheets.readonly only (no restricted Drive scope / no CASA audit).
+    return [];
   },
 
   async fetchMetrics({ connection, config, dateFrom, dateTo, onCredentialsUpdated, withTokenRefreshLock }) {

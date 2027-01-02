@@ -607,6 +607,8 @@ export const api = {
       | string
       | {
           shopDomain?: string;
+          spreadsheetId?: string;
+          sheetRange?: string;
           reconnectConnectionId?: string;
           reconnectGrantId?: string;
           propagateSiblings?: boolean;
@@ -617,6 +619,8 @@ export const api = {
       if (options) qs.set('shopDomain', options);
     } else if (options) {
       if (options.shopDomain) qs.set('shopDomain', options.shopDomain);
+      if (options.spreadsheetId) qs.set('spreadsheetId', options.spreadsheetId);
+      if (options.sheetRange) qs.set('sheetRange', options.sheetRange);
       if (options.reconnectConnectionId) qs.set('reconnectConnectionId', options.reconnectConnectionId);
       if (options.reconnectGrantId) qs.set('reconnectGrantId', options.reconnectGrantId);
       if (options.propagateSiblings === false) qs.set('propagateSiblings', 'false');
