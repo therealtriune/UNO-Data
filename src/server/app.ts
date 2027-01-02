@@ -314,12 +314,106 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     res.type('html').send(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Terms of Service - UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#1A1917;background:#FBF1E7}h1{font-size:26px}a{color:#1F6B5C}</style>
+<title>Terms of Service — UNO Data</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:48px auto;padding:0 20px 64px;line-height:1.65;color:#2A211D;background:#FBF1E7}h1{font-size:28px;margin-bottom:4px}h2{font-size:18px;margin-top:26px;color:#1C1613}p,li{font-size:15px}ul{padding-left:20px}a{color:#1F6B5C}.meta{color:#6E625B;font-size:13px;margin-bottom:24px}.box{background:#FFFCF8;border:1px solid #E8DCD0;border-radius:10px;padding:16px 20px;margin-top:16px}</style>
 </head>
 <body>
-<h1>Terms of Service - UNO Data</h1>
-<p>UNO Data is an invite-only marketing analytics platform operated by UNO Marketing Creative for authorized agency teams, clients, and approved waitlist members. Interested teams can request access at <a href="/waitlist">data.unomarketing.net/waitlist</a>. Support: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>.</p>
+<h1>Terms of Service — UNO Data</h1>
+<p class="meta">Effective Date: January 2027 · Last Updated: January 2, 2027 · Operated by UNO Marketing Creative (<a href="https://www.unomarketing.net">unomarketing.net</a>) · Contact: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a></p>
+
+<p>These Terms of Service ("Terms") govern your access to and use of UNO Data (<a href="https://data.unomarketing.net">https://data.unomarketing.net</a>), including its web application, reporting dashboards, connectors, APIs, Looker Studio integration, Model Context Protocol (MCP) endpoints, and related documentation (collectively, the "Service"), operated by UNO Marketing Creative ("UNO Marketing," "we," "us," or "our").</p>
+
+<p>By creating an account, accepting an invitation, connecting a third-party data source, or otherwise accessing or using the Service, you agree to be bound by these Terms and our <a href="/privacy">Privacy Policy</a>. If you are accessing or using the Service on behalf of an organization, client, or business entity, you represent and warrant that you have the legal authority to bind that entity to these Terms, in which case "you" and "your" refer to that entity. If you do not agree to these Terms, you must not access or use the Service.</p>
+
+<h2>1. Eligibility &amp; Invite-Only Access</h2>
+<ul>
+  <li><strong>Authorized Users:</strong> UNO Data is an invite-only marketing analytics platform operated by UNO Marketing Creative for authorized agency teams, clients, and approved waitlist members. Prospective teams may request access at <a href="/waitlist">data.unomarketing.net/waitlist</a>.</li>
+  <li><strong>Age &amp; Capacity:</strong> You must be at least 18 years old (or the age of legal majority in your jurisdiction) and legally capable of entering into a binding contract to use the Service. The Service is intended solely for business and professional marketing analytics use and is not directed to consumers or children.</li>
+  <li><strong>Right to Refuse Access:</strong> We reserve the right to approve, decline, or revoke invitations and waitlist requests at our discretion.</li>
+</ul>
+
+<h2>2. Accounts, Workspace Roles &amp; Security</h2>
+<ul>
+  <li><strong>Account Credentials:</strong> You are responsible for maintaining the confidentiality of your login credentials, passkeys, multi-factor authentication (MFA) factors, recovery codes, and workspace API keys, and for all activity occurring under your account or workspace.</li>
+  <li><strong>Workspace Administration:</strong> Workspace owners and administrators control user invitations, role assignments, connected data sources, export destinations, security policies (including mandatory MFA and allowed email domains), and optional AI/MCP toggles. You agree to promptly notify us at <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> if you suspect unauthorized access or a security incident.</li>
+  <li><strong>Accurate Information:</strong> You agree to provide accurate, current, and complete account information and to keep it updated.</li>
+</ul>
+
+<h2>3. Description of Service &amp; Third-Party Platform Integrations</h2>
+<p>UNO Data enables authorized users to connect marketing, advertising, social media, analytics, commerce, and CRM accounts via OAuth 2.0 or API credentials in order to normalize metrics, view unified dashboards, and export reports to user-selected destinations.</p>
+<ul>
+  <li><strong>Authorization to Connect:</strong> You represent and warrant that you own or have all necessary rights, permissions, and account authorizations to connect each third-party platform account (including, without limitation, TikTok, Google, Meta, LinkedIn, Microsoft, Shopify, Salesforce Marketing Cloud, and other supported platforms) to UNO Data and to grant UNO Data permission to retrieve and process the associated reporting data on your behalf.</li>
+  <li><strong>Third-Party Platform Terms:</strong> Your use of any connected third-party platform remains governed by that platform's own terms of service, developer policies, and privacy policies (including the TikTok Terms of Service and Developer Terms, and the Google API Services User Data Policy). UNO Marketing is not responsible for the availability, accuracy, rate limits, schema changes, or policies of third-party platforms.</li>
+  <li><strong>Revoking Platform Access:</strong> You may disconnect any data source at any time within UNO Data (<em>Data Sources → Remove</em>) or revoke UNO Data's OAuth authorization directly through the third-party platform's account security or app permissions settings.</li>
+</ul>
+
+<h2>4. Acceptable Use Policy</h2>
+<p>You agree to use the Service only for lawful business analytics purposes and in compliance with all applicable laws, regulations, and third-party platform rules. You will not, and will not permit any third party to:</p>
+<ul>
+  <li>Connect any third-party account, workspace, or data source without explicit authorization from the account owner;</li>
+  <li>Reverse engineer, decompile, disassemble, copy, scrape, or attempt to derive source code, underlying algorithms, or non-public APIs of the Service, except to the extent expressly permitted by applicable law;</li>
+  <li>Bypass, probe, or circumvent authentication controls, rate limits, tenant/workspace isolation boundaries, iframe sandboxes, or other security mechanisms;</li>
+  <li>Upload, transmit, or ingest malicious code, viruses, or unlawful, defamatory, infringing, or deceptive material;</li>
+  <li>Use the Service to build a competing data aggregation product, or resell, sublicense, rent, lease, or share workspace access or API keys with unauthorized third parties without our prior written consent;</li>
+  <li>Use data obtained through connected platforms for unauthorized surveillance, discriminatory profiling, resale to data brokers, or any purpose prohibited by the source platform's developer policies; or</li>
+  <li><strong>Protected Health Information (PHI):</strong> Connect, upload, or ingest Protected Health Information subject to HIPAA or similar health privacy laws unless a separate written Business Associate Agreement (BAA) has been executed with UNO Marketing Creative and all applicable infrastructure providers.</li>
+</ul>
+
+<h2>5. Customer Data, Privacy &amp; Data Protection</h2>
+<ul>
+  <li><strong>Ownership of Customer Data:</strong> As between you and UNO Marketing Creative, you (or your organization/client) retain all right, title, and interest in and to the marketing metrics, account metadata, report configurations, and other data you connect to or upload into the Service ("Customer Data").</li>
+  <li><strong>License to Operate the Service:</strong> You grant UNO Marketing Creative a limited, non-exclusive, worldwide, revocable license to host, access, normalize, store, display, and export Customer Data solely as necessary to provide, maintain, secure, and support the Service in accordance with your workspace configuration and our <a href="/privacy">Privacy Policy</a>.</li>
+  <li><strong>No Sale &amp; No Generalized AI Training:</strong> We do not sell Customer Data, and we do not use Customer Data retrieved from connected APIs to train generalized AI or machine learning models.</li>
+  <li><strong>Privacy &amp; Data Rights:</strong> Our collection, encryption, retention, export, and deletion practices are described in detail in our <a href="/privacy">Privacy Policy</a>, including self-serve account export and deletion tools.</li>
+</ul>
+
+<h2>6. Intellectual Property Rights</h2>
+<ul>
+  <li><strong>UNO Data Platform:</strong> UNO Marketing Creative and its licensors own and retain all right, title, and interest in and to the Service, including all software, code, connectors, database schemas, user interfaces, designs, documentation, logos, and trademarks ("UNO IP"). Except for the limited, revocable, non-transferable, non-exclusive right to access and use the Service during your authorized subscription or agency engagement in accordance with these Terms, no license or other right to UNO IP is granted to you.</li>
+  <li><strong>Feedback:</strong> If you provide suggestions, enhancement requests, or other feedback regarding the Service, you grant UNO Marketing Creative a perpetual, irrevocable, royalty-free, worldwide license to use and incorporate such feedback without restriction or attribution.</li>
+</ul>
+
+<h2>7. Optional AI Features, MCP Integrations &amp; Beta Functionality</h2>
+<p>Workspace administrators may optionally enable AI-assisted reporting features (such as AI Dashboard Studio) or external Model Context Protocol (MCP) integrations. When enabled, any outputs generated by third-party AI or LLM providers are governed by those providers' respective terms and may contain inaccuracies; you are solely responsible for reviewing and validating AI-generated reports or insights before relying on them for business or financial decisions. Beta or preview connectors and features are provided for evaluation purposes and may be modified or discontinued at any time.</p>
+
+<h2>8. Fees, Agency Engagements &amp; Service Changes</h2>
+<p>Access to UNO Data may be provided as part of an active UNO Marketing Creative client engagement, separate written order form, Master Services Agreement ("MSA"), or complimentary evaluation/waitlist access. Where a separate signed MSA or order form with UNO Marketing Creative conflicts with these Terms regarding fees, billing, service levels, or confidentiality, the signed agreement controls to the extent of the conflict. We may modify, update, or discontinue features or integrations from time to time, including as required to comply with third-party API changes or security updates.</p>
+
+<h2>9. Term, Suspension &amp; Termination</h2>
+<ul>
+  <li><strong>Termination by You:</strong> You may stop using the Service at any time by disconnecting your data sources, revoking third-party OAuth permissions, and deleting your account via <em>Team &amp; Access → Privacy &amp; Data Rights</em> (or by emailing <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>).</li>
+  <li><strong>Suspension or Termination by Us:</strong> We may suspend or terminate your access to the Service (in whole or in part) immediately upon notice if: (a) you materially breach these Terms or our Acceptable Use Policy; (b) your use poses a security, legal, or operational risk to the Service, third-party platforms, or other users; (c) a third-party platform revokes or restricts API access; or (d) we discontinue the Service or your underlying client engagement ends.</li>
+  <li><strong>Effect of Termination:</strong> Upon termination, your right to access the Service immediately ceases. Deleting a connection or account permanently removes associated OAuth tokens and synced reporting records as described in our <a href="/privacy">Privacy Policy</a>, subject to legal retention obligations and append-only security audit logs. Sections 5, 6, 9, 10, 11, 12, 14, and 15 survive termination.</li>
+</ul>
+
+<h2>10. Disclaimers of Warranties</h2>
+<div class="box">
+  <p style="margin:0">THE SERVICE, ALL CONNECTORS, REPORTS, EXPORTS, AND ANY OPTIONAL AI OR BETA FEATURES ARE PROVIDED ON AN <strong>"AS IS"</strong> AND <strong>"AS AVAILABLE"</strong> BASIS WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, UNO MARKETING CREATIVE EXPRESSLY DISCLAIMS ALL IMPLIED WARRANTIES, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, QUIET ENJOYMENT, AND ACCURACY OR COMPLETENESS OF THIRD-PARTY PLATFORM DATA. WE DO NOT WARRANT THAT THE SERVICE WILL BE UNINTERRUPTED, ERROR-FREE, OR IMMUNE FROM THIRD-PARTY API OUTAGES, RATE LIMITS, OR REPORTING DISCREPANCIES.</p>
+</div>
+
+<h2>11. Limitation of Liability</h2>
+<div class="box">
+  <p style="margin:0 0 10px 0">TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT WILL UNO MARKETING CREATIVE OR ITS OFFICERS, DIRECTORS, EMPLOYEES, CONTRACTORS, OR AFFILIATES BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, REVENUE, GOODWILL, ADVERTISING SPEND, OR DATA, ARISING OUT OF OR RELATED TO THESE TERMS OR THE SERVICE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES AND REGARDLESS OF THE LEGAL THEORY (CONTRACT, TORT, NEGLIGENCE, STRICT LIABILITY, OR OTHERWISE).</p>
+  <p style="margin:0">TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, UNO MARKETING CREATIVE'S AGGREGATE CUMULATIVE LIABILITY FOR ALL CLAIMS ARISING OUT OF OR RELATING TO THESE TERMS OR THE SERVICE WILL NOT EXCEED THE GREATER OF: (A) THE FEES ACTUALLY PAID BY YOU TO UNO MARKETING CREATIVE SPECIFICALLY FOR ACCESS TO THE UNO DATA SERVICE DURING THE TWELVE (12) MONTHS IMMEDIATELY PRECEDING THE EVENT GIVING RISE TO LIABILITY, OR (B) ONE HUNDRED U.S. DOLLARS ($100 USD).</p>
+</div>
+
+<h2>12. Indemnification</h2>
+<p>You agree to defend, indemnify, and hold harmless UNO Marketing Creative and its officers, directors, employees, and agents from and against any third-party claims, damages, liabilities, losses, and reasonable attorneys' fees arising out of or relating to: (a) your Customer Data or your connection of any third-party account without proper authority; (b) your breach of these Terms or violation of applicable law or third-party platform policies; or (c) your use of exported data or AI-generated outputs outside the Service.</p>
+
+<h2>13. Changes to These Terms</h2>
+<p>We may update these Terms from time to time to reflect changes in the Service, legal requirements, or third-party platform policies. When we make material changes, we will update the "Last Updated" date at the top of this page and, where appropriate, notify workspace administrators via email or an in-app notice. Your continued use of the Service after updated Terms take effect constitutes your acceptance of the revised Terms.</p>
+
+<h2>14. Governing Law &amp; Dispute Resolution</h2>
+<p>These Terms and any dispute arising out of or relating to these Terms or the Service are governed by the laws of the State of California, United States, without regard to its conflict-of-laws rules. Before initiating formal legal proceedings, both parties agree to attempt in good faith to resolve any dispute informally by contacting <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> for at least thirty (30) days. Subject to applicable law, any unresolved dispute shall be brought exclusively in the state or federal courts located in Los Angeles County, California, and each party consents to personal jurisdiction and venue in those courts.</p>
+
+<h2>15. General Provisions &amp; Contact</h2>
+<ul>
+  <li><strong>Entire Agreement:</strong> Together with our <a href="/privacy">Privacy Policy</a> and any separately executed written MSA or order form with UNO Marketing Creative, these Terms constitute the entire agreement regarding the Service.</li>
+  <li><strong>Severability &amp; Waiver:</strong> If any provision of these Terms is held unenforceable, that provision will be enforced to the maximum extent permissible and the remaining provisions will remain in full force and effect. Failure to enforce any right or provision does not constitute a waiver.</li>
+  <li><strong>Assignment:</strong> You may not assign or transfer these Terms without our prior written consent. We may assign these Terms in connection with a merger, acquisition, corporate reorganization, or sale of substantially all assets.</li>
+  <li><strong>Force Majeure:</strong> Neither party is liable for delays or failures caused by events beyond its reasonable control, including third-party cloud, DNS, or social/ad platform API outages.</li>
+  <li><strong>Contact:</strong> Questions about these Terms may be directed to UNO Marketing Creative at <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>.</li>
+</ul>
 </body></html>`);
   });
 
