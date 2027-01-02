@@ -132,6 +132,15 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
         await repo.auth.updateSessionWorkspace(auth.sessionId, 'ws_default');
       }
 
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'super_admin.workspace_deleted', {
+          workspaceId: 'ws_default',
+          targetType: 'workspace',
+          targetId,
+        })
+      );
+
       const status = await buildAuthStatus(req, repo, config);
       return res.json({ ok: true, deletedWorkspaceId: targetId, auth: status });
     } catch (err) {
@@ -158,6 +167,18 @@ export function createSuperAdminRouter(repo: Repository, config: AppConfig): Rou
       }
       const updated = await repo.auth.findUserById(targetId);
       if (!updated) return res.status(404).json({ error: 'User not found.' });
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'super_admin.user_updated', {
+          workspaceId: req.auth?.workspaceId || 'ws_default',
+          targetType: 'user',
+          targetId,
+          metadata: {
+            isSuperAdmin: parsed.data.isSuperAdmin,
+            emailVerified: parsed.data.emailVerified,
+          },
+        })
+      );
       return res.json({ ok: true, user: repo.auth.toPublicUser(updated) });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update user' });

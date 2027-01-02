@@ -100,7 +100,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'query_metrics',
     description:
-      'Query normalized metrics across all 23 UNO Data connectors with flexible grouping (date, source, account_name, client_name, campaign, adgroup_name, ad_name, channel), sorting, and automatic derived ratios (roas, ctr, cpc, cpa, cpl, cpm, engagement_rate, open_rate, etc.).',
+      `Query normalized metrics across all ${CONNECTOR_LIST.length} UNO Data connectors with flexible grouping (date, source, account_name, client_name, campaign, adgroup_name, ad_name, channel), sorting, and automatic derived ratios (roas, ctr, cpc, cpa, cpl, cpm, engagement_rate, open_rate, etc.).`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -244,7 +244,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'list_supported_connectors',
-    description: 'List all 23 data source connectors supported by UNO Data with categories and auth capabilities.',
+    description: `List all ${CONNECTOR_LIST.length} data source connectors supported by UNO Data with categories and auth capabilities.`,
     inputSchema: {
       type: 'object',
       properties: {},
@@ -1128,11 +1128,23 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'list_budget_sheets': {
+        if (
+          (key.allowedClients && key.allowedClients.length > 0) ||
+          (key.allowedAccounts && key.allowedAccounts.length > 0)
+        ) {
+          throw new Error('Scoped API keys cannot list workspace-wide budget sheet configurations.');
+        }
         const sheets = await repo.listBudgetSheets(key.workspaceId);
         return { count: sheets.length, sheets };
       }
 
       case 'upsert_budget_sheet': {
+        if (
+          (key.allowedClients && key.allowedClients.length > 0) ||
+          (key.allowedAccounts && key.allowedAccounts.length > 0)
+        ) {
+          throw new Error('Scoped API keys cannot manage workspace-wide budget sheet configurations.');
+        }
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         const spreadsheetId = typeof args.spreadsheet_id === 'string' ? args.spreadsheet_id.trim() : '';
         const sheetTab = typeof args.sheet_tab === 'string' ? args.sheet_tab.trim() : '';
@@ -1171,6 +1183,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'sync_budget_sheet': {
+        if (
+          (key.allowedClients && key.allowedClients.length > 0) ||
+          (key.allowedAccounts && key.allowedAccounts.length > 0)
+        ) {
+          throw new Error('Scoped API keys cannot sync workspace-wide budget sheet configurations.');
+        }
         const id = typeof args.id === 'string' ? args.id.trim() : '';
         if (!id) throw new Error('id is required.');
         const sheet = await repo.getBudgetSheetById(id, key.workspaceId);
@@ -1180,6 +1198,12 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
       }
 
       case 'upsert_budget_rows': {
+        if (
+          (key.allowedClients && key.allowedClients.length > 0) ||
+          (key.allowedAccounts && key.allowedAccounts.length > 0)
+        ) {
+          throw new Error('Scoped API keys cannot upsert workspace-wide budget rows.');
+        }
         const rawRows = Array.isArray(args.rows) ? args.rows : [];
         if (rawRows.length === 0) throw new Error('rows must be a non-empty array.');
         const normalized: NormalizedBudgetRow[] = rawRows
@@ -1247,7 +1271,7 @@ export function createMcpRouter(repo: Repository, syncEngine: SyncEngine, config
         },
         serverInfo: MCP_SERVER_INFO,
         instructions:
-          'UNO Data MCP Server provides live cross-channel marketing analytics across 23 connected platforms, client/account filtering, breakdown queries, saved dashboards, and on-demand syncs. Start with list_accounts to discover exact client names and account names before querying.',
+          `UNO Data MCP Server provides live cross-channel marketing analytics across ${CONNECTOR_LIST.length} connected platforms, client/account filtering, breakdown queries, saved dashboards, and on-demand syncs. Start with list_accounts to discover exact client names and account names before querying.`,
       });
     }
 

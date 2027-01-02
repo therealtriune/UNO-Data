@@ -21,7 +21,7 @@ async function main() {
   const repo = new Repository(db, config.encryptionKey);
   await repo.recoverStaleSyncingConnections();
   const syncEngine = new SyncEngine(repo, config);
-  const scheduler = new SyncScheduler(repo, syncEngine);
+  const scheduler = new SyncScheduler(repo, syncEngine, config);
 
   await scheduler.start();
   console.log(`[uno-worker] Sync worker online (db=${db.driver}, activeSchedules=${scheduler.activeCount()})`);

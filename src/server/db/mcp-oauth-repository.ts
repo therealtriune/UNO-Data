@@ -324,23 +324,55 @@ export class McpOAuthRepository {
     const r = res.rows[0];
     if (!r) return null;
 
+    const workspaceId = String(r.workspace_id);
+    const userId = r.user_id ? String(r.user_id) : null;
+    const scopeParts = String(r.scope || 'mcp:read')
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    let normalizedScopes = normalizeScopeList(scopeParts);
+    let allowedClients = Array.isArray(r.allowed_clients)
+      ? (r.allowed_clients as string[]).map(String).filter(Boolean)
+      : [];
+
+    // Re-check live workspace membership & role so removed or demoted users lose access immediately.
+    if (userId) {
+      const memRes = await this.db.query<{
+        is_super_admin: boolean;
+        role: string | null;
+        client_scope: string | null;
+      }>(
+        `SELECT u.is_super_admin, m.role, m.client_scope
+         FROM users u
+         LEFT JOIN workspace_members m ON m.user_id = u.id AND m.workspace_id = $2
+         WHERE u.id = $1
+         LIMIT 1`,
+        [userId, workspaceId]
+      );
+      const mem = memRes.rows[0];
+      if (!mem) return null;
+      if (!mem.is_super_admin) {
+        if (!mem.role) return null;
+        if (mem.role === 'viewer' || mem.role === 'client') {
+          normalizedScopes = normalizedScopes.filter(
+            (s) => s !== 'mcp:write' && s !== 'dashboards:write' && s !== 'sync:write' && s !== 'admin'
+          );
+        }
+        if (mem.role === 'client') {
+          if (!mem.client_scope) return null;
+          allowedClients = [String(mem.client_scope)];
+        }
+      }
+    }
+
     // Best-effort touch last_used_at
     await this.db
       .query('UPDATE mcp_oauth_tokens SET last_used_at = NOW() WHERE id = $1', [String(r.id)])
       .catch(() => {});
 
-    const scopeParts = String(r.scope || 'mcp:read')
-      .split(/\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const normalizedScopes = normalizeScopeList(scopeParts);
-    const allowedClients = Array.isArray(r.allowed_clients)
-      ? (r.allowed_clients as string[]).map(String).filter(Boolean)
-      : [];
-
     return {
       id: String(r.id),
-      workspaceId: String(r.workspace_id),
+      workspaceId,
       scopes: normalizedScopes,
       allowedClients,
       allowedAccounts: [],
@@ -371,6 +403,24 @@ export class McpOAuthRepository {
     const r = res.rows[0];
     if (!r) return null;
 
+    // Verify user is still an active member (or super admin) before issuing refreshed tokens.
+    const userId = r.user_id ? String(r.user_id) : null;
+    const workspaceId = String(r.workspace_id);
+    if (userId) {
+      const memRes = await this.db.query<{ is_super_admin: boolean; role: string | null }>(
+        `SELECT u.is_super_admin, m.role
+         FROM users u
+         LEFT JOIN workspace_members m ON m.user_id = u.id AND m.workspace_id = $2
+         WHERE u.id = $1
+         LIMIT 1`,
+        [userId, workspaceId]
+      );
+      const mem = memRes.rows[0];
+      if (!mem || (!mem.is_super_admin && !mem.role)) {
+        return null;
+      }
+    }
+
     const isLooker = isBuiltInLookerClient(String(r.client_id));
     const accessTtlSeconds = isLooker ? 86_400 : 3_600;
     const refreshTtlDays = refreshTtlDaysForClient(String(r.client_id));
@@ -379,7 +429,7 @@ export class McpOAuthRepository {
     const accessExpiresAt = new Date(Date.now() + accessTtlSeconds * 1000);
     const refreshExpiresAt = new Date(Date.now() + refreshTtlDays * 86400 * 1000);
 
-    await this.db.query(
+    const updated = await this.db.query(
       `UPDATE mcp_oauth_tokens
        SET prev_access_token_hash = CASE WHEN $6 THEN access_token_hash ELSE NULL END,
            prev_access_expires_at = CASE WHEN $6 THEN LEAST(access_expires_at, NOW() + INTERVAL '2 minutes') ELSE NULL END,
@@ -388,7 +438,9 @@ export class McpOAuthRepository {
            access_expires_at = $4,
            refresh_expires_at = $5,
            last_used_at = NOW()
-       WHERE id = $1`,
+       WHERE id = $1
+         AND refresh_token_hash = $7
+         AND revoked_at IS NULL`,
       [
         String(r.id),
         hashApiKey(newAccessToken),
@@ -396,8 +448,10 @@ export class McpOAuthRepository {
         accessExpiresAt,
         refreshExpiresAt,
         isLooker,
+        refreshHash,
       ]
     );
+    if (updated.rowCount === 0) return null;
 
     return {
       accessToken: newAccessToken,

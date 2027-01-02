@@ -4,11 +4,11 @@ A full-stack TypeScript marketing & analytics ETL platform, interactive AI Dashb
 
 ## Features
 
-- **23 Built-In Data Source Connectors** (OAuth 2.0, API Token / Service Account, and 90-day Sandbox Demo Mode):
-  - **Paid Media:** Meta Ads (Marketing API v22.0 + custom conversion/lead/attribution mapping), Google Ads (API v26 GAQL), Microsoft Ads (Bing), TikTok Ads, LinkedIn Ads, Pinterest Ads, Snapchat Ads, Reddit Ads, Amazon Ads
-  - **Analytics & Organic:** Google Analytics 4 (GA4 Data API), Google Search Console, Instagram & Facebook Organic (Graph API v22.0), LinkedIn Organic, YouTube Analytics, Google Business Profile
-  - **Commerce & Email:** Shopify, WooCommerce, Stripe, Klaviyo, Mailchimp
-  - **CRM & Attribution:** HubSpot, Salesforce, CallRail
+- **34 Live Data Source Connectors (36 Total, including 2 Coming Soon)** (OAuth 2.0, API Token / Service Account, and 90-day Sandbox Demo Mode):
+  - **Paid Media & DSP:** Meta Ads (Marketing API v22.0 + custom conversion/lead/attribution mapping), Google Ads (API v26 GAQL), Microsoft Ads (Bing), TikTok Ads, LinkedIn Ads, Pinterest Ads, Snapchat Ads, Reddit Ads, Apple Ads, AdRoll, StackAdapt, ChatGPT Ads, Display & Video 360 (DV360), The Trade Desk, plus Amazon Ads & Amazon DSP *(Coming Soon)*
+  - **Analytics, SEO & Organic:** Google Analytics 4 (GA4 Data API), Google Search Console, Instagram & Facebook Organic (Graph API v22.0), LinkedIn Organic, TikTok Organic, YouTube Analytics, Google Business Profile, Siteimprove, Google Sheets (source)
+  - **Commerce & Email:** Shopify, WooCommerce, Stripe, Klaviyo, Mailchimp, Salesforce Marketing Cloud (SFMC)
+  - **CRM & Call Attribution:** HubSpot, Salesforce, CallRail, Invoca, CallTrackingMetrics
 - **Windsor-Compatible Unified REST API + Multi-Currency FX & Rollups:**
   - `GET /api/v1/all`, `GET /api/v1/:connector`, and `GET /api/v1/breakdowns`
   - Supports `Authorization: Bearer <key>` (preferred) or `api_key`, `date_preset`, `date_from`/`date_to`, `fields`, `group_by`, `select_accounts`, `select_clients`, `reporting_currency` (automatic FX normalization across multi-currency ad accounts via daily ECB rates), and `format=json|csv|ndjson`

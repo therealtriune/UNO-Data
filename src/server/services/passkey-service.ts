@@ -236,12 +236,22 @@ export async function insertPasskey(
 export async function updatePasskeyCounterAndLastUsed(
   db: Database,
   passkeyId: string,
-  newCounter: number
-): Promise<void> {
-  await db.query(
+  newCounter: number,
+  expectedCounter?: number
+): Promise<boolean> {
+  const safeNew = Math.max(0, Math.floor(newCounter));
+  if (typeof expectedCounter === 'number') {
+    const res = await db.query(
+      `UPDATE user_passkeys SET counter = $2, last_used_at = NOW() WHERE id = $1 AND counter = $3`,
+      [passkeyId, safeNew, Math.max(0, Math.floor(expectedCounter))]
+    );
+    return res.rowCount > 0;
+  }
+  const res = await db.query(
     `UPDATE user_passkeys SET counter = $2, last_used_at = NOW() WHERE id = $1`,
-    [passkeyId, Math.max(0, Math.floor(newCounter))]
+    [passkeyId, safeNew]
   );
+  return res.rowCount > 0;
 }
 
 export async function renamePasskey(

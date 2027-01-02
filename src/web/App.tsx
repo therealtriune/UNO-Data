@@ -35,6 +35,7 @@ import type {
   SyncRunRecord,
   WorkspaceThemePreset,
 } from '../shared/types';
+import { CONNECTOR_LIST } from '../shared/connectors';
 import { api, type InvitationPreview, type SystemStatus } from './api';
 import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES, resolveWorkspaceTheme } from './content/workspaceThemes';
 import { OverviewPage } from './pages/OverviewPage';
@@ -191,6 +192,7 @@ export const App: React.FC = () => {
 
 const WorkspaceApp: React.FC = () => {
   const [authState, setAuthState] = useState<AuthStatusResponse & { checked: boolean }>(DEFAULT_AUTH_STATE);
+  const [authCheckFailed, setAuthCheckFailed] = useState(false);
   const [initialAuthError, setInitialAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveTabFromLocation());
   const [helpSlug, setHelpSlug] = useState<string | null>(() => resolveHelpSlugFromLocation());
@@ -457,8 +459,15 @@ const WorkspaceApp: React.FC = () => {
         }
       })
       .catch(() => {
-        setAuthState({ ...DEFAULT_AUTH_STATE, checked: true, authenticated: true, authMode: 'dev_open', role: 'owner', isSuperAdmin: true });
-        void loadAll();
+        setAuthCheckFailed(true);
+        setAuthState({
+          ...DEFAULT_AUTH_STATE,
+          checked: true,
+          authenticated: false,
+          authMode: 'unauthenticated',
+          role: null,
+          isSuperAdmin: false,
+        });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -708,7 +717,10 @@ const WorkspaceApp: React.FC = () => {
         dateFrom: p === 'custom' ? f : undefined,
         dateTo: p === 'custom' ? t : undefined,
       })
-      .then(setOverview);
+      .then(setOverview)
+      .catch((err) => {
+        pushToast(err instanceof Error ? err.message : 'Unable to refresh overview metrics.', 'error');
+      });
   };
 
   const handleDatePresetChange = (nextPreset: string) => {
@@ -822,6 +834,49 @@ const WorkspaceApp: React.FC = () => {
 
   if (!authState.checked) {
     return null;
+  }
+
+  if (authCheckFailed) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+          background: 'var(--bg-canvas)',
+        }}
+      >
+        <div
+          className="card"
+          style={{
+            maxWidth: 440,
+            width: '100%',
+            padding: 28,
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: 22, margin: 0 }}>
+            Unable to verify session
+          </h1>
+          <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+            We could not reach the UNO Data authentication service. Please check your connection and try again.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ alignSelf: 'center' }}
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const currentCleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
@@ -1200,6 +1255,14 @@ const WorkspaceApp: React.FC = () => {
             ) : (
               <span className="eyebrow">All Your Data, Safely In One Place</span>
             )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm topbar-mobile-signout"
+              onClick={handleLogout}
+              aria-label="Sign out"
+            >
+              <LogOut size={14} /> Sign Out
+            </button>
           </div>
         </header>
 
@@ -1224,7 +1287,7 @@ const WorkspaceApp: React.FC = () => {
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('sources')}>
                   <span className="onboarding-num">01</span>
                   <strong>Connect your first data source</strong>
-                  <span>Link Google Ads, Meta, GA4, Shopify, or any of 25 marketing and revenue platforms.</span>
+                  <span>Link Google Ads, Meta, GA4, Shopify, or any of {CONNECTOR_LIST.length} live marketing and revenue platforms.</span>
                 </button>
                 <button type="button" className="onboarding-step" onClick={() => navigateToTab('ai_dashboards')}>
                   <span className="onboarding-num">02</span>

@@ -86,7 +86,13 @@ function resolvePublicPageFromPath(): PublicPageId {
 
 function resolveInviteTokenFromPath(): string | null {
   const m = window.location.pathname.match(/^\/invite\/([^/]+)\/?$/i);
-  if (m) return decodeURIComponent(m[1]);
+  if (m) {
+    try {
+      return decodeURIComponent(m[1]);
+    } catch {
+      return null;
+    }
+  }
   const q = new URLSearchParams(window.location.search).get('invite');
   return q ? q.trim() : null;
 }
@@ -592,6 +598,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
               type="button"
               className="ps-mobile-btn"
               aria-label="Toggle menu"
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen((v) => !v)}
             >
               {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
@@ -615,11 +622,11 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                   {item.label}
                 </button>
               ))}
-              <button type="button" className="ps-mobile-cta" onClick={() => navigate('login')}>
-                Sign In
+              <button type="button" className="ps-mobile-cta" onClick={() => navigate('waitlist')}>
+                Join Waitlist
               </button>
-              <button type="button" disabled style={{ opacity: 0.55, cursor: 'not-allowed' }}>
-                Create Workspace (Invite Only)
+              <button type="button" onClick={() => navigate('login')}>
+                Sign In
               </button>
             </div>
           </div>

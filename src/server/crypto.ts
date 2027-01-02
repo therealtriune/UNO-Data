@@ -9,6 +9,9 @@ function resolveEncryptionKey(configuredKey?: string | null): Buffer {
     if (/^[0-9a-fA-F]{64}$/.test(configuredKey)) {
       return Buffer.from(configuredKey, 'hex');
     }
+    if (process.env.NODE_ENV === 'production' && configuredKey.length < 32) {
+      throw new Error('ENCRYPTION_KEY must be a 64-character hex string or at least 32 characters in production.');
+    }
     return crypto.createHash('sha256').update(configuredKey).digest();
   }
 
@@ -18,7 +21,10 @@ function resolveEncryptionKey(configuredKey?: string | null): Buffer {
 
   if (cachedKey) return cachedKey;
 
-  const keyFile = path.resolve(process.cwd(), 'data/.dev-encryption-key');
+  const baseDir = process.env.PGLITE_DIR?.trim()
+    ? path.dirname(path.resolve(process.env.PGLITE_DIR.trim()))
+    : path.resolve(process.cwd(), 'data');
+  const keyFile = path.join(baseDir, '.dev-encryption-key');
   try {
     if (fs.existsSync(keyFile)) {
       const hex = fs.readFileSync(keyFile, 'utf8').trim();
@@ -131,6 +137,7 @@ export interface ViewerSessionPayload {
   email: string;
   role: 'viewer' | 'editor';
   clientScope?: string | null;
+  passcodeFingerprint?: string | null;
   exp: number;
 }
 

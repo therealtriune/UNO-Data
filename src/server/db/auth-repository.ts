@@ -743,13 +743,40 @@ export class AuthRepository {
     const invite = await this.getInvitationByToken(rawToken);
     if (!invite || invite.expired || invite.accepted) return null;
 
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+
+    // Require the accepting account email to match the invited email address.
+    if (user.email.trim().toLowerCase() !== invite.email.trim().toLowerCase()) {
+      return null;
+    }
+
+    // Enforce workspace allowed email domains policy when configured.
+    const policy = await this.getWorkspaceSecurityPolicy(invite.workspaceId);
+    if (Array.isArray(policy.allowedEmailDomains) && policy.allowedEmailDomains.length > 0) {
+      const domain = user.email.trim().toLowerCase().split('@')[1] || '';
+      const allowed = policy.allowedEmailDomains.map((d) => String(d).trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+      if (allowed.length > 0 && !allowed.includes(domain)) {
+        return null;
+      }
+    }
+
+    // Atomically consume the invitation so concurrent requests cannot replay it.
+    const consumed = await this.db.query<{ id: string }>(
+      `UPDATE workspace_invitations
+       SET accepted_at = NOW()
+       WHERE id = $1 AND accepted_at IS NULL AND expires_at > NOW()
+       RETURNING id`,
+      [invite.id]
+    );
+    if (consumed.rowCount === 0) return null;
+
     await this.upsertMember({
       workspaceId: invite.workspaceId,
       userId,
       role: invite.role,
       clientScope: invite.clientScope,
     });
-    await this.db.query('UPDATE workspace_invitations SET accepted_at = NOW() WHERE id = $1', [invite.id]);
     return {
       workspaceId: invite.workspaceId,
       role: invite.role,

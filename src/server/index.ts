@@ -27,8 +27,9 @@ async function main() {
   }
 
   // Only scan metrics_daily periodically when legacy cross-tenant SQL views are explicitly enabled.
+  let viewRefreshTimer: ReturnType<typeof setInterval> | null = null;
   if (shouldAutoRefreshReportingViews()) {
-    const viewRefreshTimer = setInterval(
+    viewRefreshTimer = setInterval(
       () => void refreshAutoReportingViews(db, { requireCrossTenantEnabled: true }),
       10 * 60 * 1000
     );
@@ -47,11 +48,28 @@ async function main() {
     }
   });
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log('[uno-data] Shutting down...');
     scheduler.stopAll();
-    server.close();
-    await db.close();
+    if (viewRefreshTimer) clearInterval(viewRefreshTimer);
+    await new Promise<void>((resolve) => {
+      const forceTimer = setTimeout(() => {
+        server.closeAllConnections?.();
+        resolve();
+      }, 10_000);
+      forceTimer.unref();
+      server.closeIdleConnections?.();
+      server.close(() => {
+        clearTimeout(forceTimer);
+        resolve();
+      });
+    });
+    await db.close().catch((err) => {
+      console.error('[uno-data] Error closing DB:', err instanceof Error ? err.message : String(err));
+    });
     process.exit(0);
   };
 

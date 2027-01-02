@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
 import type { AppConfig } from '../config.js';
 import { signSessionToken, timingSafeStringEqual } from '../crypto.js';
@@ -5,10 +6,29 @@ import { DEFAULT_WORKSPACE_ID } from '../db/auth-repository.js';
 import { isBuiltInLookerClient, verifyPkceS256 } from '../db/mcp-oauth-repository.js';
 import type { Repository } from '../db/repository.js';
 import { buildMainCspHeader } from '../middleware/security.js';
-import { requireAdminOrOwner, resolveRequestAuth } from './auth.js';
+import {
+  getSessionTtlDays,
+  isLegacyAdminEnabled,
+  parseCookies,
+  requireAdminOrOwner,
+  resolveRequestAuth,
+  setMfaTicketCookie,
+  setUserSessionCookie,
+  signMfaTicket,
+} from './auth.js';
 
-const USER_COOKIE_NAME = 'uno_user_session';
 const LEGACY_COOKIE_NAME = 'uno_data_session';
+const OAUTH_CSRF_COOKIE_NAME = 'uno_oauth_csrf';
+const ALLOWED_CUSTOM_REDIRECT_SCHEMES = new Set([
+  'cursor:',
+  'vscode:',
+  'vscode-insiders:',
+  'claude:',
+  'chatgpt:',
+  'windsurf:',
+  'zed:',
+  'raycast:',
+]);
 
 const SUPPORTED_MCP_SCOPES = [
   'mcp:read',
@@ -36,9 +56,6 @@ function isAllowedRedirectUri(raw: string): boolean {
   try {
     const parsed = new URL(raw);
     const proto = parsed.protocol.toLowerCase();
-    if (proto === 'javascript:' || proto === 'data:' || proto === 'vbscript:' || proto === 'file:') {
-      return false;
-    }
     if (proto === 'https:') {
       return Boolean(parsed.hostname);
     }
@@ -46,11 +63,33 @@ function isAllowedRedirectUri(raw: string): boolean {
       const host = parsed.hostname.toLowerCase();
       return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     }
-    // Allow native desktop app schemes (e.g. cursor://, vscode://, claude://)
-    return /^[a-z][a-z0-9+.-]*:$/.test(proto);
+    return ALLOWED_CUSTOM_REDIRECT_SCHEMES.has(proto);
   } catch {
     return false;
   }
+}
+
+function issueOAuthCsrfToken(res: Response): string {
+  const token = crypto.randomBytes(24).toString('base64url');
+  const isProd = process.env.NODE_ENV === 'production';
+  res.append(
+    'Set-Cookie',
+    `${OAUTH_CSRF_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/oauth; HttpOnly; SameSite=Lax; Max-Age=900${isProd ? '; Secure' : ''}`
+  );
+  return token;
+}
+
+function verifyOAuthCsrf(req: Request, bodyToken: unknown): boolean {
+  const fetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'].toLowerCase() : '';
+  if (fetchSite === 'cross-site') return false;
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[OAUTH_CSRF_COOKIE_NAME] || '';
+  const formToken = typeof bodyToken === 'string' ? bodyToken.trim() : '';
+  // Require token match whenever a CSRF cookie is present (browsers always receive it on GET /oauth/authorize).
+  if (cookieToken) {
+    return Boolean(formToken) && timingSafeStringEqual(formToken, cookieToken);
+  }
+  return true;
 }
 
 function parseClientAuth(req: Request): { clientId: string; clientSecret: string | null } {
@@ -315,6 +354,16 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
   // ---------------------------------------------------------------------------
   router.post('/register', async (req, res) => {
     try {
+      const countRes = await repo.db.query<{ cnt: string }>(
+        'SELECT COUNT(*)::text AS cnt FROM mcp_oauth_clients'
+      );
+      if (Number(countRes.rows[0]?.cnt || 0) >= 500) {
+        return res.status(429).json({
+          error: 'too_many_clients',
+          error_description: 'Maximum registered OAuth clients reached. Contact your administrator.',
+        });
+      }
+
       const body = (req.body || {}) as Record<string, unknown>;
       const rawRedirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
       const redirectUris = rawRedirectUris
@@ -325,6 +374,12 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
         return res.status(400).json({
           error: 'invalid_client_metadata',
           error_description: 'At least one redirect_uri is required.',
+        });
+      }
+      if (redirectUris.length > 10) {
+        return res.status(400).json({
+          error: 'invalid_client_metadata',
+          error_description: 'At most 10 redirect_uris are permitted.',
         });
       }
       for (const uri of redirectUris) {
@@ -444,7 +499,10 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
       })();
 
       const auth = await resolveRequestAuth(req, repo, config);
-      const returnPath = req.originalUrl.replace(/[&?]login_error=[^&]*/g, '');
+      const returnUrl = new URL(req.originalUrl, 'http://localhost');
+      returnUrl.searchParams.delete('login_error');
+      const returnPath = `${returnUrl.pathname}${returnUrl.search}`;
+      const csrfToken = issueOAuthCsrfToken(res);
 
       // Step A: User is not signed in -> render UNO Data sign-in form right inside the OAuth window
       if (!auth) {
@@ -472,6 +530,7 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
                   : ''
               }
               <form method="POST" action="/oauth/authorize/login">
+                <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}" />
                 <input type="hidden" name="return_to" value="${escapeHtml(returnPath)}" />
                 <div class="field">
                   <label for="uno-oauth-email">Work Email</label>
@@ -548,6 +607,7 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
               <span>Redirect: ${escapeHtml(redirectHost)}</span>
             </div>
             <form method="POST" action="/oauth/authorize">
+              <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}" />
               <input type="hidden" name="client_id" value="${escapeHtml(clientId)}" />
               <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
               <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}" />
@@ -617,6 +677,12 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
+    if (!verifyOAuthCsrf(req, body.csrf_token)) {
+      return res.status(403).type('html').send(
+        renderOAuthPage('Request Blocked', '<h1>Invalid request</h1><p class="sub">CSRF verification failed. Please reload the authorization page and try again.</p>')
+      );
+    }
+
     const fail = (msg: string) => {
       const sep = returnTo.includes('?') ? '&' : '?';
       return res.redirect(303, `${returnTo}${sep}login_error=${encodeURIComponent(msg)}`);
@@ -628,24 +694,33 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
         if (!user || !user.passwordHash || !repo.auth.verifyUserPassword(user, password)) {
           return fail('Invalid email or password.');
         }
-        await repo.auth.recordUserLogin(user.id);
         const workspaces = await repo.auth.listUserWorkspaces(user.id);
         const activeWorkspaceId = workspaces[0]?.id || DEFAULT_WORKSPACE_ID;
+
+        // Never bypass TOTP MFA via the OAuth authorize login endpoint.
+        if (user.mfaEnabled) {
+          const mfaTicket = signMfaTicket(
+            { userId: user.id, activeWorkspaceId, exp: Date.now() + 5 * 60_000, returnTo },
+            config
+          );
+          setMfaTicketCookie(res, mfaTicket, 300);
+          return res.redirect(303, '/login?mfa=1');
+        }
+
+        await repo.auth.recordUserLogin(user.id);
+        const ttlDays = getSessionTtlDays(config);
         const { rawToken } = await repo.auth.createSession({
           userId: user.id,
           activeWorkspaceId,
           userAgent: req.headers['user-agent'],
           ipAddress: req.ip,
+          ttlDays,
         });
-        const isProd = process.env.NODE_ENV === 'production';
-        res.setHeader(
-          'Set-Cookie',
-          `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${isProd ? '; Secure' : ''}`
-        );
+        setUserSessionCookie(res, rawToken, ttlDays);
         return res.redirect(303, returnTo);
       }
 
-      if (config.adminPassword && password && timingSafeStringEqual(password, config.adminPassword)) {
+      if (isLegacyAdminEnabled(config) && config.adminPassword && password && timingSafeStringEqual(password, config.adminPassword)) {
         const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
         const token = signSessionToken(config.adminPassword, expiresAt);
         const isProd = process.env.NODE_ENV === 'production';
@@ -668,6 +743,11 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
   router.post('/authorize', async (req, res) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
+      if (!verifyOAuthCsrf(req, body.csrf_token)) {
+        return res.status(403).type('html').send(
+          renderOAuthPage('Request Blocked', '<h1>Invalid request</h1><p class="sub">CSRF verification failed. Please reload the authorization page and try again.</p>')
+        );
+      }
       const clientId = typeof body.client_id === 'string' ? body.client_id.trim() : '';
       const redirectUri = typeof body.redirect_uri === 'string' ? body.redirect_uri.trim() : '';
       const codeChallenge = typeof body.code_challenge === 'string' ? body.code_challenge.trim() : '';
@@ -729,8 +809,24 @@ export function createMcpOAuthRouter(repo: Repository, config: AppConfig): Route
         }
       }
 
+      const policy = await repo.auth.getWorkspaceSecurityPolicy(workspaceId);
+      if (
+        policy.requireMfaForAdmins &&
+        (effectiveRole === 'owner' || effectiveRole === 'admin' || auth.isSuperAdmin) &&
+        auth.mode === 'user_session' &&
+        !auth.mfaEnabled
+      ) {
+        return res.redirect(
+          302,
+          buildRedirectWithParams(redirectUri, {
+            error: 'access_denied',
+            error_description: 'This workspace requires MFA (TOTP or passkey) for administrators before authorizing OAuth access.',
+            state,
+          })
+        );
+      }
+
       if (!isBuiltInLookerClient(client.clientId)) {
-        const policy = await repo.auth.getWorkspaceSecurityPolicy(workspaceId);
         if (policy.allowMcpAccess === false) {
           return res.redirect(
             302,

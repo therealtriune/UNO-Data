@@ -226,7 +226,11 @@ export function attachDerivedMetrics(row: Record<string, unknown>): Record<strin
 export function serializeToCsv(rows: Array<Record<string, unknown>>, fields: string[]): string {
   const escapeCell = (val: unknown): string => {
     if (val === null || val === undefined) return '';
-    const str = String(val);
+    let str = String(val);
+    // Neutralize CSV formula injection for spreadsheet apps while keeping real numeric values untouched.
+    if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

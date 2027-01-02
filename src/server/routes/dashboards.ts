@@ -25,23 +25,10 @@ import { executeAiSdkQuery } from '../services/ai-sdk-query.js';
 import { executeDashboardWidgets } from '../services/dashboard-query.js';
 import { sendDashboardInviteEmail, sendDashboardLoginCodeEmail } from '../services/email-service.js';
 import { extractThemeFromImageDataUri, extractThemeFromWebsite } from '../services/theme-scraper.js';
-import { isRequestAuthenticated, requireNonClient, requireWriteAccess } from './auth.js';
+import { isRequestAuthenticated, parseCookies, requireNonClient, requireWriteAccess } from './auth.js';
 
 const VIEWER_COOKIE_PREFIX = 'uno_dash_viewer_';
 const EPHEMERAL_DEV_VIEWER_SECRET = crypto.randomBytes(32).toString('hex');
-
-function parseCookies(header?: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx === -1) continue;
-    const key = part.slice(0, idx).trim();
-    const val = decodeURIComponent(part.slice(idx + 1).trim());
-    out[key] = val;
-  }
-  return out;
-}
 
 function getViewerSigningSecret(config: AppConfig): string {
   const base = config.encryptionKey || config.adminPassword;
@@ -52,6 +39,11 @@ function getViewerSigningSecret(config: AppConfig): string {
     return EPHEMERAL_DEV_VIEWER_SECRET;
   }
   return crypto.createHmac('sha256', base).update('uno-viewer-session-v1').digest('hex');
+}
+
+function fingerprintPasscodeHash(passcodeHash?: string | null): string | null {
+  if (!passcodeHash) return null;
+  return crypto.createHash('sha256').update(passcodeHash).digest('hex').slice(0, 24);
 }
 
 function sanitizePublicDashboard(dashboard: DashboardSummary): DashboardSummary {
@@ -73,7 +65,7 @@ function getViewerSession(req: Request, dashboardId: string, config: AppConfig) 
 function setViewerCookie(
   res: Response,
   dashboardId: string,
-  payload: { email: string; role: 'viewer' | 'editor'; clientScope?: string | null },
+  payload: { email: string; role: 'viewer' | 'editor'; clientScope?: string | null; passcodeHash?: string | null },
   config: AppConfig
 ) {
   const exp = Date.now() + 14 * 24 * 60 * 60 * 1000; // 14 days
@@ -83,6 +75,7 @@ function setViewerCookie(
       email: payload.email,
       role: payload.role,
       clientScope: payload.clientScope ?? null,
+      passcodeFingerprint: fingerprintPasscodeHash(payload.passcodeHash),
       exp,
     },
     getViewerSigningSecret(config)
@@ -680,7 +673,9 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
     const viewerSession = getViewerSession(req, dashboard.id, config);
     if (viewerSession) {
       if (viewerSession.email === 'public_link') {
-        if (dashboard.isPublicLink) {
+        const expectedFp = fingerprintPasscodeHash(passcodeHash);
+        const cookieFp = viewerSession.passcodeFingerprint ?? null;
+        if (dashboard.isPublicLink && (!passcodeHash || cookieFp === expectedFp)) {
           return {
             authorized: true as const,
             accessMode: 'public_link' as const,
@@ -906,7 +901,7 @@ export function createDashboardsPublicRouter(repo: Repository, config: AppConfig
       setViewerCookie(
         res,
         dashboard.id,
-        { email: 'public_link', role: 'viewer', clientScope: dashboard.clientScope },
+        { email: 'public_link', role: 'viewer', clientScope: dashboard.clientScope, passcodeHash },
         config
       );
       await repo.recordDashboardView(dashboard.id);

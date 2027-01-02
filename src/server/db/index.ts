@@ -90,6 +90,10 @@ export async function createDatabase(options: {
       connectionTimeoutMillis: 10_000,
     });
 
+    pool.on('error', (err) => {
+      console.error('[db] Unexpected idle PostgreSQL client error:', err instanceof Error ? err.message : String(err));
+    });
+
     await pool.query('SELECT 1');
 
     return {

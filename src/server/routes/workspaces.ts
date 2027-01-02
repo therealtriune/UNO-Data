@@ -338,6 +338,10 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       const existing = await repo.auth.getMembership(workspaceId, targetUserId);
       if (!existing) return res.status(404).json({ error: 'Member not found' });
 
+      if (existing.role === 'owner' && req.auth!.role !== 'owner' && !req.auth!.isSuperAdmin) {
+        return res.status(403).json({ error: 'Only a Workspace Owner can modify another Owner.' });
+      }
+
       if (existing.role === 'owner' && parsed.data.role !== 'owner') {
         const owners = await repo.auth.countWorkspaceOwners(workspaceId);
         if (owners <= 1) {
@@ -350,6 +354,19 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       }
 
       await repo.auth.updateMemberRole(workspaceId, targetUserId, parsed.data.role, parsed.data.clientScope);
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'workspace.member_role_updated', {
+          workspaceId,
+          targetType: 'user',
+          targetId: targetUserId,
+          metadata: {
+            previousRole: existing.role,
+            newRole: parsed.data.role,
+            clientScope: parsed.data.clientScope || null,
+          },
+        })
+      );
       return res.json({ ok: true });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update member' });
@@ -363,6 +380,10 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       const existing = await repo.auth.getMembership(workspaceId, targetUserId);
       if (!existing) return res.status(404).json({ error: 'Member not found' });
 
+      if (existing.role === 'owner' && req.auth!.role !== 'owner' && !req.auth!.isSuperAdmin) {
+        return res.status(403).json({ error: 'Only a Workspace Owner can remove another Owner.' });
+      }
+
       if (existing.role === 'owner') {
         const owners = await repo.auth.countWorkspaceOwners(workspaceId);
         if (owners <= 1) {
@@ -371,6 +392,15 @@ export function createWorkspacesRouter(repo: Repository, config: AppConfig): Rou
       }
 
       await repo.auth.removeMember(workspaceId, targetUserId);
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'workspace.member_removed', {
+          workspaceId,
+          targetType: 'user',
+          targetId: targetUserId,
+          metadata: { removedRole: existing.role },
+        })
+      );
       return res.json({ ok: true });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to remove member' });

@@ -4,13 +4,14 @@ import type { ConnectorId } from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
 import type { Repository } from '../db/repository.js';
 import { syncBudgetSheet } from '../services/budget-sync-service.js';
+import { requireNonClient, requireWriteAccess } from './auth.js';
 
 const campaignMapValueSchema = z.union([
   z.string().min(1).max(200),
   z.object({
     campaign: z.string().min(1).max(200),
     source: z.string().min(1).max(60).optional(),
-    channelType: z.string().min(1).max(80).optional(),
+    channelType: z.string().max(80).optional(),
   }),
 ]);
 
@@ -31,6 +32,7 @@ const upsertSheetSchema = z.object({
 
 export function createBudgetsRouter(repo: Repository, config: AppConfig): Router {
   const router = Router();
+  router.use(requireNonClient());
 
   router.get('/', async (req, res) => {
     try {
@@ -57,7 +59,7 @@ export function createBudgetsRouter(repo: Repository, config: AppConfig): Router
     }
   });
 
-  router.post('/sheets', async (req, res) => {
+  router.post('/sheets', requireWriteAccess(), async (req, res) => {
     try {
       const workspaceId = req.auth?.workspaceId || 'ws_default';
       const parsed = upsertSheetSchema.safeParse(req.body);
@@ -91,7 +93,7 @@ export function createBudgetsRouter(repo: Repository, config: AppConfig): Router
     }
   });
 
-  router.post('/sheets/:id/sync', async (req, res) => {
+  router.post('/sheets/:id/sync', requireWriteAccess(), async (req, res) => {
     try {
       const workspaceId = req.auth?.workspaceId || 'ws_default';
       const sheet = await repo.getBudgetSheetById(req.params.id, workspaceId);
@@ -103,7 +105,7 @@ export function createBudgetsRouter(repo: Repository, config: AppConfig): Router
     }
   });
 
-  router.delete('/sheets/:id', async (req, res) => {
+  router.delete('/sheets/:id', requireWriteAccess(), async (req, res) => {
     try {
       const workspaceId = req.auth?.workspaceId || 'ws_default';
       const deleted = await repo.deleteBudgetSheet(req.params.id, workspaceId);

@@ -127,6 +127,16 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
 
   if (!open) return null;
 
+  const toSafeHttpUrl = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+    } catch {
+      return null;
+    }
+  };
+
   const handleStartChatGptOAuth = async (reconnectProvider?: LlmProviderConfigSummary) => {
     setChatgptStarting(true);
     try {
@@ -134,10 +144,14 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
         reconnectProviderId: reconnectProvider?.id,
         isDefault: !reconnectProvider,
       });
-      setChatgptAuthUrl(res.authorizeUrl);
+      const safeUrl = toSafeHttpUrl(res.authorizeUrl);
+      if (!safeUrl) {
+        throw new Error('Server returned an invalid authorization URL.');
+      }
+      setChatgptAuthUrl(safeUrl);
       setChatgptReconnectLabel(reconnectProvider ? reconnectProvider.label : null);
       setChatgptCallbackUrl('');
-      window.open(res.authorizeUrl, '_blank', 'noopener,noreferrer');
+      window.open(safeUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to start ChatGPT OAuth', 'error');
     } finally {
@@ -187,9 +201,13 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
     setOpenRouterConnecting(true);
     try {
       const res = await api.startOpenRouterOAuth({ isDefault: providers.length === 0 });
-      const popup = window.open(res.authorizeUrl, 'uno_openrouter_oauth', 'width=540,height=680');
+      const safeUrl = toSafeHttpUrl(res.authorizeUrl);
+      if (!safeUrl) {
+        throw new Error('Server returned an invalid authorization URL.');
+      }
+      const popup = window.open(safeUrl, 'uno_openrouter_oauth', 'width=540,height=680,noopener,noreferrer');
       if (!popup) {
-        window.location.href = res.authorizeUrl;
+        window.location.href = safeUrl;
       }
     } catch (err) {
       setOpenRouterConnecting(false);
@@ -383,9 +401,9 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
           </strong>
           <div style={{ display: 'flex', gap: 4 }}>
             <a
-              href={chatgptAuthUrl}
+              href={toSafeHttpUrl(chatgptAuthUrl) || '#'}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="btn btn-ghost btn-sm"
               style={{ fontSize: 11.5 }}
             >

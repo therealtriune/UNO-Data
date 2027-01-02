@@ -47,19 +47,34 @@ import {
 
 const LEGACY_COOKIE_NAME = 'uno_data_session';
 const USER_COOKIE_NAME = 'uno_user_session';
+export const MFA_TICKET_COOKIE_NAME = 'uno_mfa_ticket';
 const EPHEMERAL_MFA_SECRET = crypto.randomBytes(32).toString('hex');
 
-function mfaTicketSigningSecret(config: AppConfig): string {
-  return config.encryptionKey || config.adminPassword || EPHEMERAL_MFA_SECRET;
+function mfaTicketSigningSecret(config: AppConfig): Buffer {
+  const rootSecret = config.encryptionKey || config.adminPassword || EPHEMERAL_MFA_SECRET;
+  return crypto.createHash('sha256').update(`uno-mfa-ticket-v1:${rootSecret}`).digest();
 }
 
-function signMfaTicket(payload: { userId: string; activeWorkspaceId: string; exp: number }, config: AppConfig): string {
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+export function signMfaTicket(
+  payload: { userId: string; activeWorkspaceId: string; exp: number; returnTo?: string; jti?: string },
+  config: AppConfig
+): string {
+  const enriched = {
+    userId: payload.userId,
+    activeWorkspaceId: payload.activeWorkspaceId,
+    exp: payload.exp,
+    jti: payload.jti || crypto.randomBytes(12).toString('base64url'),
+    ...(payload.returnTo ? { returnTo: payload.returnTo } : {}),
+  };
+  const body = Buffer.from(JSON.stringify(enriched), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', mfaTicketSigningSecret(config)).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
-function verifyMfaTicket(ticket: string, config: AppConfig): { userId: string; activeWorkspaceId: string } | null {
+export function verifyMfaTicket(
+  ticket: string,
+  config: AppConfig
+): { userId: string; activeWorkspaceId: string; jti: string; returnTo?: string } | null {
   const parts = String(ticket || '').split('.');
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
@@ -71,14 +86,41 @@ function verifyMfaTicket(ticket: string, config: AppConfig): { userId: string; a
       userId?: string;
       activeWorkspaceId?: string;
       exp?: number;
+      jti?: string;
+      returnTo?: string;
     };
     if (!parsed.userId || !parsed.activeWorkspaceId || !parsed.exp || Date.now() > parsed.exp) {
       return null;
     }
-    return { userId: parsed.userId, activeWorkspaceId: parsed.activeWorkspaceId };
+    const jti =
+      typeof parsed.jti === 'string' && parsed.jti
+        ? parsed.jti
+        : crypto.createHash('sha256').update(ticket).digest('base64url').slice(0, 24);
+    return {
+      userId: parsed.userId,
+      activeWorkspaceId: parsed.activeWorkspaceId,
+      jti,
+      ...(typeof parsed.returnTo === 'string' ? { returnTo: parsed.returnTo } : {}),
+    };
   } catch {
     return null;
   }
+}
+
+export function setMfaTicketCookie(res: Response, ticket: string, maxAgeSeconds = 300) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.append(
+    'Set-Cookie',
+    `${MFA_TICKET_COOKIE_NAME}=${encodeURIComponent(ticket)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${isProd ? '; Secure' : ''}`
+  );
+}
+
+export function clearMfaTicketCookie(res: Response) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.append(
+    'Set-Cookie',
+    `${MFA_TICKET_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isProd ? '; Secure' : ''}`
+  );
 }
 
 export function isLegacyAdminEnabled(config: AppConfig): boolean {
@@ -113,13 +155,17 @@ export function parseCookies(header?: string): Record<string, string> {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
-    const val = decodeURIComponent(part.slice(idx + 1).trim());
-    out[key] = val;
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
   }
   return out;
 }
 
-function getSessionTtlDays(config: AppConfig): number {
+export function getSessionTtlDays(config: AppConfig): number {
   return Math.min(Math.max(Number(config.sessionTtlDays || 7), 1), 30);
 }
 
@@ -127,7 +173,7 @@ function getSessionIdleHours(config: AppConfig): number {
   return Math.min(Math.max(Number(config.sessionIdleHours || 24), 1), 720);
 }
 
-function setUserSessionCookie(res: Response, rawToken: string, ttlDays = 7) {
+export function setUserSessionCookie(res: Response, rawToken: string, ttlDays = 7) {
   const isProd = process.env.NODE_ENV === 'production';
   const maxAgeSeconds = ttlDays * 86400;
   res.setHeader(
@@ -142,6 +188,7 @@ function clearAuthCookies(res: Response) {
   res.setHeader('Set-Cookie', [
     `${USER_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
     `${LEGACY_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
+    `${MFA_TICKET_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
   ]);
 }
 
@@ -788,6 +835,7 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
 
       const currentAuth = await resolveRequestAuth(req, repo, config);
       const suppliedLegacyMatch =
+        isLegacyAdminEnabled(config) &&
         config.adminPassword &&
         parsed.data.adminPassword &&
         timingSafeStringEqual(parsed.data.adminPassword, config.adminPassword);
@@ -815,23 +863,32 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
           isSuperAdmin: true,
         });
       } else {
+        // Require the existing account's password to prove ownership before promoting to Super Admin.
+        if (user.passwordHash && (!parsed.data.password || !repo.auth.verifyUserPassword(user, parsed.data.password))) {
+          return res.status(403).json({
+            error: 'An account with this email already exists. Enter its current password to claim ownership.',
+          });
+        }
         await repo.auth.setUserSuperAdmin(user.id, true);
         await repo.auth.markEmailVerified(user.id);
       }
 
       await repo.auth.claimDefaultWorkspaceForUser(user.id, parsed.data.workspaceName);
 
+      const ttlDays = getSessionTtlDays(config);
       const { rawToken } = await repo.auth.createSession({
         userId: user.id,
         activeWorkspaceId: DEFAULT_WORKSPACE_ID,
         userAgent: req.headers['user-agent'],
         ipAddress: req.ip,
+        ttlDays,
       });
 
       const isProd = process.env.NODE_ENV === 'production';
+      const secureFlag = isProd ? '; Secure' : '';
       res.setHeader('Set-Cookie', [
-        `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${isProd ? '; Secure' : ''}`,
-        `${LEGACY_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+        `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttlDays * 86400}${secureFlag}`,
+        `${LEGACY_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
       ]);
       req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
       const status = await buildAuthStatus(req, repo, config);
@@ -870,18 +927,43 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
 
   router.post('/mfa/verify-login', async (req, res) => {
     try {
-      const mfaTicket = typeof req.body?.mfaTicket === 'string' ? req.body.mfaTicket.trim() : '';
+      const cookies = parseCookies(req.headers.cookie);
+      const bodyTicket = typeof req.body?.mfaTicket === 'string' ? req.body.mfaTicket.trim() : '';
+      const mfaTicket = bodyTicket || cookies[MFA_TICKET_COOKIE_NAME] || '';
       const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
       if (!mfaTicket || !code) {
         return res.status(400).json({ error: 'Verification code is required.' });
       }
       const ticketPayload = verifyMfaTicket(mfaTicket, config);
       if (!ticketPayload) {
+        clearMfaTicketCookie(res);
         return res.status(401).json({ error: 'Your sign-in challenge expired. Please sign in again.' });
       }
+
+      // Reject already-used or brute-force locked MFA tickets (shared DB table works across replicas).
+      const usedKey = `mfa_ticket_used:${ticketPayload.jti}`;
+      const failKey = `mfa_ticket_fail:${ticketPayload.jti}`;
+      const usedCheck = await repo.db.query<{ count: number }>(
+        `SELECT count FROM rate_limit_buckets WHERE key = $1 AND reset_at > NOW() LIMIT 1`,
+        [usedKey]
+      );
+      if (usedCheck.rows[0] && Number(usedCheck.rows[0].count) >= 1) {
+        clearMfaTicketCookie(res);
+        return res.status(401).json({ error: 'Your sign-in challenge has already been used. Please sign in again.' });
+      }
+      const failCheck = await repo.db.query<{ count: number }>(
+        `SELECT count FROM rate_limit_buckets WHERE key = $1 AND reset_at > NOW() LIMIT 1`,
+        [failKey]
+      );
+      if (failCheck.rows[0] && Number(failCheck.rows[0].count) >= 5) {
+        clearMfaTicketCookie(res);
+        return res.status(429).json({ error: 'Too many invalid verification attempts. Please sign in again.' });
+      }
+
       const user = await repo.auth.findUserById(ticketPayload.userId);
       const mfaState = await repo.auth.getUserMfaState(ticketPayload.userId);
       if (!user || !mfaState || !mfaState.mfaEnabled || !mfaState.mfaSecretEnc) {
+        clearMfaTicketCookie(res);
         return res.status(401).json({ error: 'MFA is not configured for this account.' });
       }
       const decrypted = decryptJson<{ secret: string }>(mfaState.mfaSecretEnc, config.encryptionKey);
@@ -900,6 +982,15 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         }
       }
       if (!verified) {
+        const resetAt = new Date(Date.now() + 10 * 60_000).toISOString();
+        await repo.db.query(
+          `INSERT INTO rate_limit_buckets (key, count, reset_at)
+           VALUES ($1, 1, $2::timestamptz)
+           ON CONFLICT (key) DO UPDATE SET
+             count = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN 1 ELSE rate_limit_buckets.count + 1 END,
+             reset_at = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN $2::timestamptz ELSE rate_limit_buckets.reset_at END`,
+          [failKey, resetAt]
+        );
         await recordAuditEvent(
           repo.db,
           auditFromRequest(req, 'auth.mfa_verify_failed', {
@@ -913,6 +1004,22 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         return res.status(401).json({ error: 'Invalid authenticator or recovery code.' });
       }
 
+      // Atomically mark this MFA ticket used so it cannot be replayed.
+      const usedResetAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      const markUsed = await repo.db.query<{ count: number }>(
+        `INSERT INTO rate_limit_buckets (key, count, reset_at)
+         VALUES ($1, 1, $2::timestamptz)
+         ON CONFLICT (key) DO UPDATE SET
+           count = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN 1 ELSE rate_limit_buckets.count + 1 END,
+           reset_at = CASE WHEN rate_limit_buckets.reset_at <= NOW() THEN $2::timestamptz ELSE rate_limit_buckets.reset_at END
+         RETURNING count`,
+        [usedKey, usedResetAt]
+      );
+      if (Number(markUsed.rows[0]?.count || 1) > 1) {
+        clearMfaTicketCookie(res);
+        return res.status(401).json({ error: 'Your sign-in challenge has already been used. Please sign in again.' });
+      }
+
       await repo.auth.recordUserLogin(user.id);
       const ttlDays = getSessionTtlDays(config);
       const { rawToken } = await repo.auth.createSession({
@@ -923,6 +1030,7 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         ttlDays,
       });
       setUserSessionCookie(res, rawToken, ttlDays);
+      clearMfaTicketCookie(res);
       await recordAuditEvent(
         repo.db,
         auditFromRequest(req, usedRecovery ? 'auth.mfa_recovery_login' : 'auth.mfa_login', {
@@ -934,7 +1042,18 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       );
       req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
       const status = await buildAuthStatus(req, repo, config);
-      return res.json({ ok: true, usedRecoveryCode: usedRecovery, ...status });
+      const safeReturnTo =
+        ticketPayload.returnTo &&
+        ticketPayload.returnTo.startsWith('/oauth/authorize') &&
+        !ticketPayload.returnTo.startsWith('//')
+          ? ticketPayload.returnTo
+          : undefined;
+      return res.json({
+        ok: true,
+        usedRecoveryCode: usedRecovery,
+        ...(safeReturnTo ? { returnTo: safeReturnTo } : {}),
+        ...status,
+      });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'MFA verification failed' });
     }
@@ -1330,7 +1449,10 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         return res.status(401).json({ error: 'Account not found.' });
       }
 
-      await updatePasskeyCounterAndLastUsed(repo.db, passkey.id, newCounter);
+      const counterUpdated = await updatePasskeyCounterAndLastUsed(repo.db, passkey.id, newCounter, passkey.counter);
+      if (!counterUpdated) {
+        return res.status(401).json({ error: 'Passkey verification failed due to a concurrent sign-in. Please try again.' });
+      }
 
       let activeWorkspaceId = DEFAULT_WORKSPACE_ID;
       if (inviteToken) {
@@ -1515,6 +1637,27 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       if (user.passwordHash && (!password || !repo.auth.verifyUserPassword(user, password))) {
         return res.status(401).json({ error: 'Current password is required to delete your account.' });
       }
+      if (!user.passwordHash && user.mfaEnabled) {
+        const mfaCode = typeof req.body?.mfaCode === 'string' ? req.body.mfaCode.trim() : '';
+        const mfaState = await repo.auth.getUserMfaState(user.id);
+        let mfaOk = false;
+        if (mfaCode && mfaState?.mfaSecretEnc) {
+          const decrypted = decryptJson<{ secret: string }>(mfaState.mfaSecretEnc, config.encryptionKey);
+          if (/^\d{6}$/.test(mfaCode.replace(/\s+/g, ''))) {
+            mfaOk = verifyTotpCode(decrypted.secret, mfaCode);
+          }
+          if (!mfaOk) {
+            const remaining = consumeRecoveryCode(mfaCode, mfaState.mfaRecoveryHashes);
+            if (remaining) {
+              await repo.auth.updateMfaRecoveryHashes(user.id, remaining);
+              mfaOk = true;
+            }
+          }
+        }
+        if (!mfaOk) {
+          return res.status(401).json({ error: 'A valid authenticator or recovery code is required to delete your account.' });
+        }
+      }
 
       // Block deletion if user is the sole owner of any shared workspace with other members.
       const soleOwnerRes = await repo.db.query<{ id: string; name: string }>(
@@ -1600,6 +1743,15 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       }
     }
     await repo.auth.updateUserPassword(user.id, parsed.data.newPassword);
+    // Revoke all other active sessions after a password change.
+    if (req.auth.sessionId) {
+      await repo.db.query('DELETE FROM user_sessions WHERE user_id = $1 AND id <> $2', [
+        user.id,
+        req.auth.sessionId,
+      ]);
+    } else {
+      await repo.auth.deleteUserSessions(user.id);
+    }
     await recordAuditEvent(repo.db, auditFromRequest(req, 'auth.password_changed'));
     return res.json({ ok: true });
   });
@@ -1659,21 +1811,18 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
     const user = await repo.auth.findUserByEmail(email);
-    let emailSent = false;
     if (user) {
       const resetToken = await repo.auth.createAuthToken(user.id, 'password_reset', 60);
       const resetUrl = `${config.appUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
       try {
-        const result = await sendPasswordResetEmail(config, { to: user.email, name: user.name, resetUrl });
-        emailSent = result.sent;
+        await sendPasswordResetEmail(config, { to: user.email, name: user.name, resetUrl });
       } catch (err) {
         console.warn('[auth] Password reset email failed:', err instanceof Error ? err.message : String(err));
       }
     }
-    // Always respond 200 to prevent account enumeration
+    // Always respond with an identical body to prevent account enumeration
     return res.json({
       ok: true,
-      emailSent,
       message: 'If an account exists for that email, a password reset link has been sent.',
     });
   });
@@ -1693,15 +1842,44 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
     await repo.auth.markEmailVerified(userId);
     await repo.auth.deleteUserSessions(userId);
 
+    const user = await repo.auth.findUserById(userId);
     const workspaces = await repo.auth.listUserWorkspaces(userId);
     const activeWorkspaceId = workspaces[0]?.id || DEFAULT_WORKSPACE_ID;
+
+    // Never bypass TOTP MFA via email password reset.
+    if (user?.mfaEnabled) {
+      const mfaTicket = signMfaTicket(
+        { userId, activeWorkspaceId, exp: Date.now() + 5 * 60_000 },
+        config
+      );
+      await recordAuditEvent(
+        repo.db,
+        auditFromRequest(req, 'auth.mfa_challenge_issued', {
+          workspaceId: activeWorkspaceId,
+          actorUserId: userId,
+          actorEmail: user.email,
+          actorMode: 'user_session',
+          metadata: { source: 'password_reset' },
+        })
+      );
+      return res.json({
+        ok: true,
+        authenticated: false,
+        mfaRequired: true,
+        mfaTicket,
+        message: 'Password updated. Complete two-factor verification to sign in.',
+      });
+    }
+
+    const ttlDays = getSessionTtlDays(config);
     const { rawToken } = await repo.auth.createSession({
       userId,
       activeWorkspaceId,
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
+      ttlDays,
     });
-    setUserSessionCookie(res, rawToken);
+    setUserSessionCookie(res, rawToken, ttlDays);
     req.headers.cookie = `${USER_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
     const status = await buildAuthStatus(req, repo, config);
     return res.json({ ok: true, ...status });
@@ -1802,9 +1980,17 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
       if (!user) {
         const byEmail = await repo.auth.findUserByEmail(email);
         if (byEmail) {
+          if (profile.email_verified !== true) {
+            return res.redirect(
+              '/login?auth_error=' +
+                encodeURIComponent(
+                  'Your Google email address must be verified before it can be linked to an existing account.'
+                )
+            );
+          }
           user = await repo.auth.linkGoogleAccount(byEmail.id, profile.sub, {
             avatarUrl: profile.picture || null,
-            verifyEmail: Boolean(profile.email_verified),
+            verifyEmail: true,
           });
         } else {
           const existingCount = await repo.auth.countUsers();
@@ -1829,6 +2015,21 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
                     'This invitation link is invalid, expired, or has already been used. Ask your workspace administrator for a new invite.'
                   )
               );
+            }
+            const policy = await repo.auth.getWorkspaceSecurityPolicy(invitePreview.workspaceId);
+            if (Array.isArray(policy.allowedEmailDomains) && policy.allowedEmailDomains.length > 0) {
+              const domain = email.split('@')[1] || '';
+              const allowed = policy.allowedEmailDomains
+                .map((d) => String(d).trim().toLowerCase().replace(/^@/, ''))
+                .filter(Boolean);
+              if (allowed.length > 0 && !allowed.includes(domain)) {
+                return res.redirect(
+                  '/login?auth_error=' +
+                    encodeURIComponent(
+                      'This email domain is not allowed by the workspace security policy.'
+                    )
+                );
+              }
             }
           }
 
@@ -1874,11 +2075,19 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
         }
       }
 
+      const safeReturnTo =
+        typeof meta.returnTo === 'string' &&
+        meta.returnTo.startsWith('/oauth/authorize') &&
+        !meta.returnTo.startsWith('//')
+          ? meta.returnTo
+          : undefined;
+
       if (user.mfaEnabled) {
         const mfaTicket = signMfaTicket(
-          { userId: user.id, activeWorkspaceId, exp: Date.now() + 5 * 60_000 },
+          { userId: user.id, activeWorkspaceId, exp: Date.now() + 5 * 60_000, returnTo: safeReturnTo },
           config
         );
+        setMfaTicketCookie(res, mfaTicket, 300);
         await recordAuditEvent(
           repo.db,
           auditFromRequest(req, 'auth.mfa_challenge_issued', {
@@ -1889,7 +2098,7 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
             metadata: { provider: 'google' },
           })
         );
-        return res.redirect(`/login?mfa_ticket=${encodeURIComponent(mfaTicket)}`);
+        return res.redirect('/login?mfa=1');
       }
 
       const ttlDays = getSessionTtlDays(config);
@@ -1910,13 +2119,7 @@ export function createAuthRouter(repo: Repository, config: AppConfig): Router {
           actorMode: 'user_session',
         })
       );
-      const returnTo =
-        typeof meta.returnTo === 'string' &&
-        meta.returnTo.startsWith('/oauth/authorize') &&
-        !meta.returnTo.startsWith('//')
-          ? meta.returnTo
-          : '/';
-      return res.redirect(returnTo);
+      return res.redirect(safeReturnTo || '/');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed';
       return res.redirect(`/login?auth_error=${encodeURIComponent(msg)}`);

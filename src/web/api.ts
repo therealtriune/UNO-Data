@@ -104,9 +104,9 @@ export const api = {
       body: JSON.stringify(typeof payload === 'string' ? { password: payload } : payload),
     }),
   verifyMfaLogin: (mfaTicket: string, code: string) =>
-    request<AuthStatusResponse & { ok: boolean; usedRecoveryCode?: boolean }>('/api/auth/mfa/verify-login', {
+    request<AuthStatusResponse & { ok: boolean; usedRecoveryCode?: boolean; returnTo?: string }>('/api/auth/mfa/verify-login', {
       method: 'POST',
-      body: JSON.stringify({ mfaTicket, code }),
+      body: JSON.stringify(mfaTicket ? { mfaTicket, code } : { code }),
     }),
   enrollMfa: () =>
     request<{ ok: boolean; secret: string; otpauthUri: string }>('/api/auth/mfa/enroll', {

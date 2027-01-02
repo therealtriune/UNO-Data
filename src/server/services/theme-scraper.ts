@@ -1878,6 +1878,52 @@ export function extractThemeFromImageDataUri(dataUri: string, brandLabel?: strin
 // Live HTTP Scraper Entry Point (Social Channels + Regular Websites + Logo Pixel Fusion)
 // -----------------------------------------------------------------------------
 
+async function readBodyWithCap(
+  res: Response,
+  maxBytes: number,
+  options?: { truncate?: boolean }
+): Promise<Buffer | null> {
+  const contentLength = Number(res.headers.get('content-length') || 0);
+  if (!options?.truncate && Number.isFinite(contentLength) && contentLength > maxBytes) {
+    try {
+      await res.body?.cancel();
+    } catch {
+      // ignore cancel error
+    }
+    return null;
+  }
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    if (!options?.truncate && ab.byteLength > maxBytes) return null;
+    return Buffer.from(ab.byteLength > maxBytes ? ab.slice(0, maxBytes) : ab);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        if (options?.truncate) {
+          const remaining = maxBytes - total;
+          if (remaining > 0) chunks.push(value.subarray(0, remaining));
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks);
+}
+
 async function fetchTextCapped(
   url: string,
   headers: Record<string, string>,
@@ -1892,9 +1938,8 @@ async function fetchTextCapped(
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
-  const buf = await res.arrayBuffer();
-  const sliced = buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf;
-  return new TextDecoder('utf-8', { fatal: false }).decode(sliced);
+  const buf = (await readBodyWithCap(res, maxBytes, { truncate: true })) || Buffer.alloc(0);
+  return new TextDecoder('utf-8', { fatal: false }).decode(buf);
 }
 
 async function fetchImageBuffer(
@@ -1924,9 +1969,8 @@ async function fetchImageBuffer(
       else return null;
     }
 
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength < 32 || ab.byteLength > maxBytes) return null;
-    const buf = Buffer.from(ab);
+    const buf = await readBodyWithCap(res, maxBytes, { truncate: false });
+    if (!buf || buf.byteLength < 32) return null;
 
     if (mime === 'image/svg+xml') {
       const svgText = buf.toString('utf-8');

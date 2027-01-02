@@ -79,7 +79,8 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [mfaTicket, setMfaTicket] = useState<string | null>(() => {
     try {
-      return new URLSearchParams(window.location.search).get('mfa_ticket');
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mfa_ticket') || (params.get('mfa') === '1' ? '__cookie__' : null);
     } catch {
       return null;
     }
@@ -246,12 +247,17 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     setError(null);
     setBusy(true);
     try {
-      const res = await api.verifyMfaLogin(mfaTicket, mfaCode.trim());
-      if (window.location.search.includes('mfa_ticket=')) {
+      const ticketArg = mfaTicket === '__cookie__' ? '' : mfaTicket;
+      const res = await api.verifyMfaLogin(ticketArg, mfaCode.trim());
+      if (window.location.search.includes('mfa_ticket=') || window.location.search.includes('mfa=')) {
         window.history.replaceState({}, '', '/login');
       }
       setMfaTicket(null);
       setMfaCode('');
+      if (res.returnTo && res.returnTo.startsWith('/oauth/authorize') && !res.returnTo.startsWith('//')) {
+        window.location.href = res.returnTo;
+        return;
+      }
       onAuthenticated(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid verification code.');
@@ -681,7 +687,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                   setMfaTicket(null);
                   setMfaCode('');
                   setError(null);
-                  if (window.location.search.includes('mfa_ticket=')) {
+                  if (window.location.search.includes('mfa_ticket=') || window.location.search.includes('mfa=')) {
                     window.history.replaceState({}, '', '/login');
                   }
                 }}

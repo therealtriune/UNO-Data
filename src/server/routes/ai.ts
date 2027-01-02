@@ -163,6 +163,7 @@ const JOB_TTL_MS = 30 * 60 * 1000;
 interface AiGenerationJob {
   id: string;
   dashboardId: string;
+  workspaceId: string | null;
   status: 'running' | 'done' | 'error';
   stage: string;
   chars: number;
@@ -219,7 +220,18 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
   // OAuth Flows: Sign in with ChatGPT (Plan Usage) & OpenRouter 1-Click PKCE
   // ---------------------------------------------------------------------------
 
-  router.post('/oauth/chatgpt/start', requireExternalAiAllowed, async (req, res) => {
+  const requireAiWrite = (
+    req: import('express').Request,
+    res: import('express').Response,
+    next: import('express').NextFunction
+  ) => {
+    if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
+      return res.status(403).json({ error: 'Read-only access.' });
+    }
+    return next();
+  };
+
+  router.post('/oauth/chatgpt/start', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -241,7 +253,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  router.post('/oauth/chatgpt/complete', async (req, res) => {
+  router.post('/oauth/chatgpt/complete', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -264,7 +276,7 @@ export function createAiRouter(repo: Repository, config: AppConfig): Router {
     }
   });
 
-  router.post('/oauth/openrouter/start', async (req, res) => {
+  router.post('/oauth/openrouter/start', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -349,11 +361,8 @@ try {
   });
 
   // POST /api/ai/providers — create encrypted server-side LLM provider configuration
-  router.post('/providers', async (req, res) => {
+  router.post('/providers', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
-      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
-        return res.status(403).json({ error: 'Read-only access.' });
-      }
       const parsed = createProviderSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid provider configuration', details: parsed.error.flatten() });
@@ -383,11 +392,8 @@ try {
   });
 
   // PATCH /api/ai/providers/:id — update provider config (optionally rotates encrypted key)
-  router.patch('/providers/:id', async (req, res) => {
+  router.patch('/providers/:id', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
-      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
-        return res.status(403).json({ error: 'Read-only access.' });
-      }
       const parsed = updateProviderSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid provider update', details: parsed.error.flatten() });
@@ -418,11 +424,8 @@ try {
   });
 
   // DELETE /api/ai/providers/:id — revokes ChatGPT OAuth session (best-effort) and deletes encrypted credentials
-  router.delete('/providers/:id', async (req, res) => {
+  router.delete('/providers/:id', requireAiWrite, async (req, res) => {
     try {
-      if (req.auth && !req.auth.isSuperAdmin && (req.auth.role === 'viewer' || req.auth.role === 'client')) {
-        return res.status(403).json({ error: 'Read-only access.' });
-      }
       const existing = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!existing) return res.status(404).json({ error: 'LLM provider not found' });
       if (existing.authMode === 'oauth_chatgpt') {
@@ -437,7 +440,7 @@ try {
   });
 
   // POST /api/ai/providers/discover-models — fetches live models using an unsaved key (or public OpenRouter list)
-  router.post('/providers/discover-models', requireExternalAiAllowed, async (req, res) => {
+  router.post('/providers/discover-models', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
       const parsed = z
         .object({
@@ -461,7 +464,7 @@ try {
   });
 
   // GET /api/ai/providers/:id/models — fetches live models using the server-encrypted stored key or OAuth session
-  router.get('/providers/:id/models', async (req, res) => {
+  router.get('/providers/:id/models', requireExternalAiAllowed, async (req, res) => {
     try {
       let provider = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
@@ -482,7 +485,7 @@ try {
   });
 
   // POST /api/ai/providers/:id/test — verifies stored API key or OAuth session server-side
-  router.post('/providers/:id/test', requireExternalAiAllowed, async (req, res) => {
+  router.post('/providers/:id/test', requireExternalAiAllowed, requireAiWrite, async (req, res) => {
     try {
       let provider = await repo.getLlmProviderWithSecret(req.params.id, req.auth?.workspaceId);
       if (!provider) return res.status(404).json({ error: 'LLM provider not found' });
@@ -544,7 +547,7 @@ try {
   router.get('/jobs/:jobId', (req, res) => {
     pruneExpiredJobs();
     const job = generationJobs.get(req.params.jobId);
-    if (!job) {
+    if (!job || (job.workspaceId !== req.auth?.workspaceId && !req.auth?.isSuperAdmin)) {
       return res.status(404).json({
         error: 'Generation job not found (the server may have just deployed or restarted). Please click Update to run again.',
       });
@@ -567,7 +570,10 @@ try {
   // DELETE /api/ai/jobs/:jobId — cancels an in-flight AI generation job immediately
   router.delete('/jobs/:jobId', (req, res) => {
     const job = generationJobs.get(req.params.jobId);
-    if (job && job.status === 'running') {
+    if (!job || (job.workspaceId !== req.auth?.workspaceId && !req.auth?.isSuperAdmin)) {
+      return res.status(404).json({ error: 'Generation job not found.' });
+    }
+    if (job.status === 'running') {
       job.abortController?.abort();
       job.status = 'error';
       job.stage = 'Cancelled';
@@ -1032,6 +1038,7 @@ try {
         const job: AiGenerationJob = {
           id: jobId,
           dashboardId: dashboard.id,
+          workspaceId: workspaceId || null,
           status: 'running',
           stage: `Starting with ${initialProvider.model}…`,
           chars: 0,

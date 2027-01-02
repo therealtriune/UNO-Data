@@ -378,6 +378,10 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.topbar-mobile-signout {
+  display: none;
+}
+
 .page-content {
   padding: 28px 34px 56px;
   max-width: 1380px;
@@ -1479,6 +1483,9 @@ a:hover {
   .nav-section-label,
   .sidebar-footer {
     display: none;
+  }
+  .topbar-mobile-signout {
+    display: inline-flex;
   }
   .topbar {
     min-height: 0;

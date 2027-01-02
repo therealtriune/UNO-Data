@@ -177,6 +177,20 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     max: 30,
     message: 'Too many email verification attempts. Please wait 15 minutes and try again.',
   });
+  const authMfaLimiter = createRateLimiter({
+    db: repo.db,
+    keyPrefix: 'auth_mfa',
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    message: 'Too many two-factor verification attempts. Please wait 15 minutes and try again.',
+  });
+  const authResetLimiter = createRateLimiter({
+    db: repo.db,
+    keyPrefix: 'auth_reset',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many account recovery attempts. Please wait 15 minutes and try again.',
+  });
   const otpRequestLimiter = createRateLimiter({
     db: repo.db,
     keyPrefix: 'dash_otp_req',
@@ -204,11 +218,14 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     max: 300,
     keyGenerator: (req) => {
       const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const queryKey =
+        config.allowQueryApiKey && typeof req.query.api_key === 'string' ? req.query.api_key.trim() : '';
       const credential =
         (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '') ||
         (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '') ||
-        (typeof req.query.api_key === 'string' ? req.query.api_key.trim() : '');
-      if (credential) {
+        queryKey;
+      // Only bucket by credential hash for valid key prefixes so random junk cannot bloat rate_limit_buckets.
+      if (credential && (credential.startsWith('uno_live_') || credential.startsWith('uno_oat_')) && credential.length >= 20) {
         return `cred:${crypto.createHash('sha256').update(credential).digest('hex').slice(0, 32)}`;
       }
       return req.ip || req.socket?.remoteAddress || 'unknown';
@@ -600,9 +617,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     });
   });
 
-  // Auth routes (public, with brute-force rate limits on login, signup, password reset, and email verify)
+  // Auth routes (public, with brute-force rate limits on login, MFA, signup, password reset, claim-owner, and email verify)
   app.use('/api/auth/login', authLoginLimiter);
   app.use('/api/auth/passkey/login', authLoginLimiter);
+  app.use('/api/auth/mfa/verify-login', authMfaLimiter);
+  app.use('/api/auth/mfa/disable', authMfaLimiter);
+  app.use('/api/auth/reset-password', authResetLimiter);
+  app.use('/api/auth/claim-owner', authResetLimiter);
   app.use('/api/auth/signup', authSignupLimiter);
   app.use('/api/auth/forgot-password', authForgotLimiter);
   app.use('/api/auth/verify-email', authVerifyLimiter);
@@ -668,7 +689,17 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   // Serve built React SPA in production
   const webDist = path.resolve(process.cwd(), 'dist/web');
   if (fs.existsSync(webDist)) {
-    app.use(express.static(webDist));
+    const assetsDir = path.join(webDist, 'assets');
+    if (fs.existsSync(assetsDir)) {
+      app.use(
+        '/assets',
+        express.static(assetsDir, {
+          immutable: true,
+          maxAge: '365d',
+        })
+      );
+    }
+    app.use(express.static(webDist, { maxAge: '1h' }));
     app.get('*', (req, res, next) => {
       if (
         req.path.startsWith('/api/') ||
@@ -678,10 +709,6 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
         req.path === '/mcp'
       ) {
         return next();
-      }
-      if (req.path.replace(/\/+$/, '').toLowerCase() === '/verify-email') {
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Referrer-Policy', 'no-referrer');
       }
       res.sendFile(path.join(webDist, 'index.html'));
     });

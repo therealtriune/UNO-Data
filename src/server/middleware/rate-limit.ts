@@ -112,7 +112,8 @@ export function createRateLimiter(options: RateLimitOptions) {
           row.reset_at instanceof Date ? row.reset_at.getTime() : new Date(String(row.reset_at)).getTime();
         return respond(res, next, { count: Number(row.count || 1), resetAt: resetMs || now + options.windowMs }, now);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.warn('[rate-limit] DB error; falling back to in-memory bucket:', err instanceof Error ? err.message : String(err));
         return respond(res, next, applyMemory(key, now), now);
       });
   };
