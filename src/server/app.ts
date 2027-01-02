@@ -776,6 +776,46 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
       );
     }
     app.use(express.static(webDist, { maxAge: '1h' }));
+    const KNOWN_EXACT_SPA_PATHS = new Set([
+      '/',
+      '/platform',
+      '/connectors',
+      '/reporting',
+      '/reports',
+      '/attribution-overview',
+      '/security',
+      '/looker-studio',
+      '/waitlist',
+      '/request-access',
+      '/docs/mcp',
+      '/mcp-docs',
+      '/login',
+      '/signin',
+      '/signup',
+      '/register',
+      '/forgot-password',
+      '/reset-password',
+      '/verify-email',
+      '/attribution',
+      '/ai-dashboards',
+      '/ai',
+      '/dashboards',
+      '/sources',
+      '/apiandexplore',
+      '/api-explorer',
+      '/api',
+      '/destinations',
+      '/schedules',
+      '/team',
+      '/account',
+      '/help',
+      '/guides',
+      '/settings',
+      '/super-admin',
+      '/privacy',
+      '/terms',
+    ]);
+    const KNOWN_SPA_PREFIXES = ['/invite/', '/d/', '/help/', '/attribution/', '/ai-dashboards/', '/ai/', '/dashboards/'];
     app.get('*', (req, res, next) => {
       if (
         req.path.startsWith('/api/') ||
@@ -785,6 +825,13 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
         req.path === '/mcp'
       ) {
         return next();
+      }
+      const normalized = req.path.replace(/\/+$/, '').toLowerCase() || '/';
+      const isKnown =
+        KNOWN_EXACT_SPA_PATHS.has(normalized) ||
+        KNOWN_SPA_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+      if (!isKnown) {
+        return res.status(404).sendFile(path.join(webDist, 'index.html'));
       }
       res.sendFile(path.join(webDist, 'index.html'));
     });

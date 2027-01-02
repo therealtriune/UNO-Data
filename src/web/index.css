@@ -133,6 +133,16 @@ a:hover {
   border: 0;
 }
 
+@keyframes uno-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.uno-spinner {
+  animation: uno-spin 0.75s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

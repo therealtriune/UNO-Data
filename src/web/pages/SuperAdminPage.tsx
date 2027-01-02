@@ -28,6 +28,7 @@ import type {
 } from '../../shared/types';
 import { api } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface SuperAdminPageProps {
   auth: AuthStatusResponse;
@@ -75,6 +76,20 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const inviteModalRef = useModalA11y<HTMLDivElement>(
+    Boolean(inviteTarget),
+    () => setInviteTarget(null),
+    { busy: Boolean(inviteTarget && busyId === inviteTarget.id) }
+  );
+  const deleteModalRef = useModalA11y<HTMLDivElement>(
+    Boolean(deleteTarget),
+    () => {
+      setDeleteTarget(null);
+      setDeleteConfirmText('');
+    },
+    { busy: Boolean(deleteTarget && busyId === deleteTarget.id) }
+  );
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -875,7 +890,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
       {/* INVITE FROM WAITLIST MODAL */}
       {inviteTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Invite Waitlist Requester">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={inviteModalRef}>
             <div className="modal-head">
               <h3>
                 <Mail size={16} /> Invite {inviteTarget.email}
@@ -946,7 +961,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
       {/* DELETE WORKSPACE CONFIRMATION MODAL */}
       {deleteTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Workspace">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={deleteModalRef}>
             <div className="modal-head">
               <h3 style={{ color: 'var(--status-err)' }}>
                 <AlertTriangle size={16} /> Delete Workspace

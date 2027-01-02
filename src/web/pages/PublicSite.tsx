@@ -36,7 +36,8 @@ export type PublicPageId =
   | 'forgot'
   | 'reset'
   | 'verify'
-  | 'invite';
+  | 'invite'
+  | 'not_found';
 
 const PUBLIC_PATHS: Record<PublicPageId, string> = {
   home: '/',
@@ -54,6 +55,7 @@ const PUBLIC_PATHS: Record<PublicPageId, string> = {
   reset: '/reset-password',
   verify: '/verify-email',
   invite: '/invite',
+  not_found: '/404',
 };
 
 const AUTH_PAGES: ReadonlySet<PublicPageId> = new Set([
@@ -65,8 +67,9 @@ const AUTH_PAGES: ReadonlySet<PublicPageId> = new Set([
   'invite',
 ]);
 
-function resolvePublicPageFromPath(): PublicPageId {
+function resolvePublicPageFromPath(defaultToLogin = false): PublicPageId {
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (path === '/') return 'home';
   if (path === '/platform') return 'platform';
   if (path === '/connectors') return 'connectors';
   if (path === '/reporting' || path === '/reports') return 'reporting';
@@ -81,7 +84,8 @@ function resolvePublicPageFromPath(): PublicPageId {
   if (path === '/reset-password') return 'reset';
   if (path === '/verify-email') return 'verify';
   if (path.startsWith('/invite/')) return 'invite';
-  return 'home';
+  if (defaultToLogin) return 'login';
+  return 'not_found';
 }
 
 function resolveInviteTokenFromPath(): string | null {
@@ -106,6 +110,7 @@ interface PublicSiteProps {
   googleAuthEnabled: boolean;
   legacyAdminEnabled: boolean;
   initialAuthError?: string | null;
+  defaultToLogin?: (pathname: string) => boolean;
   onAuthenticated: (status: AuthStatusResponse) => void;
 }
 
@@ -397,9 +402,12 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   googleAuthEnabled,
   legacyAdminEnabled,
   initialAuthError,
+  defaultToLogin,
   onAuthenticated,
 }) => {
-  const [page, setPage] = useState<PublicPageId>(resolvePublicPageFromPath);
+  const [page, setPage] = useState<PublicPageId>(() =>
+    resolvePublicPageFromPath(defaultToLogin ? defaultToLogin(window.location.pathname) : false)
+  );
   const [inviteToken, setInviteToken] = useState<string | null>(resolveInviteTokenFromPath);
   const [actionToken, setActionToken] = useState<string | null>(resolveActionTokenFromQuery);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -484,13 +492,13 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
   useEffect(() => {
     const onPop = () => {
-      setPage(resolvePublicPageFromPath());
+      setPage(resolvePublicPageFromPath(defaultToLogin ? defaultToLogin(window.location.pathname) : false));
       setInviteToken(resolveInviteTokenFromPath());
       setActionToken(resolveActionTokenFromQuery());
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [defaultToLogin]);
 
   const filteredConnectors = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
@@ -2723,6 +2731,36 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
 
       {page === 'mcp_docs' && (
         <McpDocsView />
+      )}
+
+      {page === 'not_found' && (
+        <main id="main-content" tabIndex={-1}>
+          <section className="ps-section" style={{ paddingTop: 96, paddingBottom: 112 }}>
+            <div className="ps-container" style={{ maxWidth: 620, textAlign: 'center' }}>
+              <div className="ps-kicker mono" style={{ justifyContent: 'center', marginBottom: 14 }}>
+                ERROR 404
+              </div>
+              <h1 className="ps-h2" style={{ marginBottom: 14 }}>
+                We couldn&apos;t find that page.
+              </h1>
+              <p className="ps-lead" style={{ marginBottom: 28 }}>
+                The link may be outdated or the address may have a typo. Head back home, browse our{' '}
+                {CONNECTOR_LIST.length} live connectors, or sign in to your workspace.
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <button type="button" className="ps-btn-coral-pill" onClick={() => navigate('home')}>
+                  Back to Home
+                </button>
+                <button type="button" className="ps-btn-ink" onClick={() => navigate('connectors')}>
+                  Browse Connectors
+                </button>
+                <button type="button" className="ps-btn-header-ghost" onClick={() => navigate('login')}>
+                  Sign In
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
       )}
 
       <footer className="ps-footer">

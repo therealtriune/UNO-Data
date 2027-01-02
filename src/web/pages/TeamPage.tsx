@@ -34,6 +34,7 @@ import type {
 import { api } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES } from '../content/workspaceThemes';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface TeamPageProps {
   auth: AuthStatusResponse;
@@ -158,6 +159,17 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [deleteAccountEmail, setDeleteAccountEmail] = useState('');
   const [deleteAccountPassword, setDeleteAccountPassword] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+
+  const deleteWsModalRef = useModalA11y<HTMLDivElement>(
+    deleteModalOpen && Boolean(auth.activeWorkspace),
+    () => setDeleteModalOpen(false),
+    { busy: deletingWs }
+  );
+  const deleteAccountModalRef = useModalA11y<HTMLDivElement>(
+    deleteAccountOpen && Boolean(auth.user),
+    () => setDeleteAccountOpen(false),
+    { busy: deletingAccount }
+  );
 
   // Active sessions & workspace security policy + audit logs
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -1744,7 +1756,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
       {/* DELETE WORKSPACE CONFIRMATION MODAL */}
       {deleteModalOpen && auth.activeWorkspace && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Workspace">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={deleteWsModalRef}>
             <div className="modal-head">
               <h3 style={{ color: 'var(--status-err)' }}>
                 <AlertTriangle size={16} /> Delete Workspace
@@ -1817,7 +1829,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
 
       {deleteAccountOpen && auth.user && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete Account">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={deleteAccountModalRef}>
             <div className="modal-head">
               <h3 style={{ color: 'var(--status-err)' }}>
                 <AlertTriangle size={16} /> Delete My Account

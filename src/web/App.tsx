@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -38,20 +38,60 @@ import type {
 import { CONNECTOR_LIST } from '../shared/connectors';
 import { api, type InvitationPreview, type SystemStatus } from './api';
 import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES, resolveWorkspaceTheme } from './content/workspaceThemes';
-import { OverviewPage } from './pages/OverviewPage';
-import { AttributionPage } from './pages/AttributionPage';
-import { DashboardsPage } from './pages/DashboardsPage';
-import { AiDashboardsPage } from './pages/AiDashboardsPage';
-import { SharedDashboardPage } from './pages/SharedDashboardPage';
-import { PublicSite } from './pages/PublicSite';
-import { SourcesPage } from './pages/SourcesPage';
-import { ApiExplorerPage } from './pages/ApiExplorerPage';
-import { DestinationsPage } from './pages/DestinationsPage';
-import { SchedulesPage } from './pages/SchedulesPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { TeamPage } from './pages/TeamPage';
-import { SuperAdminPage } from './pages/SuperAdminPage';
-import { HelpGuidesPage } from './pages/HelpCenter';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { useModalA11y } from './utils/useModalA11y';
+
+const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const AttributionPage = lazy(() => import('./pages/AttributionPage').then((m) => ({ default: m.AttributionPage })));
+const DashboardsPage = lazy(() => import('./pages/DashboardsPage').then((m) => ({ default: m.DashboardsPage })));
+const AiDashboardsPage = lazy(() => import('./pages/AiDashboardsPage').then((m) => ({ default: m.AiDashboardsPage })));
+const SharedDashboardPage = lazy(() =>
+  import('./pages/SharedDashboardPage').then((m) => ({ default: m.SharedDashboardPage }))
+);
+const PublicSite = lazy(() => import('./pages/PublicSite').then((m) => ({ default: m.PublicSite })));
+const SourcesPage = lazy(() => import('./pages/SourcesPage').then((m) => ({ default: m.SourcesPage })));
+const ApiExplorerPage = lazy(() => import('./pages/ApiExplorerPage').then((m) => ({ default: m.ApiExplorerPage })));
+const DestinationsPage = lazy(() => import('./pages/DestinationsPage').then((m) => ({ default: m.DestinationsPage })));
+const SchedulesPage = lazy(() => import('./pages/SchedulesPage').then((m) => ({ default: m.SchedulesPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const TeamPage = lazy(() => import('./pages/TeamPage').then((m) => ({ default: m.TeamPage })));
+const SuperAdminPage = lazy(() => import('./pages/SuperAdminPage').then((m) => ({ default: m.SuperAdminPage })));
+const HelpGuidesPage = lazy(() => import('./pages/HelpCenter').then((m) => ({ default: m.HelpGuidesPage })));
+
+const PageLoadingFallback: React.FC<{ fullScreen?: boolean; label?: string }> = ({
+  fullScreen = false,
+  label = 'Loading...',
+}) => (
+  <div
+    role="status"
+    aria-live="polite"
+    style={{
+      minHeight: fullScreen ? '100vh' : '240px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'column',
+      gap: 12,
+      padding: 24,
+      background: fullScreen ? 'var(--bg-canvas)' : 'transparent',
+      color: 'var(--ink-muted)',
+      fontSize: 13.5,
+    }}
+  >
+    <div
+      aria-hidden="true"
+      style={{
+        width: 22,
+        height: 22,
+        borderRadius: '50%',
+        border: '2.5px solid var(--border-subtle, #e4d8cc)',
+        borderTopColor: 'var(--coral-text, #b83b2e)',
+      }}
+      className="uno-spinner"
+    />
+    <span>{label}</span>
+  </div>
+);
 
 type TabId =
   | 'overview'
@@ -111,7 +151,7 @@ const TAB_PATHS: Record<TabId, string> = {
   ai_dashboards: '/ai-dashboards',
   dashboards: '/dashboards',
   sources: '/sources',
-  api: '/apiandexplore',
+  api: '/api-explorer',
   destinations: '/destinations',
   schedules: '/schedules',
   team: '/team',
@@ -142,23 +182,30 @@ const PUBLIC_ONLY_PATHS = new Set([
   '/reports',
   '/attribution-overview',
   '/security',
-  '/privacy',
-  '/terms',
 ]);
+
+function safeDecodeSegment(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
 
 function resolveSharedSlug(): string | null {
   const m = window.location.pathname.match(/^\/d\/([^/]+)\/?$/i);
-  return m ? decodeURIComponent(m[1]) : null;
+  return m ? safeDecodeSegment(m[1]) : null;
 }
 
 function resolveInviteTokenFromLocation(): string | null {
   const m = window.location.pathname.match(/^\/invite\/([^/]+)\/?$/i);
-  return m ? decodeURIComponent(m[1]) : null;
+  return m ? safeDecodeSegment(m[1]) : null;
 }
 
 function resolveHelpSlugFromLocation(): string | null {
   const m = window.location.pathname.match(/^\/help\/([^/]+)\/?$/i);
-  return m ? decodeURIComponent(m[1]).toLowerCase() : null;
+  const decoded = m ? safeDecodeSegment(m[1]) : null;
+  return decoded ? decoded.toLowerCase() : null;
 }
 
 function resolveTabFromLocation(): TabId {
@@ -181,13 +228,50 @@ function resolveTabFromLocation(): TabId {
   return 'overview';
 }
 
+function isAuthenticatedAppPath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  return (
+    path === '/attribution' ||
+    path.startsWith('/attribution/') ||
+    path === '/ai-dashboards' ||
+    path.startsWith('/ai-dashboards/') ||
+    path === '/ai' ||
+    path.startsWith('/ai/') ||
+    path === '/dashboards' ||
+    path.startsWith('/dashboards/') ||
+    path === '/sources' ||
+    path === '/apiandexplore' ||
+    path === '/api-explorer' ||
+    path === '/api' ||
+    path === '/destinations' ||
+    path === '/schedules' ||
+    path === '/team' ||
+    path === '/account' ||
+    path === '/help' ||
+    path.startsWith('/help/') ||
+    path === '/guides' ||
+    path === '/settings' ||
+    path === '/super-admin'
+  );
+}
+
 export const App: React.FC = () => {
   const sharedSlug = resolveSharedSlug();
   if (sharedSlug) {
-    return <SharedDashboardPage slug={sharedSlug} />;
+    return (
+      <ErrorBoundary fallbackTitle="Unable to display dashboard">
+        <Suspense fallback={<PageLoadingFallback fullScreen label="Loading dashboard..." />}>
+          <SharedDashboardPage slug={sharedSlug} />
+        </Suspense>
+      </ErrorBoundary>
+    );
   }
 
-  return <WorkspaceApp />;
+  return (
+    <ErrorBoundary fallbackTitle="Unable to load UNO Data">
+      <WorkspaceApp />
+    </ErrorBoundary>
+  );
 };
 
 const WorkspaceApp: React.FC = () => {
@@ -244,6 +328,35 @@ const WorkspaceApp: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastTimersRef = useRef<number[]>([]);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
+
+  const newWsModalRef = useModalA11y<HTMLDivElement>(
+    newWsModalOpen,
+    () => setNewWsModalOpen(false),
+    { busy: creatingWs }
+  );
+  const claimModalRef = useModalA11y<HTMLDivElement>(
+    claimModalOpen,
+    () => setClaimModalOpen(false),
+    { busy: claimingOwner }
+  );
+  const pendingInviteModalRef = useModalA11y<HTMLDivElement>(
+    Boolean(pendingInvite),
+    () => {
+      setPendingInvite(null);
+      window.history.replaceState({}, '', '/');
+    },
+    { busy: acceptingInvite }
+  );
+  const pendingVerifyModalRef = useModalA11y<HTMLDivElement>(
+    Boolean(pendingVerify),
+    () => {
+      setPendingVerify(null);
+      window.history.replaceState({}, '', '/');
+      setActiveTab('overview');
+    },
+    { busy: verifyingEmail }
+  );
 
   const isClientPortal = authState.role === 'client' && !authState.isSuperAdmin;
   const isAdminOrOwner = authState.role === 'owner' || authState.role === 'admin' || authState.isSuperAdmin;
@@ -279,7 +392,6 @@ const WorkspaceApp: React.FC = () => {
     const targetPath = TAB_PATHS[tab] || '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
-      window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, []);
 
@@ -356,30 +468,39 @@ const WorkspaceApp: React.FC = () => {
           setRuns([]);
           setApiKeys([]);
           setSystemStatus(null);
+          setLoadErrors([]);
           return;
         }
 
+        const failedSections: string[] = [];
+        const track = <T,>(label: string, promise: Promise<T>): Promise<T | null> =>
+          promise.catch(() => {
+            failedSections.push(label);
+            return null;
+          });
+
         const [ov, conns, dests, scheds, runRes, keyRes, sys] = await Promise.all([
           overviewPromise,
-          api.listConnections().catch(() => ({ connections: [] as ConnectionSummary[] })),
-          api.listDestinations().catch(() => ({ destinations: [] as DestinationSummary[] })),
-          api.listSchedules().catch(() => ({ schedules: [] as ScheduleRecord[], activeCronCount: 0 })),
-          api.listSyncRuns(50).catch(() => ({ runs: [] as SyncRunRecord[] })),
-          canReadApiKeys
-            ? api.listApiKeys().catch(() => ({ keys: [] as ApiKeySummary[] }))
-            : Promise.resolve({ keys: [] as ApiKeySummary[] }),
+          track('data sources', api.listConnections()),
+          track('destinations', api.listDestinations()),
+          track('schedules', api.listSchedules()),
+          track('sync runs', api.listSyncRuns(50)),
+          canReadApiKeys ? track('API keys', api.listApiKeys()) : Promise.resolve({ keys: [] as ApiKeySummary[] }),
           api.getSystemStatus().catch(() => null),
         ]);
         setOverview(ov);
-        setConnections(conns.connections);
-        setDestinations(dests.destinations);
-        setSchedules(scheds.schedules);
-        setRuns(runRes.runs);
-        setApiKeys(keyRes.keys);
+        if (conns) setConnections(conns.connections);
+        if (dests) setDestinations(dests.destinations);
+        if (scheds) setSchedules(scheds.schedules);
+        if (runRes) setRuns(runRes.runs);
+        if (keyRes) setApiKeys(keyRes.keys);
         setSystemStatus(sys);
+        setLoadErrors(failedSections);
       } catch (err) {
         if (err instanceof Error && err.message.toLowerCase().includes('authentication')) {
           setAuthState((prev) => ({ ...prev, checked: true, authenticated: false, authMode: 'unauthenticated' }));
+        } else {
+          setLoadErrors(['workspace overview']);
         }
       }
     },
@@ -858,7 +979,7 @@ const WorkspaceApp: React.FC = () => {
   };
 
   if (!authState.checked) {
-    return null;
+    return <PageLoadingFallback fullScreen label="Loading UNO Data..." />;
   }
 
   if (authCheckFailed) {
@@ -911,12 +1032,17 @@ const WorkspaceApp: React.FC = () => {
     currentCleanPath === '/mcp-docs';
   if (!authState.authenticated || isSharedPublicRoute) {
     return (
-      <PublicSite
-        googleAuthEnabled={authState.googleAuthEnabled}
-        legacyAdminEnabled={authState.legacyAdminEnabled}
-        initialAuthError={initialAuthError}
-        onAuthenticated={(status) => void handleAuthenticated(status)}
-      />
+      <ErrorBoundary fallbackTitle="Unable to display page">
+        <Suspense fallback={<PageLoadingFallback fullScreen label="Loading page..." />}>
+          <PublicSite
+            googleAuthEnabled={authState.googleAuthEnabled}
+            legacyAdminEnabled={authState.legacyAdminEnabled}
+            initialAuthError={initialAuthError}
+            defaultToLogin={isAuthenticatedAppPath}
+            onAuthenticated={(status) => void handleAuthenticated(status)}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -1313,8 +1439,37 @@ const WorkspaceApp: React.FC = () => {
             activeTab === 'ai_dashboards' || activeTab === 'dashboards' ? ' page-content-wide' : ''
           }`}
         >
+          {loadErrors.length > 0 && (
+            <div
+              role="alert"
+              className="card"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                padding: '12px 16px',
+                marginBottom: 16,
+                borderColor: 'var(--status-err)',
+                background: 'var(--bg-subtle)',
+              }}
+            >
+              <span style={{ fontSize: 13.5, color: 'var(--status-err)', fontWeight: 500 }}>
+                Could not load {loadErrors.join(', ')}. Showing last available data.
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void loadAll()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* ONBOARDING QUICKSTART FOR EMPTY WORKSPACES */}
-          {activeTab === 'overview' && !isClientPortal && connections.length === 0 && !busy && (
+          {activeTab === 'overview' && !isClientPortal && connections.length === 0 && !busy && loadErrors.length === 0 && (
             <section className="onboarding-card">
               <div className="onboarding-head">
                 <div>
@@ -1345,144 +1500,148 @@ const WorkspaceApp: React.FC = () => {
             </section>
           )}
 
-          {activeTab === 'overview' && (
-            <OverviewPage
-              overview={overview}
-              datePreset={datePreset}
-              customDateFrom={customDateFrom}
-              customDateTo={customDateTo}
-              selectedClient={isClientPortal && authState.clientScope ? authState.clientScope : overviewClient}
-              selectedSources={overviewSources}
-              selectedAccounts={overviewAccounts}
-              savedKpiCards={authState.user?.preferences?.overviewKpiCards}
-              onSaveKpiCards={async (cards) => {
-                if (!authState.user) {
-                  pushToast('Sign in with a user account to save card preferences.', 'error');
-                  return;
-                }
-                const prevPrefs = authState.user.preferences;
-                setAuthState((curr) =>
-                  curr.user
-                    ? {
-                        ...curr,
-                        user: {
-                          ...curr.user,
-                          preferences: {
-                            ...(curr.user.preferences || {}),
-                            overviewKpiCards: cards ?? undefined,
-                          },
-                        },
-                      }
-                    : curr
-                );
-                try {
-                  const res = await api.updatePreferences({ overviewKpiCards: cards });
-                  setAuthState((curr) => (curr.user ? { ...curr, user: res.user } : curr));
-                } catch (err) {
-                  setAuthState((curr) =>
-                    curr.user ? { ...curr, user: { ...curr.user, preferences: prevPrefs } } : curr
-                  );
-                  pushToast(
-                    err instanceof Error ? err.message : 'Unable to save KPI card preference',
-                    'error'
-                  );
-                }
-              }}
-              onDatePresetChange={handleDatePresetChange}
-              onCustomDateChange={handleCustomDateChange}
-              onClientChange={handleOverviewClientChange}
-              onSourcesChange={handleOverviewSourcesChange}
-              onAccountsChange={handleOverviewAccountsChange}
-              onResetFilters={handleResetOverviewFilters}
-              onLoadDemoSuite={handleLoadDemoSuite}
-              onSyncAll={handleSyncAll}
-              onNavigate={(tab) => navigateToTab(tab as TabId)}
-              busy={busy}
-            />
-          )}
+          <ErrorBoundary key={activeTab} fallbackTitle="Unable to render this view" onReset={() => void loadAll()}>
+            <Suspense fallback={<PageLoadingFallback label="Loading view..." />}>
+              {activeTab === 'overview' && (
+                <OverviewPage
+                  overview={overview}
+                  datePreset={datePreset}
+                  customDateFrom={customDateFrom}
+                  customDateTo={customDateTo}
+                  selectedClient={isClientPortal && authState.clientScope ? authState.clientScope : overviewClient}
+                  selectedSources={overviewSources}
+                  selectedAccounts={overviewAccounts}
+                  savedKpiCards={authState.user?.preferences?.overviewKpiCards}
+                  onSaveKpiCards={async (cards) => {
+                    if (!authState.user) {
+                      pushToast('Sign in with a user account to save card preferences.', 'error');
+                      return;
+                    }
+                    const prevPrefs = authState.user.preferences;
+                    setAuthState((curr) =>
+                      curr.user
+                        ? {
+                            ...curr,
+                            user: {
+                              ...curr.user,
+                              preferences: {
+                                ...(curr.user.preferences || {}),
+                                overviewKpiCards: cards ?? undefined,
+                              },
+                            },
+                          }
+                        : curr
+                    );
+                    try {
+                      const res = await api.updatePreferences({ overviewKpiCards: cards });
+                      setAuthState((curr) => (curr.user ? { ...curr, user: res.user } : curr));
+                    } catch (err) {
+                      setAuthState((curr) =>
+                        curr.user ? { ...curr, user: { ...curr.user, preferences: prevPrefs } } : curr
+                      );
+                      pushToast(
+                        err instanceof Error ? err.message : 'Unable to save KPI card preference',
+                        'error'
+                      );
+                    }
+                  }}
+                  onDatePresetChange={handleDatePresetChange}
+                  onCustomDateChange={handleCustomDateChange}
+                  onClientChange={handleOverviewClientChange}
+                  onSourcesChange={handleOverviewSourcesChange}
+                  onAccountsChange={handleOverviewAccountsChange}
+                  onResetFilters={handleResetOverviewFilters}
+                  onLoadDemoSuite={handleLoadDemoSuite}
+                  onSyncAll={handleSyncAll}
+                  onNavigate={(tab) => navigateToTab(tab as TabId)}
+                  busy={busy}
+                />
+              )}
 
-          {activeTab === 'attribution' && !isClientPortal && (
-            <AttributionPage onToast={pushToast} onNavigate={(tab) => navigateToTab(tab as TabId)} />
-          )}
+              {activeTab === 'attribution' && !isClientPortal && (
+                <AttributionPage onToast={pushToast} onNavigate={(tab) => navigateToTab(tab as TabId)} />
+              )}
 
-          {activeTab === 'ai_dashboards' && <AiDashboardsPage connections={connections} onToast={pushToast} />}
+              {activeTab === 'ai_dashboards' && <AiDashboardsPage connections={connections} onToast={pushToast} />}
 
-          {activeTab === 'dashboards' && <DashboardsPage connections={connections} onToast={pushToast} />}
+              {activeTab === 'dashboards' && <DashboardsPage connections={connections} onToast={pushToast} />}
 
-          {activeTab === 'sources' && !isClientPortal && (
-            <SourcesPage
-              connections={connections}
-              systemStatus={systemStatus}
-              isSuperAdmin={authState.isSuperAdmin}
-              onRefresh={() => loadAll()}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'sources' && !isClientPortal && (
+                <SourcesPage
+                  connections={connections}
+                  systemStatus={systemStatus}
+                  isSuperAdmin={authState.isSuperAdmin}
+                  onRefresh={() => loadAll()}
+                  onToast={pushToast}
+                />
+              )}
 
-          {activeTab === 'api' && !isClientPortal && (
-            <ApiExplorerPage
-              apiKeys={apiKeys}
-              connections={connections}
-              latestRawKey={latestRawKey}
-              appUrl={systemStatus?.appUrl || window.location.origin}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'api' && !isClientPortal && (
+                <ApiExplorerPage
+                  apiKeys={apiKeys}
+                  connections={connections}
+                  latestRawKey={latestRawKey}
+                  appUrl={systemStatus?.appUrl || window.location.origin}
+                  onToast={pushToast}
+                />
+              )}
 
-          {activeTab === 'destinations' && !isClientPortal && (
-            <DestinationsPage destinations={destinations} onRefresh={() => loadAll()} onToast={pushToast} />
-          )}
+              {activeTab === 'destinations' && !isClientPortal && (
+                <DestinationsPage destinations={destinations} onRefresh={() => loadAll()} onToast={pushToast} />
+              )}
 
-          {activeTab === 'schedules' && !isClientPortal && (
-            <SchedulesPage
-              schedules={schedules}
-              runs={runs}
-              connections={connections}
-              destinations={destinations}
-              onRefresh={() => loadAll()}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'schedules' && !isClientPortal && (
+                <SchedulesPage
+                  schedules={schedules}
+                  runs={runs}
+                  connections={connections}
+                  destinations={destinations}
+                  onRefresh={() => loadAll()}
+                  onToast={pushToast}
+                />
+              )}
 
-          {activeTab === 'team' && (
-            <TeamPage
-              auth={authState}
-              onAuthRefresh={refreshAuthStatus}
-              onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'team' && (
+                <TeamPage
+                  auth={authState}
+                  onAuthRefresh={refreshAuthStatus}
+                  onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
+                  onToast={pushToast}
+                />
+              )}
 
-          {activeTab === 'help' && (
-            <HelpGuidesPage
-              slug={helpSlug}
-              onSelectSlug={selectHelpSlug}
-              onOpenTab={(tab) => navigateToTab(tab as TabId)}
-            />
-          )}
+              {activeTab === 'help' && (
+                <HelpGuidesPage
+                  slug={helpSlug}
+                  onSelectSlug={selectHelpSlug}
+                  onOpenTab={(tab) => navigateToTab(tab as TabId)}
+                />
+              )}
 
-          {activeTab === 'settings' && !isClientPortal && isAdminOrOwner && (
-            <SettingsPage
-              apiKeys={apiKeys}
-              systemStatus={systemStatus}
-              latestRawKey={latestRawKey}
-              onNewRawKey={setLatestRawKey}
-              onRefresh={() => loadAll()}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'settings' && !isClientPortal && isAdminOrOwner && (
+                <SettingsPage
+                  apiKeys={apiKeys}
+                  systemStatus={systemStatus}
+                  latestRawKey={latestRawKey}
+                  onNewRawKey={setLatestRawKey}
+                  onRefresh={() => loadAll()}
+                  onToast={pushToast}
+                />
+              )}
 
-          {activeTab === 'super_admin' && authState.isSuperAdmin && (
-            <SuperAdminPage
-              auth={authState}
-              onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
-              onAuthUpdated={(nextAuth) => {
-                setAuthState({ checked: true, ...nextAuth });
-                void loadAll(nextAuth);
-              }}
-              onToast={pushToast}
-            />
-          )}
+              {activeTab === 'super_admin' && authState.isSuperAdmin && (
+                <SuperAdminPage
+                  auth={authState}
+                  onWorkspaceSwitched={handleSuperAdminWorkspaceSwitch}
+                  onAuthUpdated={(nextAuth) => {
+                    setAuthState({ checked: true, ...nextAuth });
+                    void loadAll(nextAuth);
+                  }}
+                  onToast={pushToast}
+                />
+              )}
+            </Suspense>
+          </ErrorBoundary>
           {isCoBranded && (
             <footer className="ws-cobrand-footer">
               <span className="ws-cobrand-footer-accent" />
@@ -1501,7 +1660,7 @@ const WorkspaceApp: React.FC = () => {
       {/* CREATE NEW WORKSPACE MODAL */}
       {newWsModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Create Workspace">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={newWsModalRef}>
             <div className="modal-head">
               <h3><Building2 size={16} /> Create New Workspace</h3>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewWsModalOpen(false)} aria-label="Close">
@@ -1544,7 +1703,7 @@ const WorkspaceApp: React.FC = () => {
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)} aria-label="Close">
+                <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={creatingWs}>
@@ -1559,7 +1718,7 @@ const WorkspaceApp: React.FC = () => {
       {/* CLAIM SUPER ADMIN OWNER ACCOUNT MODAL */}
       {claimModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Claim Primary Workspace">
-          <div className="modal-card" style={{ maxWidth: 480 }}>
+          <div className="modal-card" style={{ maxWidth: 480 }} ref={claimModalRef}>
             <div className="modal-head">
               <h3><Crown size={16} /> Claim Primary UNO Workspace</h3>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setClaimModalOpen(false)} aria-label="Close">
@@ -1621,7 +1780,7 @@ const WorkspaceApp: React.FC = () => {
                 />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setClaimModalOpen(false)} aria-label="Close">
+                <button type="button" className="btn btn-ghost" onClick={() => setClaimModalOpen(false)}>
                   Later
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={claimingOwner}>
@@ -1636,7 +1795,7 @@ const WorkspaceApp: React.FC = () => {
       {/* PENDING INVITATION ACCEPTANCE MODAL FOR ALREADY-LOGGED-IN USER */}
       {pendingInvite && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Workspace Invitation">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={pendingInviteModalRef}>
             <div className="modal-head">
               <h3><Mail size={16} /> Workspace Invitation</h3>
               <button
@@ -1694,7 +1853,7 @@ const WorkspaceApp: React.FC = () => {
       {/* EXPLICIT EMAIL VERIFICATION MODAL FOR ALREADY-LOGGED-IN USER */}
       {pendingVerify && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Email Verification">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
+          <div className="modal-card" style={{ maxWidth: 460 }} ref={pendingVerifyModalRef}>
             <div className="modal-head">
               <h3>
                 <Mail size={16} />{' '}

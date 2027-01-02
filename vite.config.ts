@@ -21,5 +21,21 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist/web'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/lucide-react/')) {
+            return 'icons-vendor';
+          }
+          if (id.includes('node_modules/@simplewebauthn/')) {
+            return 'webauthn-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });
