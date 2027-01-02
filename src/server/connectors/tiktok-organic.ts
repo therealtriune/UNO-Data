@@ -10,8 +10,8 @@ import {
 
 const TIKTOK_AUTH_URL = 'https://www.tiktok.com/v2/auth/authorize/';
 const TIKTOK_API_BASE = 'https://open.tiktokapis.com/v2';
-const TIKTOK_ORGANIC_SCOPES = 'user.info.basic,user.info.profile,user.info.stats,video.list';
-const USER_INFO_FIELDS = 'open_id,union_id,display_name,username,follower_count,likes_count,video_count';
+const TIKTOK_ORGANIC_SCOPES = 'user.info.basic,user.info.stats,video.list';
+const USER_INFO_FIELDS = 'open_id,union_id,display_name,follower_count,likes_count,video_count';
 const VIDEO_LIST_FIELDS =
   'id,create_time,title,video_description,cover_image_url,share_url,duration,view_count,like_count,comment_count,share_count';
 const MAX_VIDEO_PAGES = 50;

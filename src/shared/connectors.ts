@@ -925,7 +925,7 @@ export const CONNECTOR_DEFINITIONS: Record<ConnectorId, ConnectorDefinition> = {
         placeholder: 'act....',
         secret: true,
         required: true,
-        helpText: 'Requires user.info.basic, user.info.profile, user.info.stats, and video.list scopes.',
+        helpText: 'Requires user.info.basic, user.info.stats, and video.list scopes.',
       },
       {
         key: 'refreshToken',
