@@ -426,14 +426,14 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               <span className="field-help">Shown in your Sources list.</span>
             </div>
             <div className="field-group">
-              <label className="field-label">Account Name (UNO Data &amp; API)</label>
+              <label className="field-label">Account Name</label>
               <input
                 className="input"
                 placeholder="e.g. Keck Medicine USC"
                 value={accountName}
                 onChange={(e) => setAccountName(e.target.value)}
               />
-              <span className="field-help">Updates account_name across existing &amp; future rows.</span>
+              <span className="field-help">Display name shown across dashboards and reports.</span>
             </div>
           </div>
 
@@ -455,7 +455,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                 ))}
               </datalist>
               <span className="field-help">
-                Group connected channels into one client filter and <code>client_name</code> column.
+                Group channels together for unified client filtering and reporting.
               </span>
             </div>
             <div className="field-group">
@@ -477,7 +477,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               <div style={{ minWidth: 0 }}>
                 <div className="lux-toggle-card-title">Include Granular Breakdowns</div>
                 <div className="lux-toggle-card-desc">
-                  Sync{' '}
+                  Include detailed{' '}
                   {(def.supportedBreakdownTypes || [])
                     .map((t) =>
                       t === 'age_gender'
@@ -488,9 +488,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                         ? 'Posts & Videos'
                         : t.charAt(0).toUpperCase() + t.slice(1)
                     )
-                    .join(' · ')}{' '}
-                  into <span className="mono">uno_looker_breakdowns</span> &amp;{' '}
-                  <span className="mono">/api/v1/breakdowns</span>.
+                    .join(', ')}{' '}
+                  reporting across your dashboards, Looker Studio, and exports.
                 </div>
               </div>
               <span className="lux-switch" style={{ marginTop: 2 }}>

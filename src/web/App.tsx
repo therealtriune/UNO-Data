@@ -1308,6 +1308,7 @@ const WorkspaceApp: React.FC = () => {
             <SourcesPage
               connections={connections}
               systemStatus={systemStatus}
+              isSuperAdmin={authState.isSuperAdmin}
               onRefresh={() => loadAll()}
               onToast={pushToast}
             />

@@ -24,6 +24,7 @@ import { PlatformIcon } from '../components/PlatformIcon';
 interface Props {
   connections: ConnectionSummary[];
   systemStatus: SystemStatus | null;
+  isSuperAdmin?: boolean;
   onRefresh: () => Promise<void>;
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
@@ -38,7 +39,7 @@ function getTokenExpiryBadge(expiresAt?: number | null): { label: string; kind: 
   return null;
 }
 
-export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefresh, onToast }) => {
+export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, isSuperAdmin = false, onRefresh, onToast }) => {
   const [category, setCategory] = useState<'all' | ConnectorCategory>('all');
   const [sortMode, setSortMode] = useState<SortMode>('custom');
   const [searchQuery, setSearchQuery] = useState('');
@@ -672,7 +673,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                                 <span
                                   className="badge badge-neutral"
                                   style={{ fontSize: 10.5, padding: '1px 6px' }}
-                                  title="Syncing granular breakdown dimensions into uno_looker_breakdowns"
+                                  title="Syncing granular breakdown dimensions"
                                 >
                                   Breakdowns
                                 </span>
@@ -915,6 +916,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
         <ConnectModal
           connector={selectedConnector}
           systemStatus={systemStatus}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setSelectedConnector(null)}
           onConnected={(msg) => {
             onToast(msg, 'success');

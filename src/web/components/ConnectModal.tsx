@@ -25,6 +25,7 @@ import { ServiceAccountUploadField } from './ServiceAccountUploadField';
 interface Props {
   connector: ConnectorDefinition;
   systemStatus: SystemStatus | null;
+  isSuperAdmin?: boolean;
   onClose: () => void;
   onConnected: (message: string) => void;
 }
@@ -47,10 +48,10 @@ function formatBreakdownList(types?: ConnectorDefinition['supportedBreakdownType
         ? 'Posts & Videos'
         : t.charAt(0).toUpperCase() + t.slice(1)
     )
-    .join(' · ');
+    .join(', ');
 }
 
-export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose, onConnected }) => {
+export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuperAdmin = false, onClose, onConnected }) => {
   const oauthInfo = systemStatus?.oauthProviders.find((p) => p.connectorId === connector.id);
   const oauthConfigured = Boolean(oauthInfo?.configured);
   const defaultTab = oauthConfigured ? 'oauth' : connector.supportsToken ? 'token' : 'demo';
@@ -178,7 +179,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 {connector.supportsOAuth && tab === 'oauth' && (
                   <span className={`lux-status-pill ${oauthConfigured ? 'is-ready' : 'is-warn'}`}>
                     <span className={`lux-status-dot ${oauthConfigured ? 'ok' : 'warn'}`} />
-                    {oauthConfigured ? 'Ready' : 'Setup required'}
+                    {oauthConfigured ? 'Ready' : 'Unavailable'}
                   </span>
                 )}
               </div>
@@ -332,8 +333,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                       <Lock size={12} />
                     </span>
                     <span>
-                      <strong>AES-256-GCM encrypted</strong> — tokens are encrypted at rest and can be revoked anytime
-                      from UNO Data or {connector.name}.
+                      <strong>Full access control</strong> — credentials are encrypted at rest and can be revoked
+                      anytime from UNO Data or {connector.name}.
                     </span>
                   </li>
                 </ul>
@@ -354,59 +355,74 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 </div>
               )}
 
-              <div className={`lux-dev-details ${oauthConfigured ? '' : 'is-warn'}`}>
-                <button
-                  type="button"
-                  className="lux-dev-trigger"
-                  aria-expanded={showDevDetails}
-                  onClick={() => setShowDevDetails((v) => !v)}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <span className={`lux-status-dot ${oauthConfigured ? 'ok' : 'warn'}`} />
-                    {oauthConfigured
-                      ? 'Admin & developer configuration (Ready)'
-                      : 'OAuth environment variables required'}
-                  </span>
-                  {showDevDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-
-                {showDevDetails && (
-                  <div className="lux-dev-body">
-                    <div className="lux-env-row">
-                      <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Env vars:</span>
-                      {connector.oauthEnvVars.map((envName) => {
-                        const isMissing = oauthInfo?.missingEnvVars
-                          ? oauthInfo.missingEnvVars.includes(envName)
-                          : !oauthConfigured;
-                        return (
-                          <span key={envName} className={`lux-env-chip ${isMissing ? 'is-missing' : 'is-ok'}`}>
-                            {isMissing ? '✗' : '✓'} {envName}
-                          </span>
-                        );
-                      })}
-                    </div>
-
-                    {oauthInfo?.callbackUrl && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Redirect URI</span>
-                        <div className="lux-copy-bar">
-                          <span className="lux-copy-bar-text" title={oauthInfo.callbackUrl}>
-                            {oauthInfo.callbackUrl}
-                          </span>
-                          <button
-                            type="button"
-                            className="lux-copy-bar-btn"
-                            onClick={() => void handleCopyText(oauthInfo.callbackUrl!, 'redirect')}
-                          >
-                            {copiedKey === 'redirect' ? <Check size={12} /> : <Copy size={12} />}
-                            {copiedKey === 'redirect' ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
+              {!oauthConfigured && !isSuperAdmin && (
+                <div className="lux-callout is-teal">
+                  <AlertCircle size={15} className="lux-callout-icon" style={{ color: '#0F766E' }} />
+                  <div>
+                    One-click OAuth sign-in is not yet enabled for {connector.name}. Switch to{' '}
+                    <button type="button" className="lux-callout-link" onClick={() => setTab('token')}>
+                      API Credentials
+                    </button>{' '}
+                    to connect now, or contact your UNO Data administrator.
                   </div>
-                )}
-              </div>
+                </div>
+              )}
+
+              {isSuperAdmin && (
+                <div className={`lux-dev-details ${oauthConfigured ? '' : 'is-warn'}`}>
+                  <button
+                    type="button"
+                    className="lux-dev-trigger"
+                    aria-expanded={showDevDetails}
+                    onClick={() => setShowDevDetails((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      <span className={`lux-status-dot ${oauthConfigured ? 'ok' : 'warn'}`} />
+                      {oauthConfigured
+                        ? 'Platform admin setup (Ready)'
+                        : 'Platform admin setup — OAuth credentials needed'}
+                    </span>
+                    {showDevDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  {showDevDetails && (
+                    <div className="lux-dev-body">
+                      <div className="lux-env-row">
+                        <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Env vars:</span>
+                        {connector.oauthEnvVars.map((envName) => {
+                          const isMissing = oauthInfo?.missingEnvVars
+                            ? oauthInfo.missingEnvVars.includes(envName)
+                            : !oauthConfigured;
+                          return (
+                            <span key={envName} className={`lux-env-chip ${isMissing ? 'is-missing' : 'is-ok'}`}>
+                              {isMissing ? '✗' : '✓'} {envName}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      {oauthInfo?.callbackUrl && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Redirect URI</span>
+                          <div className="lux-copy-bar">
+                            <span className="lux-copy-bar-text" title={oauthInfo.callbackUrl}>
+                              {oauthInfo.callbackUrl}
+                            </span>
+                            <button
+                              type="button"
+                              className="lux-copy-bar-btn"
+                              onClick={() => void handleCopyText(oauthInfo.callbackUrl!, 'redirect')}
+                            >
+                              {copiedKey === 'redirect' ? <Check size={12} /> : <Copy size={12} />}
+                              {copiedKey === 'redirect' ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -540,8 +556,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                   <div style={{ minWidth: 0 }}>
                     <div className="lux-toggle-card-title">Sync granular breakdowns</div>
                     <div className="lux-toggle-card-desc">
-                      Includes {formatBreakdownList(connector.supportedBreakdownTypes)} for Looker Studio &amp;{' '}
-                      <span className="mono">/api/v1/breakdowns</span>.
+                      Include detailed {formatBreakdownList(connector.supportedBreakdownTypes)} reporting across your
+                      dashboards, Looker Studio, and exports.
                     </div>
                   </div>
                   <span className="lux-switch" style={{ marginTop: 2 }}>
@@ -566,7 +582,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 </div>
                 <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13, lineHeight: 1.55 }}>
                   Instantly load 90 days of multi-campaign {connector.name} performance data to test UNO Data
-                  dashboards, Looker Studio reports, REST API endpoints, and MCP queries — no live credentials required.
+                  dashboards, Looker Studio reports, and exports — no live credentials required.
                 </p>
               </div>
               <div className="lux-demo-pills">
@@ -590,7 +606,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
         <div className="modal-footer">
           <span className="lux-footer-hint">
             <Lock size={12} />
-            {tab === 'demo' ? 'Isolated sandbox dataset' : 'AES-256-GCM encrypted at rest'}
+            {tab === 'demo' ? 'Isolated sandbox dataset' : 'Encrypted connection · Revoke anytime'}
           </span>
 
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
