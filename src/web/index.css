@@ -25,18 +25,19 @@
 
   --ink-primary: var(--ink);
   --ink-secondary: #594C46;
-  --ink-muted: var(--taupe);
+  --ink-muted: #6B5E56;
   --ink-inverse: var(--warm-white);
 
   --accent-primary: var(--coral);
   --accent-primary-hover: var(--coral-dark);
   --accent-primary-soft: var(--blush);
+  --coral-text: #B83B2E;
   --accent-secondary: var(--teal);
   --accent-secondary-soft: #1F6B5C1F;
 
   --status-ok: var(--teal);
   --status-ok-bg: #1F6B5C1F;
-  --status-warn: #A86B14;
+  --status-warn: #8C560A;
   --status-warn-bg: #E8A33D2E;
   --status-err: #C43B2E;
   --status-err-bg: #FA6F6129;
@@ -85,13 +86,62 @@ textarea {
 }
 
 a {
-  color: var(--coral-dark);
+  color: var(--coral-text);
   text-decoration: none;
   font-weight: 500;
 }
 
 a:hover {
   text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 999;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--deep-charcoal);
+  color: var(--warm-white);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+  color: var(--warm-white);
+  text-decoration: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .mono {
@@ -108,10 +158,10 @@ a:hover {
   gap: 10px;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.09em;
-  color: var(--coral);
+  color: var(--coral-text);
 }
 
 .eyebrow::before {
@@ -119,7 +169,7 @@ a:hover {
   display: inline-block;
   width: 18px;
   height: 1.5px;
-  background: var(--coral);
+  background: var(--coral-text);
 }
 
 /* ============================================================================
@@ -225,7 +275,7 @@ a:hover {
 
 .nav-section-label {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.09em;
@@ -295,7 +345,7 @@ a:hover {
 
 .nav-item.active .nav-count {
   background: var(--coral);
-  color: var(--warm-white);
+  color: var(--deep-charcoal);
 }
 
 .sidebar-footer {
@@ -570,11 +620,12 @@ a:hover {
 
 .btn-primary {
   background: var(--coral);
-  color: var(--warm-white);
+  color: var(--deep-charcoal);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--coral-dark);
+  color: var(--deep-charcoal);
 }
 
 .btn-secondary {
@@ -584,8 +635,8 @@ a:hover {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  border-color: var(--coral);
-  color: var(--coral-dark);
+  border-color: var(--coral-text);
+  color: var(--coral-text);
   background: var(--warm-white);
 }
 
@@ -597,16 +648,6 @@ a:hover {
 .btn-ghost:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--ink);
-}
-
-.btn-danger {
-  background: var(--status-err-bg);
-  color: var(--status-err);
-  border-color: #FA6F6159;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: #FA6F6140;
 }
 
 .btn-sm {
@@ -763,7 +804,7 @@ a:hover {
   text-align: left;
   padding: 11px 16px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.07em;
@@ -850,7 +891,7 @@ a:hover {
 
 .connector-cat {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--taupe);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1332,7 +1373,7 @@ a:hover {
   align-items: center;
   gap: 2px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
@@ -1432,7 +1473,7 @@ a:hover {
 
 .field-category-title {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -1732,7 +1773,7 @@ a:hover {
 }
 
 .studio-mini-count {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   background: var(--bg-subtle);
   color: var(--ink-secondary);
@@ -1756,7 +1797,7 @@ a:hover {
 
 .studio-save-btn.has-changes {
   background: var(--coral);
-  color: #ffffff;
+  color: var(--deep-charcoal);
   box-shadow: 0 2px 8px #FA6F6147;
 }
 
@@ -2098,7 +2139,7 @@ a:hover {
 
 .studio-platform-tag {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--ink-muted);
   background: var(--bg-subtle);
@@ -2274,7 +2315,7 @@ a:hover {
 }
 
 .studio-metric-group-title {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -2323,7 +2364,7 @@ a:hover {
 }
 
 .studio-metric-fmt {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ink-muted);
   background: var(--bg-subtle);
@@ -3342,7 +3383,7 @@ a:hover {
   margin-top: 7px;
   padding: 2px 8px;
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   background: #FFFFFF24;
   border: 1px solid #FFFFFF38;
@@ -3869,7 +3910,7 @@ a:hover {
 }
 
 .ai-account-source-tag {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 99px;
@@ -4739,7 +4780,7 @@ a:hover {
 }
 
 .ps-fr-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #8A7B72;
   margin-top: 2px;
 }
@@ -4764,7 +4805,7 @@ a:hover {
   align-items: center;
   gap: 7px;
   padding: 8px 14px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #FAF6F1C7;
   border-bottom: 1px solid #FFFCF817;
   background: #FFFCF808;
@@ -4781,7 +4822,7 @@ a:hover {
 .ps-fs-code {
   margin: 0;
   padding: 10px 14px 12px;
-  font-size: 10.8px;
+  font-size: 11px;
   line-height: 1.5;
   color: #FAF6F1DB;
   font-family: var(--font-mono);
@@ -4804,7 +4845,7 @@ a:hover {
 }
 
 .ps-ribbon-label {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: #7D7068;
   white-space: nowrap;
@@ -4934,7 +4975,7 @@ a:hover {
 .ps-ft-head {
   background: #F7F5F2;
   color: #6B5F58;
-  font-size: 10.5px;
+  font-size: 11px;
   border-bottom: 1px solid #17121017;
 }
 
@@ -4948,7 +4989,7 @@ a:hover {
 
 .ps-ft-row em {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-align: right;
 }
@@ -4989,7 +5030,7 @@ a:hover {
 
 .ps-deck-mock-head span {
   display: block;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #FAF6F18C;
   margin-bottom: 4px;
 }
@@ -5001,7 +5042,7 @@ a:hover {
 }
 
 .ps-deck-badge {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 4px 10px;
   background: #4FD8B829;
   color: var(--teal-light);
@@ -5442,7 +5483,7 @@ a:hover {
 
 .ps-vbar span {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: #FAF6F18C;
 }
 
@@ -5719,7 +5760,7 @@ a:hover {
 .ps-ls-platform-item span.ps-ls-platform-cat {
   display: block;
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -5847,7 +5888,7 @@ a:hover {
   gap: 8px;
   padding: 11px 18px;
   border-bottom: 1px solid #17121017;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #6B5F58;
 }
@@ -6035,7 +6076,7 @@ a:hover {
 }
 
 .ps-conn-auth {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #6B5F58;
   white-space: nowrap;
 }
@@ -6050,7 +6091,7 @@ a:hover {
   border: 1px solid #F59E0B55;
   border-radius: 999px;
   padding: 2px 8px;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -6070,7 +6111,7 @@ a:hover {
   background: #FEF3C7;
   border: 1px solid #F59E0B55;
   color: #8A5A10;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   vertical-align: middle;
@@ -6115,7 +6156,7 @@ a:hover {
 }
 
 .ps-ci-cat {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--coral-dark);
@@ -6148,7 +6189,7 @@ a:hover {
 }
 
 .ps-ci-spec span {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #7D7068;
 }
@@ -6185,7 +6226,7 @@ a:hover {
   align-items: center;
   gap: 7px;
   padding: 12px 18px;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #6B5F58;
   background: #F7F5F2;
@@ -6308,7 +6349,7 @@ a:hover {
   margin-top: auto;
   border-top: 1px solid #17121014;
   padding: 13px 18px;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.07em;
   color: #7D7068;
   background: #FAF8F5;
@@ -6335,7 +6376,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   padding: 4px 9px;
@@ -6392,7 +6433,7 @@ a:hover {
 }
 
 .ps-ai-deck-client {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   opacity: 0.78;
@@ -6419,7 +6460,7 @@ a:hover {
   padding: 5px 10px;
   border-radius: 999px;
   background: #FFFFFF24;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #FFFFFF;
 }
 
@@ -6485,7 +6526,7 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #7D7068;
   margin-bottom: 5px;
@@ -6517,7 +6558,7 @@ a:hover {
 
 .ps-ai-thead {
   background: #F7F5F2;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   color: #6B5F58;
   border-bottom: 1px solid #17121014;
@@ -6552,7 +6593,7 @@ a:hover {
   height: 24px;
   border-radius: 5px;
   color: #FFFFFF;
-  font-size: 10px;
+  font-size: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6636,7 +6677,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--teal-light);
 }
@@ -6697,7 +6738,7 @@ a:hover {
 }
 
 .ps-sec-insp-step {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--coral-dark);
 }
@@ -6753,7 +6794,7 @@ a:hover {
 }
 
 .ps-sec-insp-specs span {
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #7D7068;
 }
@@ -7407,7 +7448,7 @@ a:hover {
 }
 
 .ws-dropdown-label {
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #FFFCF87A;
@@ -7653,18 +7694,7 @@ a:hover {
   min-width: 190px;
 }
 
-/* MODALS */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: #1C16138F;
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
+/* MODALS (uses canonical .modal-backdrop definition) */
 
 .modal-card {
   width: 100%;
@@ -7710,7 +7740,7 @@ a:hover {
 
 .ps-btn-header-cta-disabled {
   background: #e9e4de !important;
-  color: #8c827a !important;
+  color: #5E554F !important;
   border: 1px solid #241C1A1F !important;
   box-shadow: none !important;
   cursor: not-allowed !important;
@@ -7738,7 +7768,7 @@ a:hover {
   color: #faf6f1;
   border: 1px solid #FA6F618C;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -7878,7 +7908,7 @@ a:hover {
 
 .panel-tab-count {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
@@ -8053,7 +8083,7 @@ a:hover {
   text-align: left;
   padding: 12px 20px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
@@ -8155,7 +8185,7 @@ a:hover {
 
 .sa-kpi-label {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -8307,7 +8337,7 @@ a:hover {
   border: 0;
   background: #FFFCF81F;
   color: #FFFCF8;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   padding: 5px 10px;
   border-radius: 999px;
@@ -8383,7 +8413,7 @@ a:hover {
 }
 
 .hc-cat-kicker {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #6B5F58;
 }
@@ -8446,7 +8476,7 @@ a:hover {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #6B5F58;
 }
@@ -8510,7 +8540,7 @@ a:hover {
 }
 
 .hc-sidebar-group-title {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: #6B5F58;
   margin-bottom: 14px;
@@ -8568,7 +8598,7 @@ a:hover {
 }
 
 .hc-toc-title {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #6B5F58;
   margin-bottom: 8px;
@@ -8735,7 +8765,7 @@ a:hover {
   background: #27201C;
   border-bottom: 1px solid #FFFCF814;
   color: #E8DCD0;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
 }
 
@@ -8746,7 +8776,7 @@ a:hover {
   border: 1px solid #FFFCF82B;
   background: #FFFCF80F;
   color: #FFFCF8;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   padding: 4px 10px;
   border-radius: 6px;
@@ -8778,7 +8808,7 @@ a:hover {
 .hc-tool-group {
   display: inline-block;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #6B5F58;
 }
@@ -8835,7 +8865,7 @@ a:hover {
 }
 
 .hc-pager-card span {
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   color: #6B5F58;
 }
@@ -8967,7 +8997,7 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #6B5F58;
   margin-bottom: 10px;
@@ -9147,7 +9177,7 @@ a:hover {
   justify-content: center;
   gap: 5px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #FFE799;
@@ -9260,7 +9290,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #FFE799;

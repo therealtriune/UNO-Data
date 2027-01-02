@@ -8,6 +8,7 @@ import {
   type DashboardTheme,
 } from '../../shared/dashboards';
 import { api } from '../api';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   theme: DashboardTheme;
@@ -104,7 +105,7 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 400_000) {
-      alert('Please choose a logo image under 400 KB (PNG, SVG, or WebP recommended).');
+      setScrapeError('Please choose a logo image under 400 KB (PNG, SVG, or WebP recommended).');
       return;
     }
     const reader = new FileReader();
@@ -116,12 +117,16 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
     reader.readAsDataURL(file);
   };
 
+  const drawerRef = useModalA11y<HTMLElement>(true, onClose, { busy: scraping });
+
   return (
-    <div className="modal-backdrop" onClick={onClose} style={{ justifyContent: 'flex-end', padding: 0 }}>
+    <div className="modal-backdrop" onClick={() => { if (!scraping) onClose(); }} style={{ justifyContent: 'flex-end', padding: 0 }}>
       <aside
+        ref={drawerRef}
         className="studio-drawer"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Theme & Layout Studio"
       >
         <div className="modal-header">
@@ -458,8 +463,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
           {/* Typography & Card Style */}
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Font Style</label>
-              <select
+              <label className="field-label" htmlFor="themestudiodrawer-field-1">Font Style</label>
+              <select id="themestudiodrawer-field-1"
                 className="select"
                 value={theme.fontFamily}
                 onChange={(e) => update({ fontFamily: e.target.value as DashboardFontFamily })}
@@ -471,8 +476,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
               </select>
             </div>
             <div className="field-group">
-              <label className="field-label">Card Elevation</label>
-              <select
+              <label className="field-label" htmlFor="themestudiodrawer-field-2">Card Elevation</label>
+              <select id="themestudiodrawer-field-2"
                 className="select"
                 value={theme.cardStyle}
                 onChange={(e) => update({ cardStyle: e.target.value as DashboardCardStyle })}
@@ -485,8 +490,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
           </div>
 
           <div className="field-group">
-            <label className="field-label">Card Corner Radius: {theme.borderRadius}px</label>
-            <input
+            <label className="field-label" htmlFor="themestudiodrawer-field-3">Card Corner Radius: {theme.borderRadius}px</label>
+            <input id="themestudiodrawer-field-3"
               type="range"
               min={4}
               max={22}
@@ -519,8 +524,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
           </div>
 
           <div className="field-group">
-            <label className="field-label">Header Brand Name (Optional)</label>
-            <input
+            <label className="field-label" htmlFor="themestudiodrawer-field-4">Header Brand Name (Optional)</label>
+            <input id="themestudiodrawer-field-4"
               className="input"
               placeholder="Leave blank or enter a brand name"
               value={theme.brandName || ''}
@@ -529,8 +534,8 @@ export const ThemeStudioDrawer: React.FC<Props> = ({
           </div>
 
           <div className="field-group">
-            <label className="field-label">PDF &amp; Report Footer Text (Optional)</label>
-            <input
+            <label className="field-label" htmlFor="themestudiodrawer-field-5">PDF &amp; Report Footer Text (Optional)</label>
+            <input id="themestudiodrawer-field-5"
               className="input"
               placeholder="Leave blank or enter custom footer text"
               value={theme.footerText || ''}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { ConnectionSummary, DestinationSummary } from '../../shared/types';
 import { api } from '../api';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   connections: ConnectionSummary[];
@@ -26,6 +27,7 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
   const [lookbackDays, setLookbackDays] = useState(7);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useModalA11y<HTMLDivElement>(true, onClose, { busy: submitting });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,8 +52,8 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div className="modal-backdrop" onClick={() => { if (!submitting) onClose(); }}>
+      <div ref={dialogRef} className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Create Sync Schedule">
         <div className="modal-header">
           <h2>Create Sync Schedule</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -67,14 +69,14 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
           )}
 
           <div className="field-group">
-            <label className="field-label">Schedule Name *</label>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+            <label className="field-label" htmlFor="schedulemodal-field-1">Schedule Name *</label>
+            <input id="schedulemodal-field-1" className="input" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Job Target</label>
-              <select
+              <label className="field-label" htmlFor="schedulemodal-field-2">Job Target</label>
+              <select id="schedulemodal-field-2"
                 className="select"
                 value={targetType}
                 onChange={(e) => {
@@ -93,8 +95,8 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
 
             {targetType !== 'all_sources' ? (
               <div className="field-group">
-                <label className="field-label">Select Target</label>
-                <select className="select" value={targetId} onChange={(e) => setTargetId(e.target.value)} required>
+                <label className="field-label" htmlFor="schedulemodal-field-3">Select Target</label>
+                <select id="schedulemodal-field-3" className="select" value={targetId} onChange={(e) => setTargetId(e.target.value)} required>
                   <option value="">Choose…</option>
                   {targetType === 'connection' &&
                     connections.map((c) => (
@@ -112,8 +114,8 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
               </div>
             ) : (
               <div className="field-group">
-                <label className="field-label">Rolling Lookback (Days)</label>
-                <input
+                <label className="field-label" htmlFor="schedulemodal-field-4">Rolling Lookback (Days)</label>
+                <input id="schedulemodal-field-4"
                   type="number"
                   min={1}
                   max={365}
@@ -126,8 +128,8 @@ export const ScheduleModal: React.FC<Props> = ({ connections, destinations, onCl
           </div>
 
           <div className="field-group">
-            <label className="field-label">Cron Expression (UTC) *</label>
-            <input
+            <label className="field-label" htmlFor="schedulemodal-field-5">Cron Expression (UTC) *</label>
+            <input id="schedulemodal-field-5"
               className="input mono"
               value={cronExpression}
               onChange={(e) => setCronExpression(e.target.value)}

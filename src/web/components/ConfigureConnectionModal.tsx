@@ -4,6 +4,7 @@ import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { ConnectionSummary } from '../../shared/types';
 import { api } from '../api';
 import { PlatformIcon } from './PlatformIcon';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   connection: ConnectionSummary;
@@ -28,6 +29,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   onClose,
   onSaved,
 }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(true, onClose);
   const def = CONNECTOR_DEFINITIONS[connection.connectorId];
   const [name, setName] = useState(connection.name);
   const [accountId, setAccountId] = useState(connection.accountId || '');
@@ -260,6 +262,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="modal-dialog lux-config-dialog"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -391,8 +394,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
           <div className="lux-section-label">Account Identity</div>
 
           <div className="field-group">
-            <label className="field-label">{idLabel} *</label>
-            <input
+            <label className="field-label" htmlFor="configureconnectionmodal-field-1">{idLabel} *</label>
+            <input id="configureconnectionmodal-field-1"
               className="input mono"
               placeholder={idPlaceholder}
               value={accountId}
@@ -409,8 +412,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
 
           {connection.connectorId === 'google_ads' && (
             <div className="field-group">
-              <label className="field-label">Manager (MCC) Login Customer ID (Optional)</label>
-              <input
+              <label className="field-label" htmlFor="configureconnectionmodal-field-2">Manager (MCC) Login Customer ID (Optional)</label>
+              <input id="configureconnectionmodal-field-2"
                 className="input mono"
                 placeholder="e.g. 987-654-3210 (only needed if accessing via MCC)"
                 value={loginCustomerId}
@@ -421,13 +424,13 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Connection Label</label>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+              <label className="field-label" htmlFor="configureconnectionmodal-field-3">Connection Label</label>
+              <input id="configureconnectionmodal-field-3" className="input" value={name} onChange={(e) => setName(e.target.value)} required />
               <span className="field-help">Shown in your Sources list.</span>
             </div>
             <div className="field-group">
-              <label className="field-label">Account Name</label>
-              <input
+              <label className="field-label" htmlFor="configureconnectionmodal-field-4">Account Name</label>
+              <input id="configureconnectionmodal-field-4"
                 className="input"
                 placeholder="e.g. Keck Medicine USC"
                 value={accountName}
@@ -441,8 +444,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Client / Workspace Tag (Optional)</label>
-              <input
+              <label className="field-label" htmlFor="configureconnectionmodal-field-5">Client / Workspace Tag (Optional)</label>
+              <input id="configureconnectionmodal-field-5"
                 className="input"
                 list="uno-existing-clients"
                 placeholder="e.g. Keck Medicine USC"
@@ -459,8 +462,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               </span>
             </div>
             <div className="field-group">
-              <label className="field-label">Default Sync Lookback (Days)</label>
-              <input
+              <label className="field-label" htmlFor="configureconnectionmodal-field-6">Default Sync Lookback (Days)</label>
+              <input id="configureconnectionmodal-field-6"
                 type="number"
                 min={1}
                 max={1095}

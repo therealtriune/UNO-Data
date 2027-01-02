@@ -32,6 +32,7 @@ import type {
   WorkspaceThemePreset,
 } from '../../shared/types';
 import { api } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { WORKSPACE_THEME_LIST, WORKSPACE_THEMES } from '../content/workspaceThemes';
 
 interface TeamPageProps {
@@ -95,6 +96,8 @@ export const TeamPage: React.FC<TeamPageProps> = ({
   const [invitations, setInvitations] = useState<WorkspaceInvitationSummary[]>([]);
   const [availableClients, setAvailableClients] = useState<string[]>([]);
   const [loadingTeam, setLoadingTeam] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<WorkspaceMemberSummary | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
 
   const [wsName, setWsName] = useState(auth.activeWorkspace?.name || '');
   const [wsBrandColor, setWsBrandColor] = useState(auth.activeWorkspace?.brandColor || '#1F6B5C');
@@ -350,16 +353,22 @@ export const TeamPage: React.FC<TeamPageProps> = ({
     }
   };
 
-  const handleRemoveMember = async (member: WorkspaceMemberSummary) => {
-    if (!window.confirm(`Remove ${member.name} (${member.email}) from ${auth.activeWorkspace?.name || 'this workspace'}?`)) {
-      return;
-    }
+  const handleRemoveMember = (member: WorkspaceMemberSummary) => {
+    setMemberToRemove(member);
+  };
+
+  const confirmRemoveMember = async () => {
+    if (!memberToRemove) return;
+    setRemovingMember(true);
     try {
-      await api.removeWorkspaceMember(member.userId);
-      onToast(`Removed ${member.email} from workspace.`, 'success');
+      await api.removeWorkspaceMember(memberToRemove.userId);
+      onToast(`Removed ${memberToRemove.email} from workspace.`, 'success');
+      setMemberToRemove(null);
       await loadTeam();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to remove member', 'error');
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -668,11 +677,11 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                 <table className="data-table-pro">
                   <thead>
                     <tr>
-                      <th>Member</th>
-                      <th>Role</th>
-                      <th>Data Scope</th>
-                      <th>Status</th>
-                      {canManageTeam && <th className="num">Actions</th>}
+                      <th scope="col">Member</th>
+                      <th scope="col">Role</th>
+                      <th scope="col">Data Scope</th>
+                      <th scope="col">Status</th>
+                      {canManageTeam && <th scope="col" className="num">Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -811,11 +820,11 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                 <table className="data-table-pro">
                   <thead>
                     <tr>
-                      <th>Recipient Email</th>
-                      <th>Role</th>
-                      <th>Client Scope</th>
-                      <th>Expires</th>
-                      {canManageTeam && <th className="num">Action</th>}
+                      <th scope="col">Recipient Email</th>
+                      <th scope="col">Role</th>
+                      <th scope="col">Client Scope</th>
+                      <th scope="col">Expires</th>
+                      {canManageTeam && <th scope="col" className="num">Action</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1334,6 +1343,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                                 type="button"
                                 className="btn btn-ghost btn-sm"
                                 onClick={() => setEditingPasskeyId(null)}
+                                aria-label="Cancel rename"
                               >
                                 <X size={13} />
                               </button>
@@ -1673,10 +1683,10 @@ export const TeamPage: React.FC<TeamPageProps> = ({
                 <table className="data-table" style={{ fontSize: 12 }}>
                   <thead>
                     <tr>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Actor</th>
-                      <th>Outcome</th>
+                      <th scope="col">Time</th>
+                      <th scope="col">Action</th>
+                      <th scope="col">Actor</th>
+                      <th scope="col">Outcome</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1739,7 +1749,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
               <h3 style={{ color: 'var(--status-err)' }}>
                 <AlertTriangle size={16} /> Delete Workspace
               </h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteModalOpen(false)}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteModalOpen(false)} aria-label="Close">
                 <X size={15} />
               </button>
             </div>
@@ -1812,7 +1822,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
               <h3 style={{ color: 'var(--status-err)' }}>
                 <AlertTriangle size={16} /> Delete My Account
               </h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteAccountOpen(false)}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteAccountOpen(false)} aria-label="Close">
                 <X size={15} />
               </button>
             </div>
@@ -1895,6 +1905,17 @@ export const TeamPage: React.FC<TeamPageProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {memberToRemove && (
+        <ConfirmModal
+          title="Remove workspace member"
+          description={`Remove ${memberToRemove.name} (${memberToRemove.email}) from ${auth.activeWorkspace?.name || 'this workspace'}?`}
+          confirmLabel="Remove member"
+          busy={removingMember}
+          onConfirm={confirmRemoveMember}
+          onCancel={() => { if (!removingMember) setMemberToRemove(null); }}
+        />
       )}
     </div>
   );

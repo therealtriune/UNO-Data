@@ -1192,8 +1192,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             </div>
             <form id="create-dash-form" onSubmit={handleCreate} className="modal-body" style={{ gap: 14 }}>
               <div className="field-group">
-                <label className="field-label">Dashboard Title *</label>
-                <input
+                <label className="field-label" htmlFor="dashboardspage-field-1">Dashboard Title *</label>
+                <input id="dashboardspage-field-1"
                   className="input"
                   placeholder="e.g. Keck Medicine USC: Monthly Performance"
                   value={newTitle}
@@ -1204,8 +1204,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
               <div className="grid-form-2">
                 <div className="field-group">
-                  <label className="field-label">Starter Template</label>
-                  <select
+                  <label className="field-label" htmlFor="dashboardspage-field-2">Starter Template</label>
+                  <select id="dashboardspage-field-2"
                     className="select"
                     value={newTemplateId}
                     onChange={(e) => {
@@ -1223,8 +1223,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 </div>
 
                 <div className="field-group">
-                  <label className="field-label">Default PDF / Canvas Format</label>
-                  <select
+                  <label className="field-label" htmlFor="dashboardspage-field-3">Default PDF / Canvas Format</label>
+                  <select id="dashboardspage-field-3"
                     className="select"
                     value={newLayoutMode}
                     onChange={(e) => setNewLayoutMode(e.target.value as DashboardLayoutMode)}
@@ -1279,8 +1279,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
               {availableClients.length > 0 && (
                 <div className="field-group">
-                  <label className="field-label">Client Tag Scope (Optional)</label>
-                  <select className="select" value={newClientScope} onChange={(e) => setNewClientScope(e.target.value)}>
+                  <label className="field-label" htmlFor="dashboardspage-field-4">Client Tag Scope (Optional)</label>
+                  <select id="dashboardspage-field-4" className="select" value={newClientScope} onChange={(e) => setNewClientScope(e.target.value)}>
                     <option value="">All Client Tags</option>
                     {availableClients.map((cl) => (
                       <option key={cl} value={cl}>
@@ -1315,8 +1315,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
             </div>
             <form id="clone-dash-form" onSubmit={handleCloneSubmit} className="modal-body" style={{ gap: 12 }}>
               <div className="field-group">
-                <label className="field-label">New Dashboard Title</label>
-                <input className="input" value={cloneTitle} onChange={(e) => setCloneTitle(e.target.value)} required />
+                <label className="field-label" htmlFor="dashboardspage-field-5">New Dashboard Title</label>
+                <input id="dashboardspage-field-5" className="input" value={cloneTitle} onChange={(e) => setCloneTitle(e.target.value)} required />
               </div>
 
               {availableAccounts.length > 0 && (
@@ -1360,8 +1360,8 @@ export const DashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
 
               {availableClients.length > 0 && (
                 <div className="field-group">
-                  <label className="field-label">Lock Clone to Client Tag (Optional)</label>
-                  <select
+                  <label className="field-label" htmlFor="dashboardspage-field-6">Lock Clone to Client Tag (Optional)</label>
+                  <select id="dashboardspage-field-6"
                     className="select"
                     value={cloneClient}
                     onChange={(e) => {

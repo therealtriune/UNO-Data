@@ -21,6 +21,7 @@ import type { ConnectorCategory } from '../../shared/types';
 import { api, type SystemStatus } from '../api';
 import { PlatformIcon } from './PlatformIcon';
 import { ServiceAccountUploadField } from './ServiceAccountUploadField';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   connector: ConnectorDefinition;
@@ -70,13 +71,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, submitting]);
+  const dialogRef = useModalA11y<HTMLDivElement>(true, onClose, { busy: submitting });
 
   const handleCopyText = async (text: string, key: 'redirect' | 'shareEmail') => {
     try {
@@ -160,8 +155,9 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
   const categoryLabel = CATEGORY_LABELS[connector.category] || 'Data Source';
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => { if (!submitting) onClose(); }}>
       <div
+        ref={dialogRef}
         className="modal-dialog lux-connect-dialog"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -252,8 +248,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {connector.id === 'shopify' && (
                 <div className="field-group">
-                  <label className="field-label">Shopify Store Domain *</label>
-                  <input
+                  <label className="field-label" htmlFor="connectmodal-field-1">Shopify Store Domain *</label>
+                  <input id="connectmodal-field-1"
                     className="input"
                     placeholder="your-store.myshopify.com"
                     value={shopDomain}
@@ -265,8 +261,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
               {connector.id === 'google_sheets_source' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div className="field-group">
-                    <label className="field-label">Google Sheet URL or Spreadsheet ID</label>
-                    <input
+                    <label className="field-label" htmlFor="connectmodal-field-2">Google Sheet URL or Spreadsheet ID</label>
+                    <input id="connectmodal-field-2"
                       className="input"
                       placeholder="https://docs.google.com/spreadsheets/d/..."
                       value={oauthSheetUrl}
@@ -280,8 +276,8 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
                     </span>
                   </div>
                   <div className="field-group">
-                    <label className="field-label">Sheet Tab / Range (Optional)</label>
-                    <input
+                    <label className="field-label" htmlFor="connectmodal-field-3">Sheet Tab / Range (Optional)</label>
+                    <input id="connectmodal-field-3"
                       className="input"
                       placeholder="Sheet1!A:Z (defaults to first tab)"
                       value={oauthSheetRange}
@@ -475,12 +471,12 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, isSuper
 
               <div className="grid-form-2">
                 <div className="field-group">
-                  <label className="field-label">Connection Label</label>
-                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+                  <label className="field-label" htmlFor="connectmodal-field-4">Connection Label</label>
+                  <input id="connectmodal-field-4" className="input" value={name} onChange={(e) => setName(e.target.value)} required />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Default Lookback (Days)</label>
-                  <input
+                  <label className="field-label" htmlFor="connectmodal-field-5">Default Lookback (Days)</label>
+                  <input id="connectmodal-field-5"
                     type="number"
                     min={1}
                     max={1095}

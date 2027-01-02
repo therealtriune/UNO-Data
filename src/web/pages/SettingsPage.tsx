@@ -263,13 +263,13 @@ export const SettingsPage: React.FC<Props> = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Key Name</th>
-                <th>Prefix</th>
-                <th>Permissions</th>
-                <th>Status</th>
-                <th>Last Used</th>
-                <th>Created</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th scope="col">Key Name</th>
+                <th scope="col">Prefix</th>
+                <th scope="col">Permissions</th>
+                <th scope="col">Status</th>
+                <th scope="col">Last Used</th>
+                <th scope="col">Created</th>
+                <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -649,10 +649,10 @@ export const SettingsPage: React.FC<Props> = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Platform</th>
-                <th>Status</th>
-                <th>Required Environment Variables</th>
-                <th>OAuth Callback URL</th>
+                <th scope="col">Platform</th>
+                <th scope="col">Status</th>
+                <th scope="col">Required Environment Variables</th>
+                <th scope="col">OAuth Callback URL</th>
               </tr>
             </thead>
             <tbody>

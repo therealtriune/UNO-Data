@@ -23,6 +23,7 @@ import {
   type LlmProviderId,
 } from '../../shared/ai-dashboards';
 import { api, formatRelativeTime } from '../api';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   open: boolean;
@@ -37,6 +38,7 @@ const CUSTOM_MODEL_SENTINEL = '__custom__';
 type ModalTab = 'connected' | 'add';
 
 export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, onChanged, onToast }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(open, onClose);
   const [tab, setTab] = useState<ModalTab>(() => (providers.length > 0 ? 'connected' : 'add'));
 
   // Add API Key form state
@@ -461,13 +463,20 @@ export const LlmSettingsModal: React.FC<Props> = ({ open, providers, onClose, on
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog llm-modal-dialog" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-dialog llm-modal-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="llm-modal-title"
+      >
         {/* Crisp Header */}
         <div className="modal-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650, letterSpacing: '-0.015em' }}>
+            <h2 id="llm-modal-title" style={{ margin: 0, fontSize: 16.5, fontWeight: 650, letterSpacing: '-0.015em' }}>
               AI Models
-            </h3>
+            </h2>
             <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--ink-muted)' }}>
               Connect a subscription with OAuth or add a provider API key.
             </p>

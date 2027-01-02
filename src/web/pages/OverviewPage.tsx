@@ -879,20 +879,20 @@ export const OverviewPage: React.FC<Props> = ({
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Source</th>
+                      <th scope="col">Source</th>
                       {isOrganicScope ? (
                         <>
-                          <th className="num">Impr.</th>
-                          <th className="num">Reach</th>
-                          <th className="num">Eng.</th>
-                          <th className="num">Follows</th>
+                          <th scope="col" className="num">Impr.</th>
+                          <th scope="col" className="num">Reach</th>
+                          <th scope="col" className="num">Eng.</th>
+                          <th scope="col" className="num">Follows</th>
                         </>
                       ) : (
                         <>
-                          <th className="num">Spend</th>
-                          <th className="num">Revenue</th>
-                          <th className="num">Conv.</th>
-                          <th className="num">ROAS</th>
+                          <th scope="col" className="num">Spend</th>
+                          <th scope="col" className="num">Revenue</th>
+                          <th scope="col" className="num">Conv.</th>
+                          <th scope="col" className="num">ROAS</th>
                         </>
                       )}
                     </tr>
@@ -952,20 +952,20 @@ export const OverviewPage: React.FC<Props> = ({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Account</th>
+                    <th scope="col">Account</th>
                     {isOrganicScope ? (
                       <>
-                        <th className="num">Impr.</th>
-                        <th className="num">Clicks</th>
-                        <th className="num">Eng.</th>
-                        <th className="num">Follows</th>
+                        <th scope="col" className="num">Impr.</th>
+                        <th scope="col" className="num">Clicks</th>
+                        <th scope="col" className="num">Eng.</th>
+                        <th scope="col" className="num">Follows</th>
                       </>
                     ) : (
                       <>
-                        <th className="num">Spend</th>
-                        <th className="num">Clicks</th>
-                        <th className="num">Conv.</th>
-                        <th className="num">Revenue</th>
+                        <th scope="col" className="num">Spend</th>
+                        <th scope="col" className="num">Clicks</th>
+                        <th scope="col" className="num">Conv.</th>
+                        <th scope="col" className="num">Revenue</th>
                       </>
                     )}
                   </tr>
@@ -1044,10 +1044,10 @@ export const OverviewPage: React.FC<Props> = ({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Target</th>
-                    <th>Status</th>
-                    <th className="num">Rows</th>
-                    <th className="num">When</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="num">Rows</th>
+                    <th scope="col" className="num">When</th>
                   </tr>
                 </thead>
                 <tbody>

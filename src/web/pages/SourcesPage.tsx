@@ -587,13 +587,13 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, isSupe
             <table className="data-table">
               <thead>
                 <tr>
-                  {canDragReorder && <th style={{ width: 72 }}>Order</th>}
-                  <th>Connection</th>
-                  <th>Auth Mode</th>
-                  <th>Status</th>
-                  <th className="num">Rows</th>
-                  <th>Last Sync</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  {canDragReorder && <th scope="col" style={{ width: 72 }}>Order</th>}
+                  <th scope="col">Connection</th>
+                  <th scope="col">Auth Mode</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="num">Rows</th>
+                  <th scope="col">Last Sync</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>

@@ -541,6 +541,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
   return (
     <div className="ps-root">
       {/* HIGH-END 3-ZONE FROSTED ARCHITECTURAL LIGHT HEADER */}
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <header className="ps-header">
         <div className="ps-container ps-header-inner">
           <div className="ps-header-left">
@@ -569,6 +570,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 key={item.id}
                 type="button"
                 className={`ps-nav-item ${page === item.id ? 'active' : ''}`}
+                aria-current={page === item.id ? 'page' : undefined}
                 onClick={() => navigate(item.id)}
               >
                 {item.label}
@@ -637,7 +639,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 1: HOME                                                        */}
       {/* =================================================================== */}
       {page === 'home' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           {/* EDITORIAL DARK ESPRESSO SPLIT HERO + LAYERED LIVE WORKSPACE */}
           <section className="ps-hero">
             <div className="ps-container ps-hero-split">
@@ -1257,7 +1259,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 2: PLATFORM ARCHITECTURE                                       */}
       {/* =================================================================== */}
       {page === 'platform' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>PLATFORM ARCHITECTURE</span></div>
@@ -1335,7 +1337,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 3: INTERACTIVE CONNECTOR DIRECTORY + LIVE INSPECTOR            */}
       {/* =================================================================== */}
       {page === 'connectors' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container ps-conn-top">
               <div>
@@ -1514,7 +1516,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 4: AI DASHBOARDS & LIVE CLIENT REPORTING                       */}
       {/* =================================================================== */}
       {page === 'reporting' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>AI DASHBOARDS</span></div>
@@ -1783,7 +1785,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 5: ATTRIBUTION & CREATIVE RADAR                                */}
       {/* =================================================================== */}
       {page === 'attribution' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>REVENUE INTELLIGENCE</span></div>
@@ -1875,7 +1877,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE 6: ENTERPRISE TRUST & SECURITY CENTER                          */}
       {/* =================================================================== */}
       {page === 'security' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>TRUST &amp; GOVERNANCE</span></div>
@@ -2242,7 +2244,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE: LOOKER STUDIO CONNECTOR                                       */}
       {/* =================================================================== */}
       {page === 'looker_studio' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>LOOKER STUDIO CONNECTOR</span></div>
@@ -2416,7 +2418,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
       {/* PAGE: WAITLIST / REQUEST ACCESS                                     */}
       {/* =================================================================== */}
       {page === 'waitlist' && (
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <section className="ps-subhero">
             <div className="ps-container">
               <div className="ps-kicker light"><i /><span>EARLY ACCESS &middot; INVITE ONLY</span></div>

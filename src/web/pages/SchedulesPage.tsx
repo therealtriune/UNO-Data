@@ -85,12 +85,12 @@ export const SchedulesPage: React.FC<Props> = ({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Enabled</th>
-                  <th>Schedule Name</th>
-                  <th>Target</th>
-                  <th>Cron (UTC)</th>
-                  <th>Last Run</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th scope="col">Enabled</th>
+                  <th scope="col">Schedule Name</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">Cron (UTC)</th>
+                  <th scope="col">Last Run</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -183,13 +183,13 @@ export const SchedulesPage: React.FC<Props> = ({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Target</th>
-                  <th>Type</th>
-                  <th>Window</th>
-                  <th>Status</th>
-                  <th className="num">Rows</th>
-                  <th className="num">Duration</th>
-                  <th className="num">Started</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Window</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="num">Rows</th>
+                  <th scope="col" className="num">Duration</th>
+                  <th scope="col" className="num">Started</th>
                 </tr>
               </thead>
               <tbody>

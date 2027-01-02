@@ -12,6 +12,7 @@ import {
 } from '../../shared/dashboards';
 import { SORTED_CONNECTOR_LIST, CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { BreakdownType, ConnectionSummary, ConnectorId } from '../../shared/types';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface AccountOption {
   value: string;
@@ -49,6 +50,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
   onClose,
   onSave,
 }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(true, onClose);
   const isEdit = Boolean(initialWidget);
   const [type, setType] = useState<DashboardWidgetType>(initialWidget?.type || 'kpi');
   const [title, setTitle] = useState(initialWidget?.title || 'Ad Spend');
@@ -337,7 +339,7 @@ export const WidgetEditorModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div ref={dialogRef} className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={isEdit ? 'Edit Widget' : 'Add Widget to Canvas'}>
         <div className="modal-header">
           <h2>{isEdit ? 'Edit Widget' : 'Add Widget to Canvas'}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -365,12 +367,12 @@ export const WidgetEditorModal: React.FC<Props> = ({
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Widget Title *</label>
-              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
+              <label className="field-label" htmlFor="widgeteditormodal-field-1">Widget Title *</label>
+              <input id="widgeteditormodal-field-1" className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
             </div>
             <div className="field-group">
-              <label className="field-label">Subtitle (Optional)</label>
-              <input
+              <label className="field-label" htmlFor="widgeteditormodal-field-2">Subtitle (Optional)</label>
+              <input id="widgeteditormodal-field-2"
                 className="input"
                 placeholder="e.g. Last 30 days pacing"
                 value={subtitle}
@@ -381,8 +383,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
 
           <div className="grid-form-2">
             <div className="field-group">
-              <label className="field-label">Column Width (12-Column Grid)</label>
-              <select
+              <label className="field-label" htmlFor="widgeteditormodal-field-3">Column Width (12-Column Grid)</label>
+              <select id="widgeteditormodal-field-3"
                 className="select"
                 value={colSpan}
                 onChange={(e) => setColSpan(Number(e.target.value) as DashboardWidget['colSpan'])}
@@ -396,8 +398,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
               </select>
             </div>
             <div className="field-group">
-              <label className="field-label">Card Height</label>
-              <select
+              <label className="field-label" htmlFor="widgeteditormodal-field-4">Card Height</label>
+              <select id="widgeteditormodal-field-4"
                 className="select"
                 value={height}
                 onChange={(e) => setHeight(e.target.value as DashboardWidget['height'])}
@@ -412,12 +414,12 @@ export const WidgetEditorModal: React.FC<Props> = ({
           {type === 'text' ? (
             <>
               <div className="field-group">
-                <label className="field-label">Heading</label>
-                <input className="input" value={textHeading} onChange={(e) => setTextHeading(e.target.value)} />
+                <label className="field-label" htmlFor="widgeteditormodal-field-5">Heading</label>
+                <input id="widgeteditormodal-field-5" className="input" value={textHeading} onChange={(e) => setTextHeading(e.target.value)} />
               </div>
               <div className="field-group">
-                <label className="field-label">Commentary / Notes (one bullet per line)</label>
-                <textarea
+                <label className="field-label" htmlFor="widgeteditormodal-field-6">Commentary / Notes (one bullet per line)</label>
+                <textarea id="widgeteditormodal-field-6"
                   className="textarea"
                   style={{ minHeight: 110 }}
                   value={textBody}
@@ -433,8 +435,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
             <>
               <div className="grid-form-2">
                 <div className="field-group">
-                  <label className="field-label">Dataset</label>
-                  <select
+                  <label className="field-label" htmlFor="widgeteditormodal-field-7">Dataset</label>
+                  <select id="widgeteditormodal-field-7"
                     className="select"
                     value={dataset}
                     onChange={(e) => {
@@ -450,8 +452,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
 
                 {dataset === 'breakdowns' ? (
                   <div className="field-group">
-                    <label className="field-label">Breakdown Dimension</label>
-                    <select
+                    <label className="field-label" htmlFor="widgeteditormodal-field-8">Breakdown Dimension</label>
+                    <select id="widgeteditormodal-field-8"
                       className="select"
                       value={breakdownType}
                       onChange={(e) => setBreakdownType(e.target.value as BreakdownType)}
@@ -466,8 +468,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
                   </div>
                 ) : (
                   <div className="field-group">
-                    <label className="field-label">Platform Filter (Optional)</label>
-                    <select
+                    <label className="field-label" htmlFor="widgeteditormodal-field-9">Platform Filter (Optional)</label>
+                    <select id="widgeteditormodal-field-9"
                       className="select"
                       value={sourceFilter}
                       onChange={(e) => handleSourceFilterChange(e.target.value)}
@@ -486,8 +488,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
               {type !== 'kpi' && type !== 'line' && (
                 <div className="grid-form-2">
                   <div className="field-group">
-                    <label className="field-label">Group By Dimension</label>
-                    <select
+                    <label className="field-label" htmlFor="widgeteditormodal-field-10">Group By Dimension</label>
+                    <select id="widgeteditormodal-field-10"
                       className="select"
                       value={dimension}
                       onChange={(e) => {
@@ -505,8 +507,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
                     </select>
                   </div>
                   <div className="field-group">
-                    <label className="field-label">Max Rows / Bars</label>
-                    <input
+                    <label className="field-label" htmlFor="widgeteditormodal-field-11">Max Rows / Bars</label>
+                    <input id="widgeteditormodal-field-11"
                       type="number"
                       min={3}
                       max={50}
@@ -603,8 +605,8 @@ export const WidgetEditorModal: React.FC<Props> = ({
 
               {availableClients.length > 0 && (
                 <div className="field-group">
-                  <label className="field-label">Widget Client Override (Optional)</label>
-                  <select className="select" value={clientOverride} onChange={(e) => setClientOverride(e.target.value)}>
+                  <label className="field-label" htmlFor="widgeteditormodal-field-12">Widget Client Override (Optional)</label>
+                  <select id="widgeteditormodal-field-12" className="select" value={clientOverride} onChange={(e) => setClientOverride(e.target.value)}>
                     <option value="">Inherit Dashboard Client Filter</option>
                     {availableClients.map((cl) => (
                       <option key={cl} value={cl}>

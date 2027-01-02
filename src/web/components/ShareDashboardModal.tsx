@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Globe, Lock, Mail, Send, Trash2, Users, X } from 'lucide-react';
 import type { DashboardShareRecord, DashboardSummary } from '../../shared/dashboards';
 import { api, formatRelativeTime } from '../api';
+import { useModalA11y } from '../utils/useModalA11y';
 
 interface Props {
   dashboard: DashboardSummary;
@@ -34,6 +35,7 @@ export const ShareDashboardModal: React.FC<Props> = ({
   const [passcodeInput, setPasscodeInput] = useState('');
   const [savingLink, setSavingLink] = useState(false);
   const [copied, setCopied] = useState(false);
+  const dialogRef = useModalA11y<HTMLDivElement>(true, onClose, { busy: submitting || savingLink });
 
   const shareUrl = `${window.location.origin}/d/${dashboard.slug}`;
 
@@ -121,8 +123,8 @@ export const ShareDashboardModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Share ${dashboard.title}`}>
+    <div className="modal-backdrop" onClick={() => { if (!submitting && !savingLink) onClose(); }}>
+      <div ref={dialogRef} className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Share ${dashboard.title}`}>
         <div className="modal-header">
           <div className="flex-row" style={{ gap: 12, minWidth: 0 }}>
             <span className="modal-icon-badge">

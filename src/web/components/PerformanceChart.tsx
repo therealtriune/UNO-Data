@@ -72,7 +72,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
     if (!el) return;
     const update = () => {
       const next = Math.round(el.getBoundingClientRect().width);
-      if (next > 0) setContainerWidth(Math.max(460, next));
+      if (next > 0) setContainerWidth(Math.max(280, next));
     };
     update();
     if (typeof ResizeObserver === 'undefined') return;
@@ -83,7 +83,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
 
   const width = containerWidth;
   const height = 276;
-  const pad = { top: 20, right: 54, bottom: 34, left: 54 };
+  const isCompact = width < 420;
+  const pad = { top: 20, right: isCompact ? 42 : 54, bottom: 34, left: isCompact ? 42 : 54 };
   const plotW = Math.max(120, width - pad.left - pad.right);
   const plotH = height - pad.top - pad.bottom;
 
@@ -211,12 +212,12 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
         className="chart-svg"
         onMouseLeave={() => setHoverIdx(null)}
         role="img"
-        aria-label="Daily performance dual-axis chart"
+        aria-label={`${seriesMeta.primaryLabel} and ${seriesMeta.secondaryLabel} daily performance chart across ${data.length} ${data.length === 1 ? 'day' : 'days'}`}
       >
         <defs>
           <linearGradient id="unoAreaPrimary" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#1F6B5C" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#1F6B5C" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="var(--accent-secondary, #1F6B5C)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--accent-secondary, #1F6B5C)" stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
@@ -233,24 +234,24 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
                 stroke="#241C1A17"
                 strokeDasharray={t === 0 ? undefined : '3 3'}
               />
-              {/* Left axis (Primary / Teal) */}
+              {/* Left axis (Primary) */}
               <text
                 x={pad.left - 10}
                 y={y + 4}
                 textAnchor="end"
                 fontSize="11"
-                fill="#1F6B5C"
+                fill="var(--accent-secondary, #1F6B5C)"
                 fontFamily="IBM Plex Mono, monospace"
               >
                 {formatAxisTick(maxPrimary * t, seriesMeta.primaryCurrency)}
               </text>
-              {/* Right axis (Secondary / Coral) */}
+              {/* Right axis (Secondary) */}
               <text
                 x={width - pad.right + 10}
                 y={y + 4}
                 textAnchor="start"
                 fontSize="11"
-                fill="#E85A4C"
+                fill="var(--coral-text, #B83B2E)"
                 fontFamily="IBM Plex Mono, monospace"
               >
                 {formatAxisTick(maxSecondary * t, seriesMeta.secondaryCurrency)}
@@ -261,13 +262,13 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
 
         {/* Primary area + smooth curve */}
         <path d={primaryArea} fill="url(#unoAreaPrimary)" />
-        <path d={primaryPath} fill="none" stroke="#1F6B5C" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={primaryPath} fill="none" stroke="var(--accent-secondary, #1F6B5C)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
 
         {/* Secondary smooth curve */}
         <path
           d={secondaryPath}
           fill="none"
-          stroke="#FA6F61"
+          stroke="var(--accent-primary, #FA6F61)"
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -277,8 +278,8 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
         {/* Single-point markers when only 1 day exists */}
         {points.length === 1 && (
           <g>
-            <circle cx={points[0].x} cy={points[0].y1} r="5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
-            <circle cx={points[0].x} cy={points[0].y2} r="4.5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={points[0].x} cy={points[0].y1} r="5" fill="var(--accent-secondary, #1F6B5C)" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={points[0].x} cy={points[0].y2} r="4.5" fill="var(--accent-primary, #FA6F61)" stroke="#FFFCF8" strokeWidth="2" />
           </g>
         )}
 
@@ -291,7 +292,7 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               y={height - 10}
               textAnchor="middle"
               fontSize="11"
-              fill="#8A7B72"
+              fill="var(--ink-muted, #6B5E56)"
               fontFamily="IBM Plex Mono, monospace"
             >
               {pt.d.date.slice(5)}
@@ -307,12 +308,12 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
               y1={pad.top}
               x2={hovered.x}
               y2={pad.top + plotH}
-              stroke="#241C1A"
+              stroke="var(--ink, #241C1A)"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={hovered.x} cy={hovered.y1} r="5.5" fill="#1F6B5C" stroke="#FFFCF8" strokeWidth="2" />
-            <circle cx={hovered.x} cy={hovered.y2} r="5" fill="#FA6F61" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y1} r="5.5" fill="var(--accent-secondary, #1F6B5C)" stroke="#FFFCF8" strokeWidth="2" />
+            <circle cx={hovered.x} cy={hovered.y2} r="5" fill="var(--accent-primary, #FA6F61)" stroke="#FFFCF8" strokeWidth="2" />
           </g>
         )}
 
@@ -374,6 +375,25 @@ export const PerformanceChart: React.FC<Props> = ({ data, mode }) => {
           </div>
         </div>
       )}
+      <table className="sr-only">
+        <caption>{seriesMeta.primaryLabel} and {seriesMeta.secondaryLabel} daily data</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">{seriesMeta.primaryLabel}</th>
+            <th scope="col">{seriesMeta.secondaryLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((row) => (
+            <tr key={row.date}>
+              <td>{row.date}</td>
+              <td>{fmtPrimary(Number(row[seriesMeta.primaryKey] || 0))}</td>
+              <td>{fmtSecondary(Number(row[seriesMeta.secondaryKey] || 0))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 };

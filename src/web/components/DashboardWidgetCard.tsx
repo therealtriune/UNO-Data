@@ -492,7 +492,7 @@ export const DashboardWidgetCard: React.FC<Props> = ({
           <thead>
             <tr>
               {cols.map((col, idx) => (
-                <th
+                <th scope="col"
                   key={col}
                   style={{
                     textAlign: idx === 0 ? 'left' : 'right',

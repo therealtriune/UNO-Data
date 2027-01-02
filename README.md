@@ -11,11 +11,11 @@ A full-stack TypeScript marketing & analytics ETL platform, interactive AI Dashb
   - **CRM & Call Attribution:** HubSpot, Salesforce, CallRail, Invoca, CallTrackingMetrics
 - **Windsor-Compatible Unified REST API + Multi-Currency FX & Rollups:**
   - `GET /api/v1/all`, `GET /api/v1/:connector`, and `GET /api/v1/breakdowns`
-  - Supports `Authorization: Bearer <key>` (preferred) or `api_key`, `date_preset`, `date_from`/`date_to`, `fields`, `group_by`, `select_accounts`, `select_clients`, `reporting_currency` (automatic FX normalization across multi-currency ad accounts via daily ECB rates), and `format=json|csv|ndjson`
+  - Supports `Authorization: Bearer <key>` or `x-api-key` headers (`?api_key=` is disabled by default unless `ALLOW_QUERY_API_KEY=true`), `date_preset`, `date_from`/`date_to`, `fields`, `group_by`, `select_accounts`, `select_clients`, `reporting_currency` (automatic FX normalization across multi-currency ad accounts via daily ECB rates), and `format=json|csv|ndjson`
   - Deduplicated multi-day period rollups (`metrics_period_rollups`) for non-additive metrics (`reach`, `users`) from Meta Ads & GA4
   - Computes derived metrics (`roas`, `ctr`, `link_ctr`, `cpc`, `cpm`, `cpa`, `cpl`, `conversion_rate`, `engagement_rate`, `aov`) on the fly
 - **AI Dashboard Studio & Shareable Client Portals:**
-  - Live-data AI HTML Dashboard generator (Claude, OpenAI, Gemini, OpenRouter, Perplexity, Custom) rendered in a strict CSP (`connect-src 'none'`) sandboxed iframe backed by `/api/public/dashboards/:slug/sdk`
+  - Live-data AI HTML Dashboard generator (Claude, OpenAI, Gemini, OpenRouter, Perplexity, Custom) rendered in a strict CSP (`connect-src 'none'`; note `img-src https:` remains permitted for external brand logos) sandboxed iframe backed by `/api/public/dashboards/:slug/sdk`
   - Public, salted-passcode, or email-OTP gated client portals with rate limiting and brute-force lockout
 - **Native MCP Server (`/mcp`):**
   - Streamable HTTP Model Context Protocol server for Claude, ChatGPT, and Cursor with scope-enforced read/sync/dashboard tools
@@ -72,7 +72,7 @@ https://<your-domain>/api/v1/all?date_preset=last_30d&reporting_currency=USD&fie
 # Pass header: Authorization: Bearer YOUR_UNO_KEY
 ```
 
-For Google Sheets:
+For Google Sheets (requires `ALLOW_QUERY_API_KEY=true` or use the Apps Script / Sheets destination push instead):
 ```excel
 =IMPORTDATA("https://<your-domain>/api/v1/all?api_key=YOUR_UNO_KEY&date_preset=last_30d&reporting_currency=USD&fields=date,source,campaign,spend,clicks,conversions,revenue,roas&format=csv")
 ```

@@ -671,15 +671,15 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
             <table className="data-table-pro">
               <thead>
                 <tr>
-                  <th>Channel</th>
-                  <th className="num">Paid Spend</th>
-                  <th className="num">Platform Rev</th>
-                  <th className="num">Verified UTM / Click Rev</th>
-                  <th className="num">Over-Report Gap</th>
-                  <th className="num">Platform ROAS</th>
-                  <th className="num">Verified ROAS</th>
-                  <th className="num">New Orders</th>
-                  <th className="num">nCAC</th>
+                  <th scope="col">Channel</th>
+                  <th scope="col" className="num">Paid Spend</th>
+                  <th scope="col" className="num">Platform Rev</th>
+                  <th scope="col" className="num">Verified UTM / Click Rev</th>
+                  <th scope="col" className="num">Over-Report Gap</th>
+                  <th scope="col" className="num">Platform ROAS</th>
+                  <th scope="col" className="num">Verified ROAS</th>
+                  <th scope="col" className="num">New Orders</th>
+                  <th scope="col" className="num">nCAC</th>
                 </tr>
               </thead>
               <tbody>
@@ -733,14 +733,14 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
             <table className="data-table-pro">
               <thead>
                 <tr>
-                  <th>Campaign / UTM Campaign</th>
-                  <th>Channel</th>
-                  <th className="num">Paid Spend</th>
-                  <th className="num">Platform Rev</th>
-                  <th className="num">Verified Rev</th>
-                  <th className="num">Orders (New)</th>
-                  <th className="num">Verified ROAS</th>
-                  <th className="num">Verified CPA</th>
+                  <th scope="col">Campaign / UTM Campaign</th>
+                  <th scope="col">Channel</th>
+                  <th scope="col" className="num">Paid Spend</th>
+                  <th scope="col" className="num">Platform Rev</th>
+                  <th scope="col" className="num">Verified Rev</th>
+                  <th scope="col" className="num">Orders (New)</th>
+                  <th scope="col" className="num">Verified ROAS</th>
+                  <th scope="col" className="num">Verified CPA</th>
                 </tr>
               </thead>
               <tbody>
@@ -784,14 +784,14 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
               <table className="data-table-pro">
                 <thead>
                   <tr>
-                    <th>Status</th>
-                    <th>Ad / Creative</th>
-                    <th>Platform</th>
-                    <th className="num">Recent Spend</th>
-                    <th className="num">Frequency</th>
-                    <th className="num">CTR Trend</th>
-                    <th className="num">CPM Trend</th>
-                    <th>Diagnostics</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Ad / Creative</th>
+                    <th scope="col">Platform</th>
+                    <th scope="col" className="num">Recent Spend</th>
+                    <th scope="col" className="num">Frequency</th>
+                    <th scope="col" className="num">CTR Trend</th>
+                    <th scope="col" className="num">CPM Trend</th>
+                    <th scope="col">Diagnostics</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -861,11 +861,11 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
               <table className="data-table-pro">
                 <thead>
                   <tr>
-                    <th>Self-Reported Channel (HDYHAU)</th>
-                    <th className="num">Responses</th>
-                    <th className="num">Share %</th>
-                    <th className="num">New Customers</th>
-                    <th className="num">Attributed Revenue</th>
+                    <th scope="col">Self-Reported Channel (HDYHAU)</th>
+                    <th scope="col" className="num">Responses</th>
+                    <th scope="col" className="num">Share %</th>
+                    <th scope="col" className="num">New Customers</th>
+                    <th scope="col" className="num">Attributed Revenue</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -957,10 +957,10 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
               <table className="data-table-pro">
                 <thead>
                   <tr>
-                    <th>Severity</th>
-                    <th>Client</th>
-                    <th>Alert</th>
-                    <th>Details</th>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Client</th>
+                    <th scope="col">Alert</th>
+                    <th scope="col">Details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1004,13 +1004,13 @@ export const AttributionPage: React.FC<Props> = ({ onToast, onNavigate }) => {
                   <table className="data-table-pro">
                     <thead>
                       <tr>
-                        <th>Client</th>
-                        <th className="num">MTD Spend</th>
-                        <th className="num">Projected Month</th>
-                        <th className="num">Prior Month</th>
-                        <th className="num">vs. Prior Month</th>
-                        <th className="num">MTD Verified Rev</th>
-                        <th className="num">MTD MER</th>
+                        <th scope="col">Client</th>
+                        <th scope="col" className="num">MTD Spend</th>
+                        <th scope="col" className="num">Projected Month</th>
+                        <th scope="col" className="num">Prior Month</th>
+                        <th scope="col" className="num">vs. Prior Month</th>
+                        <th scope="col" className="num">MTD Verified Rev</th>
+                        <th scope="col" className="num">MTD MER</th>
                       </tr>
                     </thead>
                     <tbody>

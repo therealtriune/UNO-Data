@@ -243,16 +243,32 @@ const WorkspaceApp: React.FC = () => {
   const [latestRawKey, setLatestRawKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastTimersRef = useRef<number[]>([]);
 
   const isClientPortal = authState.role === 'client' && !authState.isSuperAdmin;
   const isAdminOrOwner = authState.role === 'owner' || authState.role === 'admin' || authState.isSuperAdmin;
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const pushToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, message, kind }]);
-    setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
+      toastTimersRef.current = toastTimersRef.current.filter((t) => t !== timer);
+    }, kind === 'error' ? 7000 : 4200);
+    toastTimersRef.current.push(timer);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of toastTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      toastTimersRef.current = [];
+    };
   }, []);
 
   const navigateToTab = useCallback((tab: TabId) => {
@@ -286,7 +302,7 @@ const WorkspaceApp: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Close workspace dropdown on outside click
+  // Close workspace dropdown on outside click or Escape key
   useEffect(() => {
     if (!wsMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
@@ -294,8 +310,17 @@ const WorkspaceApp: React.FC = () => {
         setWsMenuOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setWsMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [wsMenuOpen]);
 
   const loadAll = useCallback(
@@ -911,6 +936,9 @@ const WorkspaceApp: React.FC = () => {
 
   return (
     <div className="app-shell" data-ws-theme={activeTheme.id}>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <aside className="sidebar" aria-label="Primary navigation">
         <a
           href="/"
@@ -1019,6 +1047,7 @@ const WorkspaceApp: React.FC = () => {
             type="button"
             id="nav-overview"
             className={`nav-item ${activeTab === 'overview' ? 'active' : ''}`}
+            aria-current={activeTab === 'overview' ? 'page' : undefined}
             onClick={() => navigateToTab('overview')}
           >
             <Activity size={16} />
@@ -1030,6 +1059,7 @@ const WorkspaceApp: React.FC = () => {
               type="button"
               id="nav-attribution"
               className={`nav-item ${activeTab === 'attribution' ? 'active' : ''}`}
+            aria-current={activeTab === 'attribution' ? 'page' : undefined}
               onClick={() => navigateToTab('attribution')}
             >
               <Target size={16} />
@@ -1041,6 +1071,7 @@ const WorkspaceApp: React.FC = () => {
             type="button"
             id="nav-ai-dashboards"
             className={`nav-item ${activeTab === 'ai_dashboards' ? 'active' : ''}`}
+            aria-current={activeTab === 'ai_dashboards' ? 'page' : undefined}
             onClick={() => navigateToTab('ai_dashboards')}
           >
             <Sparkles size={16} />
@@ -1056,6 +1087,7 @@ const WorkspaceApp: React.FC = () => {
             type="button"
             id="nav-dashboards"
             className={`nav-item ${activeTab === 'dashboards' ? 'active' : ''}`}
+            aria-current={activeTab === 'dashboards' ? 'page' : undefined}
             onClick={() => navigateToTab('dashboards')}
           >
             <LayoutDashboard size={16} />
@@ -1068,6 +1100,7 @@ const WorkspaceApp: React.FC = () => {
                 type="button"
                 id="nav-sources"
                 className={`nav-item ${activeTab === 'sources' ? 'active' : ''}`}
+            aria-current={activeTab === 'sources' ? 'page' : undefined}
                 onClick={() => navigateToTab('sources')}
               >
                 <Layers size={16} />
@@ -1078,6 +1111,7 @@ const WorkspaceApp: React.FC = () => {
                 type="button"
                 id="nav-api"
                 className={`nav-item ${activeTab === 'api' ? 'active' : ''}`}
+            aria-current={activeTab === 'api' ? 'page' : undefined}
                 onClick={() => navigateToTab('api')}
               >
                 <Code2 size={16} />
@@ -1087,6 +1121,7 @@ const WorkspaceApp: React.FC = () => {
                 type="button"
                 id="nav-destinations"
                 className={`nav-item ${activeTab === 'destinations' ? 'active' : ''}`}
+            aria-current={activeTab === 'destinations' ? 'page' : undefined}
                 onClick={() => navigateToTab('destinations')}
               >
                 <Send size={16} />
@@ -1097,6 +1132,7 @@ const WorkspaceApp: React.FC = () => {
                 type="button"
                 id="nav-schedules"
                 className={`nav-item ${activeTab === 'schedules' ? 'active' : ''}`}
+            aria-current={activeTab === 'schedules' ? 'page' : undefined}
                 onClick={() => navigateToTab('schedules')}
               >
                 <Clock size={16} />
@@ -1110,6 +1146,7 @@ const WorkspaceApp: React.FC = () => {
             type="button"
             id="nav-team"
             className={`nav-item ${activeTab === 'team' ? 'active' : ''}`}
+            aria-current={activeTab === 'team' ? 'page' : undefined}
             onClick={() => navigateToTab('team')}
           >
             {isClientPortal ? <UserCheck size={16} /> : <Users size={16} />}
@@ -1121,6 +1158,7 @@ const WorkspaceApp: React.FC = () => {
               type="button"
               id="nav-settings"
               className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
               onClick={() => navigateToTab('settings')}
             >
               <Settings size={16} />
@@ -1132,6 +1170,7 @@ const WorkspaceApp: React.FC = () => {
             type="button"
             id="nav-help"
             className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+            aria-current={activeTab === 'help' ? 'page' : undefined}
             onClick={() => navigateToTab('help')}
           >
             <LifeBuoy size={16} />
@@ -1143,6 +1182,7 @@ const WorkspaceApp: React.FC = () => {
               type="button"
               id="nav-super-admin"
               className={`nav-item ${activeTab === 'super_admin' ? 'active' : ''}`}
+            aria-current={activeTab === 'super_admin' ? 'page' : undefined}
               onClick={() => navigateToTab('super_admin')}
             >
               <Crown size={16} />
@@ -1267,6 +1307,8 @@ const WorkspaceApp: React.FC = () => {
         </header>
 
         <main
+          id="main-content"
+          tabIndex={-1}
           className={`page-content${
             activeTab === 'ai_dashboards' || activeTab === 'dashboards' ? ' page-content-wide' : ''
           }`}
@@ -1462,7 +1504,7 @@ const WorkspaceApp: React.FC = () => {
           <div className="modal-card" style={{ maxWidth: 460 }}>
             <div className="modal-head">
               <h3><Building2 size={16} /> Create New Workspace</h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewWsModalOpen(false)}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewWsModalOpen(false)} aria-label="Close">
                 <X size={15} />
               </button>
             </div>
@@ -1502,7 +1544,7 @@ const WorkspaceApp: React.FC = () => {
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)}>
+                <button type="button" className="btn btn-ghost" onClick={() => setNewWsModalOpen(false)} aria-label="Close">
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={creatingWs}>
@@ -1520,7 +1562,7 @@ const WorkspaceApp: React.FC = () => {
           <div className="modal-card" style={{ maxWidth: 480 }}>
             <div className="modal-head">
               <h3><Crown size={16} /> Claim Primary UNO Workspace</h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setClaimModalOpen(false)}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setClaimModalOpen(false)} aria-label="Close">
                 <X size={15} />
               </button>
             </div>
@@ -1579,7 +1621,7 @@ const WorkspaceApp: React.FC = () => {
                 />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setClaimModalOpen(false)}>
+                <button type="button" className="btn btn-ghost" onClick={() => setClaimModalOpen(false)} aria-label="Close">
                   Later
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={claimingOwner}>
@@ -1604,6 +1646,7 @@ const WorkspaceApp: React.FC = () => {
                   setPendingInvite(null);
                   window.history.replaceState({}, '', '/');
                 }}
+              aria-label="Close"
               >
                 <X size={15} />
               </button>
@@ -1683,6 +1726,7 @@ const WorkspaceApp: React.FC = () => {
                   window.history.replaceState({}, '', '/');
                   setActiveTab('overview');
                 }}
+              aria-label="Close"
               >
                 <X size={15} />
               </button>
@@ -1802,8 +1846,29 @@ const WorkspaceApp: React.FC = () => {
 
       <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.message}
+          <div
+            key={t.id}
+            className={`toast ${t.kind}`}
+            role={t.kind === 'error' ? 'alert' : 'status'}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+          >
+            <span>{t.message}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              aria-label="Dismiss notification"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'inherit',
+                cursor: 'pointer',
+                padding: 2,
+                display: 'inline-flex',
+                opacity: 0.8,
+              }}
+            >
+              <X size={13} />
+            </button>
           </div>
         ))}
       </div>

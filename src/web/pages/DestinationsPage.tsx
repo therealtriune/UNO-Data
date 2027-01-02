@@ -388,13 +388,13 @@ export const DestinationsPage: React.FC<Props> = ({ destinations, onRefresh, onT
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Destination</th>
-                  <th>Target Details</th>
-                  <th>Window / Mode</th>
-                  <th>Status</th>
-                  <th className="num">Last Rows</th>
-                  <th>Last Push</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th scope="col">Destination</th>
+                  <th scope="col">Target Details</th>
+                  <th scope="col">Window / Mode</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="num">Last Rows</th>
+                  <th scope="col">Last Push</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>

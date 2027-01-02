@@ -259,16 +259,87 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
     }
   });
 
-  app.get('/privacy', (_req, res) => {
-    res.type('html').send(`<!DOCTYPE html>
+  function renderLegalPage(opts: { title: string; active: 'privacy' | 'terms'; bodyHtml: string }): string {
+    const navLink = (href: string, label: string, isCurrent = false) =>
+      `<a href="${href}"${isCurrent ? ' aria-current="page" class="active"' : ''}>${label}</a>`;
+    return `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Privacy Policy — UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:48px auto;padding:0 20px 64px;line-height:1.65;color:#2A211D;background:#FBF1E7}h1{font-size:28px;margin-bottom:4px}h2{font-size:18px;margin-top:26px;color:#1C1613}p,li{font-size:15px}ul{padding-left:20px}.meta{color:#6E625B;font-size:13px;margin-bottom:24px}.box{background:#FFFCF8;border:1px solid #E8DCD0;border-radius:10px;padding:16px 20px;margin-top:16px}</style>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${opts.title} — UNO Data</title>
+<link rel="icon" type="image/png" href="/uno-data-logo.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;line-height:1.65;color:#241C1A;background:#FBF1E7;-webkit-font-smoothing:antialiased}
+  a{color:#1F6B5C;text-decoration:none;font-weight:500}
+  a:hover{text-decoration:underline}
+  a:focus-visible{outline:2px solid #1F6B5C;outline-offset:2px;border-radius:4px}
+  .site-header{border-bottom:1px solid #241C1A17;background:#FFFCF8}
+  .header-inner{max-width:860px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .brand{display:inline-flex;align-items:center;gap:10px;color:#1C1613;font-weight:700;font-size:15px}
+  .brand img{height:30px;width:auto;display:block}
+  nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13.5px}
+  nav a{color:#594C46}
+  nav a.active{color:#1F6B5C;font-weight:700}
+  nav a.cta{background:#FA6F61;color:#1C1613;padding:7px 14px;border-radius:999px;font-weight:600}
+  nav a.cta:hover{background:#E85A4C;text-decoration:none}
+  main{max-width:780px;margin:36px auto 48px;padding:0 20px}
+  h1{font-family:'Fraunces',Georgia,serif;font-size:32px;line-height:1.18;margin:0 0 8px;color:#1C1613}
+  h2{font-family:'Fraunces',Georgia,serif;font-size:20px;margin:30px 0 8px;color:#1C1613}
+  p,li{font-size:15px;color:#2A211D}
+  ul{padding-left:20px}
+  li{margin-bottom:6px}
+  .meta{color:#6B5E56;font-size:13px;margin:0 0 24px}
+  .box{background:#FFFCF8;border:1px solid #E8DCD0;border-radius:12px;padding:18px 22px;margin:16px 0}
+  footer{border-top:1px solid #241C1A17;background:#FFFCF8;padding:24px 20px;font-size:13px;color:#6B5E56}
+  .footer-inner{max-width:860px;margin:0 auto;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .footer-links{display:flex;gap:16px;flex-wrap:wrap}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
 </head>
 <body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/" aria-label="UNO Data Home">
+      <img src="/uno-data-logo-light.png" alt="UNO Data" />
+    </a>
+    <nav aria-label="Legal navigation">
+      ${navLink('/', 'Home')}
+      ${navLink('/security', 'Security')}
+      ${navLink('/privacy', 'Privacy Policy', opts.active === 'privacy')}
+      ${navLink('/terms', 'Terms of Service', opts.active === 'terms')}
+      <a class="cta" href="/waitlist">Join Waitlist</a>
+    </nav>
+  </div>
+</header>
+<main>${opts.bodyHtml}</main>
+<footer>
+  <div class="footer-inner">
+    <span>&copy; 2027 UNO Marketing Creative</span>
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/security">Security</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>
+    </div>
+  </div>
+</footer>
+</body></html>`;
+  }
+
+  app.get('/privacy', (_req, res) => {
+    res.type('html').send(
+      renderLegalPage({
+        title: 'Privacy Policy',
+        active: 'privacy',
+        bodyHtml: `
 <h1>Privacy Policy — UNO Data</h1>
-<p class="meta">Effective Date: December 2026 · Operated by UNO Marketing Creative (<a href="https://www.unomarketing.net">unomarketing.net</a>) · Contact: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a></p>
+<p class="meta">Effective Date: January 2027 · Last Updated: January 2, 2027 · Operated by UNO Marketing Creative (<a href="https://www.unomarketing.net">unomarketing.net</a>) · Contact: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a></p>
 <p>UNO Data (<a href="https://data.unomarketing.net">https://data.unomarketing.net</a>) is a marketing analytics and reporting platform operated by UNO Marketing Creative for our agency team and authorized clients.</p>
 
 <h2>1. Data Accessed</h2>
@@ -278,10 +349,14 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   <li><strong>Google Ads (<code>https://www.googleapis.com/auth/adwords</code>):</strong> Google's OAuth consent for this scope describes broad account access ("see, edit, create, and delete your Google Ads accounts and data"). UNO Data currently uses this scope strictly for reporting queries (accessible accounts and aggregated campaign/ad group metrics: date, campaign, impressions, clicks, spend/cost, conversions, and conversion value) and does not create, edit, pause, or delete Google Ads campaigns or settings.</li>
   <li><strong>Google Search Console (<code>https://www.googleapis.com/auth/webmasters.readonly</code>):</strong> Read-only organic search clicks, impressions, CTR, average position, and query/page breakdowns.</li>
   <li><strong>YouTube Analytics (<code>https://www.googleapis.com/auth/yt-analytics.readonly</code> &amp; <code>youtube.readonly</code>):</strong> Read-only channel and video performance metrics (views, watch time, engagements, subscriber changes, and audience demographics).</li>
-  <li><strong>Siteimprove &amp; Other Paid/Analytics Connectors (optional):</strong> Aggregated Digital Certainty Index (DCI), accessibility/QA/SEO scores, confirmed issue counts, and campaign/commerce metrics. Commerce connectors (Stripe, Shopify, WooCommerce) convert customer identifiers to keyed HMAC-SHA256 pseudonyms rather than storing raw customer emails, and CallRail requests only tracking line numbers and call statistics (never caller numbers, names, or recordings).</li>
   <li><strong>Google Display &amp; Video 360 (<code>https://www.googleapis.com/auth/display-video</code> &amp; <code>https://www.googleapis.com/auth/doubleclickbidmanager</code>):</strong> Google does not offer read-only scopes for the DV360 or Bid Manager APIs. UNO Data uses <code>display-video</code> strictly to list accessible partners and advertisers (<code>GET /v4/partners</code>, <code>GET /v4/advertisers</code>) and <code>doubleclickbidmanager</code> strictly to run and download aggregated campaign performance reports (date, campaign, impressions, clicks, spend, conversions, and revenue). UNO Data never creates, edits, pauses, or deletes DV360 campaigns, insertion orders, line items, or account settings.</li>
   <li><strong>Google Business Profile &amp; Google Sheets (<code>https://www.googleapis.com/auth/spreadsheets.readonly</code>):</strong> Read-only business location performance insights, read-only ingestion of user-specified marketing spreadsheets (offline media spend and custom KPIs), and optional user-configured report exports.</li>
   <li><strong>Looker Studio Connector (<code>https://www.googleapis.com/auth/script.external_request</code>):</strong> Used solely by the UNO Data Apps Script community connector to send HTTPS requests exclusively to <code>https://data.unomarketing.net/</code> (enforced by <code>urlFetchWhitelist</code>) to authenticate the user via OAuth 2.0, load available platforms/accounts, and fetch marketing metrics into the user's Looker Studio reports.</li>
+</ul>
+<p>Other connected platforms (optional):</p>
+<ul>
+  <li><strong>TikTok Ads &amp; TikTok Organic:</strong> Read-only advertiser/account lists and aggregated campaign, video, and organic engagement metrics (views, likes, comments, shares, impressions, clicks, spend, and conversions). UNO Data never publishes videos or edits campaigns on TikTok.</li>
+  <li><strong>Siteimprove &amp; Other Paid/Analytics Connectors:</strong> Aggregated Digital Certainty Index (DCI), accessibility/QA/SEO scores, confirmed issue counts, and campaign/commerce metrics. Commerce connectors (Stripe, Shopify, WooCommerce) convert customer identifiers to keyed HMAC-SHA256 pseudonyms rather than storing raw customer emails, and CallRail requests only tracking line numbers and call statistics (never caller numbers, names, or recordings).</li>
 </ul>
 <p>UNO Data does not access Gmail, Google Photos, Contacts, Calendar, or personally identifiable end-user website visitor records.</p>
 
@@ -310,9 +385,9 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   <li>All OAuth access tokens, refresh tokens, webhook URLs, and TOTP MFA secrets are encrypted at rest using <strong>AES-256-GCM</strong> authenticated encryption inside our private PostgreSQL database.</li>
   <li>All data in transit between connected APIs, PostgreSQL, UNO Data, and reporting tools is encrypted over <strong>HTTPS / TLS</strong> with certificate verification enabled by default (<code>rejectUnauthorized: true</code>).</li>
   <li>Workspace access supports <strong>WebAuthn / FIDO2 Passkeys</strong> (biometric or hardware security keys with replay protection), <strong>TOTP Multi-Factor Authentication (MFA)</strong> with single-use recovery codes, idle and absolute session timeouts, active session revocation, and HttpOnly SameSite=Lax cookies with strict Origin/CSRF checks and Content-Security-Policy (CSP) headers.</li>
-  <li>API keys are accepted via <code>Authorization: Bearer</code> or <code>x-api-key</code> headers only (query-string <code>?api_key=</code> is deprecated by default) and stored strictly as one-way <strong>SHA-256</strong> hashes. Customer deduplication identifiers use keyed <strong>HMAC-SHA256</strong> pseudonyms. Security events are recorded in an append-only audit log with secret redaction, and database-backed rate limiting protects public and auth endpoints.</li>
+  <li>API keys are accepted via <code>Authorization: Bearer</code> or <code>x-api-key</code> headers only (query-string <code>?api_key=</code> is deprecated and disabled by default) and stored strictly as one-way <strong>SHA-256</strong> hashes. Customer deduplication identifiers use keyed <strong>HMAC-SHA256</strong> pseudonyms. Security events are recorded in an append-only audit log with secret redaction, and database-backed rate limiting protects public and auth endpoints.</li>
   <li>Workspace administrators can configure per-workspace security policies, including mandatory admin MFA (satisfied by TOTP or Passkey), allowed email domains, and toggles to enable or disable external AI and MCP access.</li>
-  <li>Sandboxed AI dashboards execute inside opaque-origin iframes with strict Content Security Policy (<code>connect-src 'none'</code>) to prevent unauthorized outbound network exfiltration.</li>
+  <li>Sandboxed AI dashboards execute inside opaque-origin iframes with strict Content Security Policy (<code>connect-src 'none'</code>) to block unauthorized fetch/XHR/WebSocket exfiltration from generated scripts.</li>
 </ul>
 
 <h2>6. Data Retention, Deletion &amp; Privacy Rights (CCPA / GDPR)</h2>
@@ -325,17 +400,17 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   <li><strong>California (CCPA/CPRA) &amp; EEA/UK (GDPR) Requests:</strong> We do not sell or share personal information for cross-context behavioral advertising. For correction, restriction, objection, or manual deletion requests, email <a href="mailto:support@unomarketing.net">support@unomarketing.net</a> (fulfilled within 7 business days).</li>
 </ul>
 <p><strong>Hospital / Healthcare Notice:</strong> UNO Data is designed for non-PHI marketing and analytics reporting. Do not connect or ingest Protected Health Information (PHI) unless a separate written HIPAA Business Associate Agreement (BAA) is executed across all applicable hosting and messaging providers.</p>
-</body></html>`);
+<p style="margin-top:28px;font-size:13.5px;color:#6B5E56">See also our <a href="/terms">Terms of Service</a> and <a href="/security">Security Overview</a>.</p>`,
+      })
+    );
   });
 
   app.get('/terms', (_req, res) => {
-    res.type('html').send(`<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Terms of Service — UNO Data</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:48px auto;padding:0 20px 64px;line-height:1.65;color:#2A211D;background:#FBF1E7}h1{font-size:28px;margin-bottom:4px}h2{font-size:18px;margin-top:26px;color:#1C1613}p,li{font-size:15px}ul{padding-left:20px}a{color:#1F6B5C}.meta{color:#6E625B;font-size:13px;margin-bottom:24px}.box{background:#FFFCF8;border:1px solid #E8DCD0;border-radius:10px;padding:16px 20px;margin-top:16px}</style>
-</head>
-<body>
+    res.type('html').send(
+      renderLegalPage({
+        title: 'Terms of Service',
+        active: 'terms',
+        bodyHtml: `
 <h1>Terms of Service — UNO Data</h1>
 <p class="meta">Effective Date: January 2027 · Last Updated: January 2, 2027 · Operated by UNO Marketing Creative (<a href="https://www.unomarketing.net">unomarketing.net</a>) · Contact: <a href="mailto:support@unomarketing.net">support@unomarketing.net</a></p>
 
@@ -431,8 +506,9 @@ export function createApp(repo: Repository, config: AppConfig): AppContext {
   <li><strong>Assignment:</strong> You may not assign or transfer these Terms without our prior written consent. We may assign these Terms in connection with a merger, acquisition, corporate reorganization, or sale of substantially all assets.</li>
   <li><strong>Force Majeure:</strong> Neither party is liable for delays or failures caused by events beyond its reasonable control, including third-party cloud, DNS, or social/ad platform API outages.</li>
   <li><strong>Contact:</strong> Questions about these Terms may be directed to UNO Marketing Creative at <a href="mailto:support@unomarketing.net">support@unomarketing.net</a>.</li>
-</ul>
-</body></html>`);
+</ul>`,
+      })
+    );
   });
 
   const waitlistLimiter = createRateLimiter({

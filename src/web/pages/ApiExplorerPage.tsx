@@ -303,7 +303,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
           <div className="grid-4">
             {datasetMode === 'breakdowns' ? (
               <div className="field-group">
-                <label className="field-label">Breakdown Dimension</label>
+                <label className="field-label" htmlFor="explorer-breakdown-type">Breakdown Dimension</label>
                 <select
                   id="explorer-breakdown-type"
                   className="select"
@@ -319,8 +319,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
               </div>
             ) : (
               <div className="field-group">
-                <label className="field-label">Connector Endpoint</label>
-                <select
+                <label className="field-label" htmlFor="apiexplorerpage-field-1">Connector Endpoint</label>
+                <select id="apiexplorerpage-field-1"
                   className="select"
                   value={connector}
                   onChange={(e) => {
@@ -339,8 +339,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
             )}
 
             <div className="field-group">
-              <label className="field-label">Date Preset</label>
-              <select className="select" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
+              <label className="field-label" htmlFor="apiexplorerpage-field-2">Date Preset</label>
+              <select id="apiexplorerpage-field-2" className="select" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
                 {DATE_PRESETS.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.label} ({p.id})
@@ -374,8 +374,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
             </div>
 
             <div className="field-group">
-              <label className="field-label">Output Format</label>
-              <select
+              <label className="field-label" htmlFor="apiexplorerpage-field-3">Output Format</label>
+              <select id="apiexplorerpage-field-3"
                 className="select"
                 value={format}
                 onChange={(e) => setFormat(e.target.value as 'json' | 'csv' | 'ndjson')}
@@ -391,8 +391,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
             <div className={datasetMode === 'breakdowns' ? 'grid-3' : 'grid-form-2'}>
               {datasetMode === 'breakdowns' && (
                 <div className="field-group">
-                  <label className="field-label">Platform Filter (Optional)</label>
-                  <select
+                  <label className="field-label" htmlFor="apiexplorerpage-field-4">Platform Filter (Optional)</label>
+                  <select id="apiexplorerpage-field-4"
                     className="select"
                     value={connector}
                     onChange={(e) => {
@@ -410,8 +410,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                 </div>
               )}
               <div className="field-group">
-                <label className="field-label">Client Filter (Optional)</label>
-                <select
+                <label className="field-label" htmlFor="apiexplorerpage-field-5">Client Filter (Optional)</label>
+                <select id="apiexplorerpage-field-5"
                   className="select"
                   value={clientFilter}
                   onChange={(e) => {
@@ -428,8 +428,8 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                 </select>
               </div>
               <div className="field-group">
-                <label className="field-label">Account Filter (Optional)</label>
-                <select
+                <label className="field-label" htmlFor="apiexplorerpage-field-6">Account Filter (Optional)</label>
+                <select id="apiexplorerpage-field-6"
                   className="select"
                   value={accountFilter}
                   onChange={(e) => setAccountFilter(e.target.value)}
@@ -559,7 +559,7 @@ export const ApiExplorerPage: React.FC<Props> = ({ apiKeys, connections, latestR
                 <thead>
                   <tr>
                     {previewColumns.map((f) => (
-                      <th key={f} className="mono">
+                      <th scope="col" key={f} className="mono">
                         {f}
                       </th>
                     ))}

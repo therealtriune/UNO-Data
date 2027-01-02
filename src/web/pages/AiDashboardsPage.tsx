@@ -1476,14 +1476,26 @@ export const AiDashboardsPage: React.FC<Props> = ({ connections, onToast }) => {
                 const scopeText = formatScopeLabel(d.clientScope, d.accountScope);
                 return (
                   <div key={d.id} className="dash-card">
-                    <div className="dash-card-top" style={{ cursor: 'pointer' }} onClick={() => openDashboard(d)}>
+                    <div
+                      className="dash-card-top"
+                      style={{ cursor: 'pointer' }}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openDashboard(d)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openDashboard(d);
+                        }
+                      }}
+                    >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                         <span
                           className="pill"
                           style={{
                             fontSize: 11,
                             background: 'var(--blush)',
-                            color: 'var(--coral-dark)',
+                            color: 'var(--coral-text)',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,

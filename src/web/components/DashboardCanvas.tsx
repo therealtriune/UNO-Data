@@ -322,7 +322,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                     />
                   </div>
                 )}
-                <h1
+                <h2
                   style={{
                     margin: '2px 0 0',
                     fontSize: 22,
@@ -376,7 +376,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                       />
                     </>
                   )}
-                </h1>
+                </h2>
                 {(resolvedSubtitle.trim() || (canEditInline && onUpdatePageHeader)) && (
                   <div style={{ marginTop: 2, display: 'flex', alignItems: 'center' }}>
                     <InlineEditableText

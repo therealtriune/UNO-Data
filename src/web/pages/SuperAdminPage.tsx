@@ -27,6 +27,7 @@ import type {
   WaitlistStatus,
 } from '../../shared/types';
 import { api } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 
 interface SuperAdminPageProps {
   auth: AuthStatusResponse;
@@ -67,6 +68,13 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [editingWsId, setEditingWsId] = useState<string | null>(null);
   const [editingWsName, setEditingWsName] = useState('');
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -124,18 +132,27 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
     }
   };
 
-  const handleDeleteWaitlist = async (entry: WaitlistEntry) => {
-    if (!window.confirm(`Delete waitlist request for ${entry.email}?`)) return;
-    setBusyId(entry.id);
-    try {
-      await api.superAdminDeleteWaitlist(entry.id);
-      onToast(`Removed ${entry.email} from the waitlist.`, 'success');
-      await loadOverview();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to delete waitlist entry', 'error');
-    } finally {
-      setBusyId(null);
-    }
+  const handleDeleteWaitlist = (entry: WaitlistEntry) => {
+    setConfirmDialog({
+      title: 'Delete waitlist request',
+      description: `Delete waitlist request for ${entry.email}? This action cannot be undone.`,
+      confirmLabel: 'Delete request',
+      onConfirm: async () => {
+        setBusyId(entry.id);
+        setConfirmBusy(true);
+        try {
+          await api.superAdminDeleteWaitlist(entry.id);
+          onToast(`Removed ${entry.email} from the waitlist.`, 'success');
+          setConfirmDialog(null);
+          await loadOverview();
+        } catch (err) {
+          onToast(err instanceof Error ? err.message : 'Failed to delete waitlist entry', 'error');
+        } finally {
+          setBusyId(null);
+          setConfirmBusy(false);
+        }
+      },
+    });
   };
 
   const handleConfirmWaitlistInvite = async (e: React.FormEvent) => {
@@ -246,19 +263,28 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
     }
   };
 
-  const handleToggleSuperAdmin = async (userId: string, nextValue: boolean, email: string) => {
+  const handleToggleSuperAdmin = (userId: string, nextValue: boolean, email: string) => {
     const verb = nextValue ? 'grant Super Admin access to' : 'revoke Super Admin access from';
-    if (!window.confirm(`Are you sure you want to ${verb} ${email}?`)) return;
-    setBusyId(userId);
-    try {
-      await api.superAdminUpdateUser(userId, { isSuperAdmin: nextValue });
-      onToast(`Updated Super Admin status for ${email}.`, 'success');
-      await loadOverview();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to update user', 'error');
-    } finally {
-      setBusyId(null);
-    }
+    setConfirmDialog({
+      title: nextValue ? 'Grant Super Admin access' : 'Revoke Super Admin access',
+      description: `Are you sure you want to ${verb} ${email}?`,
+      confirmLabel: nextValue ? 'Grant access' : 'Revoke access',
+      onConfirm: async () => {
+        setBusyId(userId);
+        setConfirmBusy(true);
+        try {
+          await api.superAdminUpdateUser(userId, { isSuperAdmin: nextValue });
+          onToast(`Updated Super Admin status for ${email}.`, 'success');
+          setConfirmDialog(null);
+          await loadOverview();
+        } catch (err) {
+          onToast(err instanceof Error ? err.message : 'Failed to update user', 'error');
+        } finally {
+          setBusyId(null);
+          setConfirmBusy(false);
+        }
+      },
+    });
   };
 
   const handleVerifyUser = async (userId: string, email: string) => {
@@ -359,13 +385,13 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           <table className="data-table-pro">
             <thead>
               <tr>
-                <th>Workspace</th>
-                <th>Owner</th>
-                <th className="num">Members</th>
-                <th className="num">Sources</th>
-                <th className="num">Dashboards</th>
-                <th>Created</th>
-                <th className="num">Actions</th>
+                <th scope="col">Workspace</th>
+                <th scope="col">Owner</th>
+                <th scope="col" className="num">Members</th>
+                <th scope="col" className="num">Sources</th>
+                <th scope="col" className="num">Dashboards</th>
+                <th scope="col">Created</th>
+                <th scope="col" className="num">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -412,6 +438,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                                 disabled={busyId === w.id}
                                 title="Save workspace name"
                                 style={{ height: 30, padding: '0 8px' }}
+                                aria-label="Cancel rename"
                               >
                                 <Check size={13} />
                               </button>
@@ -425,6 +452,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                                   setEditingWsName('');
                                 }}
                                 style={{ height: 30, padding: '0 8px' }}
+                                aria-label="Cancel rename"
                               >
                                 <X size={13} />
                               </button>
@@ -546,12 +574,12 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           <table className="data-table-pro">
             <thead>
               <tr>
-                <th>User</th>
-                <th>Authentication</th>
-                <th>Status</th>
-                <th className="num">Workspaces</th>
-                <th>Last Login</th>
-                <th className="num">Controls</th>
+                <th scope="col">User</th>
+                <th scope="col">Authentication</th>
+                <th scope="col">Status</th>
+                <th scope="col" className="num">Workspaces</th>
+                <th scope="col">Last Login</th>
+                <th scope="col" className="num">Controls</th>
               </tr>
             </thead>
             <tbody>
@@ -716,6 +744,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setLastInviteUrl(null)}
+                aria-label="Dismiss invite link"
               >
                 <X size={13} />
               </button>
@@ -727,12 +756,12 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Requester</th>
-                <th>Company &amp; Use Case</th>
-                <th>Source</th>
-                <th>Status</th>
-                <th>Submitted</th>
-                <th className="num">Actions</th>
+                <th scope="col">Requester</th>
+                <th scope="col">Company &amp; Use Case</th>
+                <th scope="col">Source</th>
+                <th scope="col">Status</th>
+                <th scope="col">Submitted</th>
+                <th scope="col" className="num">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -855,6 +884,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setInviteTarget(null)}
+                aria-label="Close"
               >
                 <X size={15} />
               </button>
@@ -928,6 +958,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                   setDeleteTarget(null);
                   setDeleteConfirmText('');
                 }}
+                aria-label="Close"
               >
                 <X size={15} />
               </button>
@@ -980,6 +1011,17 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {confirmDialog && (
+        <ConfirmModal
+          title={confirmDialog.title}
+          description={confirmDialog.description}
+          confirmLabel={confirmDialog.confirmLabel}
+          busy={confirmBusy}
+          onConfirm={confirmDialog.onConfirm}
+          onCancel={() => { if (!confirmBusy) setConfirmDialog(null); }}
+        />
       )}
     </div>
   );
