@@ -77,12 +77,17 @@ export const linkedinAdsConnector: ConnectorAdapter = {
   getOAuthUrl({ config, state, redirectUri }) {
     const clientId = config.oauth.linkedin.clientId;
     if (!clientId) throw new Error('LINKEDIN_CLIENT_ID is not configured in environment variables.');
+    const sharesOrganicApp =
+      !config.oauth.linkedinOrganic.clientId || config.oauth.linkedinOrganic.clientId === clientId;
+    const scope = sharesOrganicApp
+      ? 'r_ads r_ads_reporting rw_organization_admin r_organization_social'
+      : 'r_ads r_ads_reporting';
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirectUri,
       state,
-      scope: 'r_ads r_ads_reporting',
+      scope,
     });
     return `https://www.linkedin.com/oauth/v2/authorization?${params.toString()}`;
   },

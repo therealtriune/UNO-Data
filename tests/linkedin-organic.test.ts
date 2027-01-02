@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { AppConfig } from '../src/server/config.js';
+import { linkedinAdsConnector } from '../src/server/connectors/linkedin-ads.js';
 import {
   buildLinkedInPostUrl,
   classifyLinkedInPostFormat,
   extractLinkedInImageUrn,
   extractLinkedInPostCaption,
+  linkedinOrganicConnector,
 } from '../src/server/connectors/linkedin-organic.js';
 
 describe('LinkedIn Organic post content helpers', () => {
@@ -48,5 +51,57 @@ describe('LinkedIn Organic post content helpers', () => {
       'LinkedIn Post'
     );
     expect(cap).toBe('Proud of Keck Medicine of USC advancing #Neuroscience care! Read more.');
+  });
+
+  it('unifies LinkedIn Ads and Organic OAuth scopes when sharing one Client ID to prevent token invalidation ping-pong', () => {
+    const sharedConfig = {
+      oauth: {
+        linkedin: { clientId: 'app_shared_1', clientSecret: 'sec_1' },
+        linkedinOrganic: {},
+      },
+    } as unknown as AppConfig;
+
+    const adsSharedScope = new URL(
+      linkedinAdsConnector.getOAuthUrl!({
+        config: sharedConfig,
+        state: 's1',
+        redirectUri: 'https://data.unomarketing.net/api/connections/oauth/linkedin_ads/callback',
+      })
+    ).searchParams.get('scope');
+    const orgSharedScope = new URL(
+      linkedinOrganicConnector.getOAuthUrl!({
+        config: sharedConfig,
+        state: 's2',
+        redirectUri: 'https://data.unomarketing.net/api/connections/oauth/linkedin_organic/callback',
+      })
+    ).searchParams.get('scope');
+
+    expect(adsSharedScope).toBe('r_ads r_ads_reporting rw_organization_admin r_organization_social');
+    expect(orgSharedScope).toBe(adsSharedScope);
+
+    const separateConfig = {
+      oauth: {
+        linkedin: { clientId: 'app_ads_1', clientSecret: 'sec_1' },
+        linkedinOrganic: { clientId: 'app_org_2', clientSecret: 'sec_2' },
+      },
+    } as unknown as AppConfig;
+
+    const adsSepScope = new URL(
+      linkedinAdsConnector.getOAuthUrl!({
+        config: separateConfig,
+        state: 's3',
+        redirectUri: 'https://data.unomarketing.net/api/connections/oauth/linkedin_ads/callback',
+      })
+    ).searchParams.get('scope');
+    const orgSepScope = new URL(
+      linkedinOrganicConnector.getOAuthUrl!({
+        config: separateConfig,
+        state: 's4',
+        redirectUri: 'https://data.unomarketing.net/api/connections/oauth/linkedin_organic/callback',
+      })
+    ).searchParams.get('scope');
+
+    expect(adsSepScope).toBe('r_ads r_ads_reporting');
+    expect(orgSepScope).toBe('rw_organization_admin r_organization_social');
   });
 });

@@ -753,23 +753,28 @@ export class Repository {
   async propagateSiblingCredentials(input: {
     workspaceId: string;
     connectorId: ConnectorId;
-    sourceConnectionId: string;
+    sourceConnectionId?: string;
     previousCredentials: Record<string, unknown>;
     nextCredentials: Record<string, unknown>;
+    attachGrantId?: string;
   }): Promise<{ updatedIds: string[] }> {
     const prevFp = computeTokenFingerprint(input.previousCredentials);
     if (!prevFp) return { updatedIds: [] };
 
+    const excludeId = input.sourceConnectionId || '';
     const res = await this.db.query<Record<string, unknown>>(
-      `SELECT id, status, encrypted_credentials
+      `SELECT id, status, oauth_grant_id, encrypted_credentials
        FROM connections
        WHERE workspace_id = $1 AND connector_id = $2 AND id <> $3 AND auth_mode <> 'demo'`,
-      [input.workspaceId, input.connectorId, input.sourceConnectionId]
+      [input.workspaceId, input.connectorId, excludeId]
     );
 
     const updatedIds: string[] = [];
     for (const row of res.rows) {
       const siblingId = String(row.id);
+      if (input.attachGrantId && row.oauth_grant_id && row.oauth_grant_id !== input.attachGrantId) {
+        continue;
+      }
       const rawEnc = row.encrypted_credentials;
       if (typeof rawEnc !== 'string' || !rawEnc) continue;
       let siblingCreds: Record<string, unknown>;
@@ -787,13 +792,14 @@ export class Repository {
       await this.db.query(
         `UPDATE connections
          SET encrypted_credentials = $2,
+             oauth_grant_id = COALESCE(oauth_grant_id, $4),
              status = CASE WHEN $3 THEN 'connected' ELSE status END,
              last_error = CASE WHEN $3 THEN NULL ELSE last_error END,
              consecutive_failures = CASE WHEN $3 THEN 0 ELSE consecutive_failures END,
              next_retry_at = CASE WHEN $3 THEN NULL ELSE next_retry_at END,
              updated_at = NOW()
          WHERE id = $1`,
-        [siblingId, encrypted, shouldHeal]
+        [siblingId, encrypted, shouldHeal, input.attachGrantId || null]
       );
       updatedIds.push(siblingId);
     }

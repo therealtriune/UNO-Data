@@ -282,4 +282,69 @@ describe('Sprint 2 — Shared OAuth Grants (Auth Profiles)', () => {
     expect(reloaded2?.credentials.accessToken).toBe('ms_at_rotated');
     expect(reloaded2?.credentials.accountId).toBe('ms_2');
   });
+
+  it('links single-account clone-account connections to the shared oauth_grant and adopts unlinked legacy siblings on grant reconnect', async () => {
+    const grant = await repo.createOAuthGrant({
+      workspaceId: wsAId,
+      connectorId: 'meta_ads',
+      label: 'Meta Ads Single-Clone Grant',
+      credentials: { accessToken: 'meta_single_v1' },
+    });
+    const primary = await repo.createConnection({
+      workspaceId: wsAId,
+      connectorId: 'meta_ads',
+      name: 'Meta Primary',
+      authMode: 'oauth',
+      oauthGrantId: grant.id,
+      accountId: 'act_single_1',
+      accountName: 'Single One',
+      credentials: { accountId: 'act_single_1', accessToken: 'meta_single_v1' },
+    });
+    // Simulate a legacy unlinked sibling created before clone-account passed oauthGrantId
+    const legacyOrphan = await repo.createConnection({
+      workspaceId: wsAId,
+      connectorId: 'meta_ads',
+      name: 'Meta Legacy Orphan',
+      authMode: 'oauth',
+      oauthGrantId: null,
+      accountId: 'act_legacy_orphan',
+      accountName: 'Legacy Orphan',
+      credentials: { accountId: 'act_legacy_orphan', accessToken: 'meta_single_v1' },
+    });
+    await repo.updateConnectionStatus(legacyOrphan.id, 'needs_reauth', { lastError: 'HTTP 401 AUTHENTICATION_FAILED' });
+
+    vi.spyOn(metaAdsConnector, 'fetchMetrics').mockResolvedValue({ rows: [] });
+
+    // 1. Single clone-account must attach to the exact same shared grant
+    const cloneRes = await request(app)
+      .post(`/api/connections/${primary.id}/clone-account`)
+      .set('Cookie', cookieA)
+      .send({ accountId: 'act_single_2', accountName: 'Single Two', background: true });
+    expect(cloneRes.status).toBe(201);
+    expect(cloneRes.body.connection.oauthGrantId).toBe(grant.id);
+
+    // 2. Reconnecting the shared grant heals & adopts the legacy unlinked orphan too
+    const reconStart = await request(app)
+      .get(`/api/connections/oauth/meta_ads/start?mode=json&reconnectGrantId=${grant.id}`)
+      .set('Cookie', cookieA);
+    expect(reconStart.status).toBe(200);
+    const reconState = new URL(reconStart.body.url).searchParams.get('state')!;
+
+    vi.spyOn(metaAdsConnector, 'exchangeOAuthCode').mockResolvedValueOnce({
+      name: 'Meta Primary',
+      accountId: 'act_single_1',
+      accountName: 'Single One',
+      currency: 'USD',
+      credentials: { accessToken: 'meta_single_v2_healed', accountId: 'act_single_1' },
+    });
+
+    const reconCb = await request(app).get(`/api/connections/oauth/meta_ads/callback?code=c3&state=${reconState}`);
+    expect(reconCb.status).toBe(302);
+
+    const healedOrphan = await repo.getConnectionWithSecrets(legacyOrphan.id, wsAId);
+    expect(healedOrphan?.oauthGrantId).toBe(grant.id);
+    expect(healedOrphan?.credentials.accessToken).toBe('meta_single_v2_healed');
+    expect(healedOrphan?.credentials.accountId).toBe('act_legacy_orphan');
+    expect(healedOrphan?.status).not.toBe('needs_reauth');
+  });
 });

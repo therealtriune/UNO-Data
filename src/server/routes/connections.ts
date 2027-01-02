@@ -458,11 +458,17 @@ export function createConnectionsRouter(
       else if (sourceConn.connectorId === 'shopify') nextCreds.shopDomain = rawAccountId;
       else nextCreds.accountId = rawAccountId;
 
+      const sharedGrantId =
+        sourceConn.authMode === 'oauth'
+          ? await repo.ensureOAuthGrantForConnection(sourceConn)
+          : sourceConn.oauthGrantId ?? null;
+
       const created = await repo.createConnection({
         workspaceId,
         connectorId: sourceConn.connectorId,
         name,
         authMode: sourceConn.authMode,
+        oauthGrantId: sharedGrantId,
         accountId: rawAccountId,
         accountName,
         clientName: typeof body.clientName === 'string' ? body.clientName.trim() || null : sourceConn.clientName ?? null,
@@ -690,10 +696,21 @@ export function createConnectionsRouter(
       if (reconnectGrantId) {
         const grant = await repo.getOAuthGrantWithTokens(reconnectGrantId, stateRecord.workspaceId);
         if (grant && grant.connectorId === stateRecord.connectorId) {
+          const previousGrantTokens = { ...grant.tokens };
           const { healedConnectionIds } = await repo.updateOAuthGrantTokens(grant.id, exchanged.credentials, {
             workspaceId: stateRecord.workspaceId,
             healLinkedConnections: true,
           });
+          // Also adopt & heal any legacy unlinked connections (e.g. previously single-cloned) that shared this token
+          await repo
+            .propagateSiblingCredentials({
+              workspaceId: stateRecord.workspaceId,
+              connectorId: stateRecord.connectorId,
+              previousCredentials: previousGrantTokens,
+              nextCredentials: exchanged.credentials,
+              attachGrantId: grant.id,
+            })
+            .catch(() => {});
           const linkedIds = await repo.listConnectionIdsByGrant(grant.id, stateRecord.workspaceId);
           for (const cid of linkedIds) {
             syncEngine.cancelScheduledRetry(cid);

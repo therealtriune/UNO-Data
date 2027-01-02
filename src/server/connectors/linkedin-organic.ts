@@ -128,12 +128,19 @@ export const linkedinOrganicConnector: ConnectorAdapter = {
     if (!clientId) {
       throw new Error('LINKEDIN_ORGANIC_CLIENT_ID is not configured in environment variables.');
     }
+    const sharesAdsApp =
+      Boolean(config.oauth.linkedin.clientId) &&
+      (!config.oauth.linkedinOrganic.clientId ||
+        config.oauth.linkedinOrganic.clientId === config.oauth.linkedin.clientId);
+    const scope = sharesAdsApp
+      ? 'r_ads r_ads_reporting rw_organization_admin r_organization_social'
+      : 'rw_organization_admin r_organization_social';
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirectUri,
       state,
-      scope: 'rw_organization_admin r_organization_social',
+      scope,
     });
     return `https://www.linkedin.com/oauth/v2/authorization?${params.toString()}`;
   },

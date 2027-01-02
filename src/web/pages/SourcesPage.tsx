@@ -58,6 +58,7 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
   const [reconnectingGrantId, setReconnectingGrantId] = useState<string | null>(null);
+  const [expandedErrorIds, setExpandedErrorIds] = useState<Record<string, boolean>>({});
   const [busyDemo, setBusyDemo] = useState(false);
 
   const deepLinkReconnectId = useMemo(() => {
@@ -712,11 +713,45 @@ export const SourcesPage: React.FC<Props> = ({ connections, systemStatus, onRefr
                             </span>
                           )}
                         </div>
-                        {conn.lastError && (
-                          <div style={{ fontSize: 11, color: 'var(--status-err)', maxWidth: 260, marginTop: 3 }}>
-                            {conn.lastError.slice(0, 90)}
-                          </div>
-                        )}
+                        {conn.lastError && (() => {
+                          const isLong = conn.lastError.length > 120;
+                          const isExpanded = Boolean(expandedErrorIds[conn.id]);
+                          return (
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--status-err)',
+                                maxWidth: isExpanded ? 420 : 280,
+                                marginTop: 3,
+                                wordBreak: 'break-word',
+                                lineHeight: 1.4,
+                              }}
+                              title={conn.lastError}
+                            >
+                              {isExpanded || !isLong ? conn.lastError : `${conn.lastError.slice(0, 120)}…`}
+                              {isLong && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedErrorIds((prev) => ({ ...prev, [conn.id]: !prev[conn.id] }))
+                                  }
+                                  style={{
+                                    marginLeft: 6,
+                                    padding: 0,
+                                    border: 'none',
+                                    background: 'none',
+                                    color: 'var(--ink-secondary)',
+                                    textDecoration: 'underline',
+                                    fontSize: 10.5,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {isExpanded ? 'Less' : 'Full error'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="num mono">{formatNumber(conn.rowCount)}</td>
                       <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
