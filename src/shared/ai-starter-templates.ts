@@ -642,7 +642,10 @@ table.data-table tbody tr.selected { background: color-mix(in srgb, var(--accent
     pinterest_ads: 'Pinterest Ads', snapchat_ads: 'Snapchat Ads',
     reddit_ads: 'Reddit Ads', amazon_ads: 'Amazon Ads', amazon_dsp: 'Amazon DSP',
     apple_ads: 'Apple Ads', adroll: 'AdRoll', stackadapt: 'StackAdapt',
-    chatgpt_ads: 'ChatGPT Ads', sfmc: 'SFMC'
+    chatgpt_ads: 'ChatGPT Ads', sfmc: 'SFMC', siteimprove: 'Siteimprove',
+    google_sheets_source: 'Sheets / Offline', dv360: 'Google DV360',
+    the_trade_desk: 'The Trade Desk', tiktok_organic: 'TikTok Organic',
+    invoca: 'Invoca', calltrackingmetrics: 'CallTrackingMetrics'
   };
 
   var state = {

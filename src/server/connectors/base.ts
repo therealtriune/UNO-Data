@@ -457,6 +457,54 @@ const DEMO_BLUEPRINTS: Record<ConnectorId, { accountId: string; accountName: str
       { id: 'gpt_cmp_2', name: 'ChatGPT Sponsored — Product Comparison', adgroup: 'Category Research Prompts', ad: 'Sponsored_Offer_Compare', channel: 'AI Ads', dailySpend: 140, ctr: 0.031, cpc: 1.42, cvr: 0.054, aov: 162 },
     ],
   },
+  google_sheets_source: {
+    accountId: 'sheet_offline_media_2026',
+    accountName: 'Offline Media & Custom KPIs (Google Sheets)',
+    campaigns: [
+      { id: 'off_tv_1', name: 'Regional Broadcast TV — Prime Time', adgroup: 'DMA Broadcast', ad: '30s_Brand_Anthem', channel: 'TV', dailySpend: 680, ctr: 0.002, cpc: 4.5, cvr: 0.09, aov: 290, leadsRatio: 0.6 },
+      { id: 'off_ooh_2', name: 'Metro Billboards & Transit OOH', adgroup: 'Freeway Digital Boards', ad: 'OOH_Board_Creative_A', channel: 'OOH', dailySpend: 390, ctr: 0.0018, cpc: 3.8, cvr: 0.06, aov: 260, leadsRatio: 0.45 },
+      { id: 'off_radio_3', name: 'Drive-Time Radio & Podcast Reads', adgroup: 'Morning Commute', ad: 'Host_Read_60s', channel: 'Radio', dailySpend: 210, ctr: 0.004, cpc: 2.9, cvr: 0.08, aov: 240, leadsRatio: 0.7 },
+    ],
+  },
+  dv360: {
+    accountId: 'dv360_adv_742019',
+    accountName: 'UNO Enterprise Programmatic (DV360)',
+    campaigns: [
+      { id: 'dv360_ctv_1', name: 'DV360 CTV — Connected TV Reach', adgroup: 'YouTube TV & Hulu PMP', ad: 'CTV_Brand_30s', channel: 'Programmatic DSP', dailySpend: 410, ctr: 0.0034, cpc: 2.4, cvr: 0.036, aov: 275 },
+      { id: 'dv360_disp_2', name: 'DV360 Open Exchange — In-Market Display', adgroup: 'Custom Affinity Segments', ad: 'HTML5_300x250', channel: 'Programmatic DSP', dailySpend: 230, ctr: 0.0065, cpc: 1.35, cvr: 0.052, aov: 215 },
+    ],
+  },
+  the_trade_desk: {
+    accountId: 'ttd_adv_9012x',
+    accountName: 'UNO Enterprise CTV & Audio (The Trade Desk)',
+    campaigns: [
+      { id: 'ttd_ctv_1', name: 'TTD CTV — Premium Streaming Deals', adgroup: 'UID2 Household Reach', ad: 'Streaming_Spot_30s', channel: 'Programmatic DSP', dailySpend: 495, ctr: 0.0031, cpc: 2.55, cvr: 0.038, aov: 310 },
+      { id: 'ttd_audio_2', name: 'TTD Digital Audio & Native Retargeting', adgroup: 'Spotify & Open Web', ad: 'Audio_Companion_30s', channel: 'Programmatic DSP', dailySpend: 185, ctr: 0.0072, cpc: 1.28, cvr: 0.058, aov: 225 },
+    ],
+  },
+  tiktok_organic: {
+    accountId: 'tt_org_uno_01',
+    accountName: '@unomarketing (TikTok Organic)',
+    campaigns: [
+      { id: 'tt_org_vid', name: 'TikTok Organic Profile Videos', adgroup: 'Short-Form Video Feed', ad: '', channel: 'Organic Social', dailySpend: 0, ctr: 0.048, cpc: 0, cvr: 0, aov: 0, sessionsBase: 6200 },
+    ],
+  },
+  invoca: {
+    accountId: 'inv_net_4402',
+    accountName: 'UNO Enterprise Call Attribution (Invoca)',
+    campaigns: [
+      { id: 'inv_search_1', name: 'Paid Search — Inbound Appointment Calls', adgroup: 'Google Ads Call Extensions', ad: 'Phone Call', channel: 'Call Tracking', dailySpend: 0, ctr: 0.86, cpc: 0, cvr: 0.52, aov: 420, sessionsBase: 32 },
+      { id: 'inv_offline_2', name: 'Direct & TV Response Toll-Free Lines', adgroup: 'Regional TV & Direct', ad: 'Phone Call', channel: 'Call Tracking', dailySpend: 0, ctr: 0.81, cpc: 0, cvr: 0.46, aov: 380, sessionsBase: 19 },
+    ],
+  },
+  calltrackingmetrics: {
+    accountId: 'ctm_acct_8821',
+    accountName: 'UNO Clinic Lines (CallTrackingMetrics)',
+    campaigns: [
+      { id: 'ctm_google_1', name: 'Google Search — Dynamic Number Insertion', adgroup: 'Google Organic & Paid', ad: 'Phone Call', channel: 'Call Tracking', dailySpend: 0, ctr: 0.84, cpc: 0, cvr: 0.48, aov: 360, sessionsBase: 26 },
+      { id: 'ctm_gbp_2', name: 'Local Maps & Directory Call Lines', adgroup: 'Google Business Profile', ad: 'Phone Call', channel: 'Call Tracking', dailySpend: 0, ctr: 0.79, cpc: 0, cvr: 0.44, aov: 310, sessionsBase: 15 },
+    ],
+  },
 };
 
 export function generateDemoMetrics(
@@ -660,13 +708,17 @@ export function generateDemoMetrics(
           leads: 0,
           raw: { demo: true },
         });
-      } else if (connection.connectorId === 'callrail') {
+      } else if (
+        connection.connectorId === 'callrail' ||
+        connection.connectorId === 'invoca' ||
+        connection.connectorId === 'calltrackingmetrics'
+      ) {
         const totalCalls = Math.max(2, Math.round((cmp.sessionsBase || 18) * weekdayFactor * variance));
         const answeredCalls = Math.max(1, Math.round(totalCalls * (cmp.ctr || 0.8)));
         const qualifiedCalls = Math.max(1, Math.round(answeredCalls * (cmp.cvr || 0.45) * qualityVar));
         const revenue = Number((qualifiedCalls * (cmp.aov || 340) * (0.9 + r1 * 0.2)).toFixed(2));
         rows.push({
-          source: 'callrail',
+          source: connection.connectorId,
           connectionId: connection.id,
           accountId: connection.accountId || blueprint.accountId,
           accountName: connection.accountName || blueprint.accountName,
@@ -679,16 +731,55 @@ export function generateDemoMetrics(
           adName: cmp.ad,
           channel: 'Call Tracking',
           currency: connection.currency || 'USD',
-          impressions: 0,
+          impressions: totalCalls,
           clicks: answeredCalls,
           spend: 0,
           conversions: qualifiedCalls,
           revenue,
-          sessions: 0,
-          users: totalCalls,
-          pageviews: 0,
+          sessions: Math.max(1, Math.round(totalCalls * 0.78)),
+          users: Math.max(1, Math.round(totalCalls * 0.78)),
+          pageviews: Math.round(totalCalls * (145 + r2 * 60)),
+          engagements: answeredCalls,
           leads: totalCalls,
           raw: { demo: true, totalCalls, answeredCalls, qualifiedCalls },
+        });
+      } else if (connection.connectorId === 'tiktok_organic') {
+        const views = Math.max(250, Math.round((cmp.sessionsBase || 5500) * weekdayFactor * variance));
+        const likes = Math.max(10, Math.round(views * (0.055 + r1 * 0.024)));
+        const comments = Math.max(1, Math.round(likes * (0.08 + r2 * 0.05)));
+        const shares = Math.max(2, Math.round(likes * (0.12 + r1 * 0.06)));
+        const follows = Math.max(1, Math.round(views * (0.005 + r2 * 0.003)));
+        rows.push({
+          source: 'tiktok_organic',
+          connectionId: connection.id,
+          accountId: connection.accountId || blueprint.accountId,
+          accountName: connection.accountName || blueprint.accountName,
+          date,
+          campaignId: cmp.id,
+          campaign: cmp.name,
+          adgroupId: `${cmp.id}_ag`,
+          adgroupName: cmp.adgroup,
+          adId: '',
+          adName: '',
+          channel: 'Organic Social',
+          currency: connection.currency || 'USD',
+          impressions: views,
+          clicks: 0,
+          spend: 0,
+          engagements: likes + comments + shares,
+          reactions: likes,
+          comments,
+          shares,
+          follows,
+          videoViews: views,
+          videoThruplays: views,
+          conversions: 0,
+          revenue: 0,
+          sessions: 0,
+          users: 0,
+          pageviews: views,
+          leads: 0,
+          raw: { demo: true, views, likes, comments, shares },
         });
       } else if (connection.connectorId === 'google_business_profile') {
         const impressions = Math.max(100, Math.round((cmp.sessionsBase || 2000) * weekdayFactor * variance));
@@ -1101,6 +1192,48 @@ export function generateDemoBreakdowns(
             campaignId: `${connection.connectorId}_demo_content_agg`, campaign: p.fmt, currency,
             impressions: p.views, reach: Math.round(p.views * 0.86), videoViews: p.views,
             engagements: likes + comments + shares, reactions: likes, comments, shares, clicks: likes + comments + shares,
+          });
+        }
+      }
+    } else if (connection.connectorId === 'tiktok_organic') {
+      if (date === dates[dates.length - 1]) {
+        const sampleVideos = [
+          {
+            id: 'tt_demo_vid_1',
+            title: '3 Marketing Attribution Myths Debunked in 45s',
+            url: 'https://www.tiktok.com/@unomarketing/video/7400000000000000001',
+            views: 68400,
+          },
+          {
+            id: 'tt_demo_vid_2',
+            title: 'Behind the Scenes: Media Mix Modeling Live',
+            url: 'https://www.tiktok.com/@unomarketing/video/7400000000000000002',
+            views: 41200,
+          },
+        ];
+        for (const v of sampleVideos) {
+          const likes = Math.round(v.views * 0.062);
+          const comments = Math.round(v.views * 0.008);
+          const shares = Math.round(v.views * 0.014);
+          rows.push({
+            source: 'tiktok_organic',
+            connectionId: connection.id,
+            accountId,
+            accountName,
+            date,
+            breakdownType: 'content',
+            dimension1: v.title,
+            dimension2: v.url,
+            campaignId: v.id,
+            campaign: 'TikTok Video',
+            currency,
+            impressions: v.views,
+            videoViews: v.views,
+            engagements: likes + comments + shares,
+            reactions: likes,
+            comments,
+            shares,
+            clicks: likes + comments + shares,
           });
         }
       }

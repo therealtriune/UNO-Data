@@ -127,6 +127,8 @@ export function createConnectionsRouter(
             creds.customerId ||
             creds.propertyId ||
             creds.advertiserId ||
+            creds.spreadsheetId ||
+            creds.networkId ||
             creds.shopDomain ||
             rawStoreHost ||
             ''
@@ -146,13 +148,15 @@ export function createConnectionsRouter(
         includeBreakdowns:
           data.includeBreakdowns !== undefined
             ? data.includeBreakdowns
-            : data.connectorId === 'google_search_console' || data.connectorId === 'siteimprove',
+            : data.connectorId === 'google_search_console' ||
+              data.connectorId === 'siteimprove' ||
+              data.connectorId === 'tiktok_organic',
         currency: data.currency || 'USD',
         lookbackDays: data.lookbackDays ?? def.defaultLookbackDays,
         credentials: creds,
       });
 
-      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 / GSC Service Account / Siteimprove / SFMC)
+      // If no account/property ID was provided, attempt automatic discovery (e.g. GA4 / GSC Service Account / Siteimprove / SFMC / CTM / Sheets)
       if (!derivedAccountId && data.authMode === 'token') {
         const adapter = getConnectorAdapter(data.connectorId);
         if (adapter.discoverAccounts) {
@@ -165,6 +169,12 @@ export function createConnectionsRouter(
                   ? { propertyId: first.id }
                   : data.connectorId === 'google_search_console'
                   ? { siteUrl: first.id }
+                  : data.connectorId === 'google_sheets_source'
+                  ? { spreadsheetId: first.id }
+                  : data.connectorId === 'dv360' || data.connectorId === 'the_trade_desk'
+                  ? { advertiserId: first.id }
+                  : data.connectorId === 'invoca'
+                  ? { networkId: first.id }
                   : data.connectorId === 'siteimprove'
                   ? { siteId: first.id }
                   : data.connectorId === 'sfmc'
@@ -353,6 +363,9 @@ export function createConnectionsRouter(
       if (accountId !== undefined) {
         if (conn.connectorId === 'ga4') credPatch.propertyId = accountId.replace(/^properties\//, '');
         else if (conn.connectorId === 'google_search_console') credPatch.siteUrl = accountId;
+        else if (conn.connectorId === 'google_sheets_source') credPatch.spreadsheetId = accountId;
+        else if (conn.connectorId === 'dv360' || conn.connectorId === 'the_trade_desk') credPatch.advertiserId = accountId;
+        else if (conn.connectorId === 'invoca') credPatch.networkId = accountId;
         else if (conn.connectorId === 'siteimprove') credPatch.siteId = accountId;
         else if (conn.connectorId === 'sfmc') credPatch.businessUnitMid = accountId;
         else if (conn.connectorId === 'google_business_profile') credPatch.locationId = accountId.replace(/^locations\//, '');
@@ -443,6 +456,9 @@ export function createConnectionsRouter(
       const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
       if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
       else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
+      else if (sourceConn.connectorId === 'google_sheets_source') nextCreds.spreadsheetId = rawAccountId;
+      else if (sourceConn.connectorId === 'dv360' || sourceConn.connectorId === 'the_trade_desk') nextCreds.advertiserId = rawAccountId;
+      else if (sourceConn.connectorId === 'invoca') nextCreds.networkId = rawAccountId;
       else if (sourceConn.connectorId === 'siteimprove') nextCreds.siteId = rawAccountId;
       else if (sourceConn.connectorId === 'sfmc') nextCreds.businessUnitMid = rawAccountId;
       else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');
@@ -534,6 +550,9 @@ export function createConnectionsRouter(
         const nextCreds: Record<string, unknown> = { ...sourceConn.credentials };
         if (sourceConn.connectorId === 'ga4') nextCreds.propertyId = rawAccountId;
         else if (sourceConn.connectorId === 'google_search_console') nextCreds.siteUrl = rawAccountId;
+        else if (sourceConn.connectorId === 'google_sheets_source') nextCreds.spreadsheetId = rawAccountId;
+        else if (sourceConn.connectorId === 'dv360' || sourceConn.connectorId === 'the_trade_desk') nextCreds.advertiserId = rawAccountId;
+        else if (sourceConn.connectorId === 'invoca') nextCreds.networkId = rawAccountId;
         else if (sourceConn.connectorId === 'siteimprove') nextCreds.siteId = rawAccountId;
         else if (sourceConn.connectorId === 'sfmc') nextCreds.businessUnitMid = rawAccountId;
         else if (sourceConn.connectorId === 'google_business_profile') nextCreds.locationId = rawAccountId.replace(/^locations\//, '');

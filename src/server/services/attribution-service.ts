@@ -30,6 +30,9 @@ export const PAID_MEDIA_SOURCES: readonly ConnectorId[] = [
   'adroll',
   'stackadapt',
   'chatgpt_ads',
+  'google_sheets_source',
+  'dv360',
+  'the_trade_desk',
 ];
 
 export const COMMERCE_SOURCES: readonly ConnectorId[] = ['shopify', 'woocommerce', 'stripe'];
@@ -49,6 +52,9 @@ export const CONNECTOR_TO_CHANNEL: Record<string, string> = {
   adroll: 'AdRoll',
   stackadapt: 'StackAdapt',
   chatgpt_ads: 'ChatGPT Ads',
+  google_sheets_source: 'Offline & Sheets',
+  dv360: 'Google DV360',
+  the_trade_desk: 'The Trade Desk',
 };
 
 const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
@@ -66,6 +72,9 @@ const CHANNEL_TO_CONNECTOR: Record<string, ConnectorId> = {
   AdRoll: 'adroll',
   StackAdapt: 'stackadapt',
   'ChatGPT Ads': 'chatgpt_ads',
+  'Offline & Sheets': 'google_sheets_source',
+  'Google DV360': 'dv360',
+  'The Trade Desk': 'the_trade_desk',
 };
 
 function safeDiv(num: number, den: number, multiplier = 1, digits = 2): number {

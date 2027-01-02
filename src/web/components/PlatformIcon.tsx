@@ -304,6 +304,64 @@ export const PlatformIcon: React.FC<Props> = ({ connectorId, size = 32 }) => {
             />
           </svg>
         );
+      case 'google_sheets_source':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4.5" y="3.5" width="15" height="17" rx="2.2" stroke="currentColor" strokeWidth="1.9" />
+            <path d="M4.5 9.5H19.5M4.5 14.5H19.5M10.5 9.5V20.5" stroke="currentColor" strokeWidth="1.7" />
+          </svg>
+        );
+      case 'dv360':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6.5 6.2L18.2 12L6.5 17.8V6.2Z" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round" />
+            <circle cx="6.5" cy="6.2" r="1.8" fill="currentColor" />
+            <circle cx="6.5" cy="17.8" r="1.8" fill="currentColor" />
+          </svg>
+        );
+      case 'the_trade_desk':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.9" />
+            <path d="M8.2 9.2H15.8M12 9.2V16.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+          </svg>
+        );
+      case 'tiktok_organic':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M14.2 5.2V14.4C14.2 16.5 12.5 18.2 10.4 18.2C8.3 18.2 6.6 16.5 6.6 14.4C6.6 12.3 8.3 10.6 10.4 10.6C10.9 10.6 11.4 10.7 11.8 10.9"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+            />
+            <path d="M14.2 5.2C15 7.2 16.6 8.4 18.6 8.6" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+          </svg>
+        );
+      case 'invoca':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M7.2 5.5H10L11.4 9.2L9.5 10.5C10.4 12.3 11.7 13.6 13.5 14.5L14.8 12.6L18.5 14V16.8C18.5 17.8 17.7 18.5 16.7 18.5C10.8 18.2 5.8 13.2 5.5 7.3C5.5 6.3 6.2 5.5 7.2 5.5Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            />
+            <path d="M14.5 5.5C16.7 6 18 7.3 18.5 9.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        );
+      case 'calltrackingmetrics':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M7 6.2H9.6L10.8 9.6L9.1 10.8C9.9 12.4 11.1 13.6 12.7 14.4L13.9 12.7L17.3 13.9V16.5C17.3 17.4 16.6 18 15.7 18C10.4 17.7 6.2 13.5 6 8.2C6 7.1 6.4 6.2 7 6.2Z"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <path d="M13.5 9.5V6.5M16 9.5V5M18.5 9.5V7.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        );
       default:
         return <span style={{ fontWeight: 700, fontSize: Math.max(10, Math.round(size * 0.34)) }}>{(def?.shortName || connectorId).slice(0, 2).toUpperCase()}</span>;
     }

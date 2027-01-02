@@ -141,6 +141,12 @@ export function resolveAttributedChannel(input: {
   if (/(chatgpt|openai)/i.test(src)) {
     return isPaidMedium || src === 'chatgpt_ads' ? 'ChatGPT Ads' : 'Referral';
   }
+  if (/(dv360|dbm|doubleclick)/i.test(src)) {
+    return isPaidMedium || src === 'dv360' ? 'Google DV360' : 'Referral';
+  }
+  if (/(tradedesk|thetradedesk|the_trade_desk|\bttd\b)/i.test(src)) {
+    return isPaidMedium || src === 'ttd' || src === 'the_trade_desk' ? 'The Trade Desk' : 'Referral';
+  }
   if (/(klaviyo|mailchimp|email|newsletter|sms|attentive|postscript)/i.test(src) || /(email|sms)/i.test(med)) {
     return 'Email & SMS';
   }

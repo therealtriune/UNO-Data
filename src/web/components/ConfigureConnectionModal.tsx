@@ -69,6 +69,18 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'SFMC Business Unit MID'
       : connection.connectorId === 'chatgpt_ads'
       ? 'ChatGPT Ad Account ID'
+      : connection.connectorId === 'google_sheets_source'
+      ? 'Google Spreadsheet ID or URL'
+      : connection.connectorId === 'dv360'
+      ? 'DV360 Advertiser ID'
+      : connection.connectorId === 'the_trade_desk'
+      ? 'The Trade Desk Advertiser ID'
+      : connection.connectorId === 'tiktok_organic'
+      ? 'TikTok Account Open ID'
+      : connection.connectorId === 'invoca'
+      ? 'Invoca Network ID'
+      : connection.connectorId === 'calltrackingmetrics'
+      ? 'CallTrackingMetrics Account ID'
       : 'Account / Property ID';
 
   const idPlaceholder =
@@ -90,6 +102,18 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
       ? 'e.g. 514001234 (Business Unit MID)'
       : connection.connectorId === 'chatgpt_ads'
       ? 'e.g. adacct_123456789 (auto-discovered from your API key)'
+      : connection.connectorId === 'google_sheets_source'
+      ? 'e.g. 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'
+      : connection.connectorId === 'dv360'
+      ? 'e.g. 123456789 (DV360 Advertiser ID)'
+      : connection.connectorId === 'the_trade_desk'
+      ? 'e.g. abc1234 (TTD Advertiser ID)'
+      : connection.connectorId === 'tiktok_organic'
+      ? 'Auto-discovered from TikTok OAuth'
+      : connection.connectorId === 'invoca'
+      ? 'e.g. 1234 (Invoca Network ID)'
+      : connection.connectorId === 'calltrackingmetrics'
+      ? 'e.g. 123456 (or pick a discovered CTM account above)'
       : 'Account ID';
 
   const runDiscovery = async () => {

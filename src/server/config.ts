@@ -36,6 +36,7 @@ export interface AppConfig {
     googleAuth?: { clientId?: string; clientSecret?: string };
     microsoftAds: { clientId?: string; clientSecret?: string; developerToken?: string };
     tiktok: { appId?: string; appSecret?: string };
+    tiktokOrganic?: { clientKey?: string; clientSecret?: string };
     linkedin: { clientId?: string; clientSecret?: string };
     linkedinOrganic: { clientId?: string; clientSecret?: string };
     shopify: { clientId?: string; clientSecret?: string };
@@ -111,6 +112,10 @@ export function loadConfig(): AppConfig {
         appId: process.env.TIKTOK_APP_ID?.trim(),
         appSecret: process.env.TIKTOK_APP_SECRET?.trim(),
       },
+      tiktokOrganic: {
+        clientKey: (process.env.TIKTOK_ORGANIC_CLIENT_KEY || process.env.TIKTOK_CLIENT_KEY)?.trim(),
+        clientSecret: (process.env.TIKTOK_ORGANIC_CLIENT_SECRET || process.env.TIKTOK_CLIENT_SECRET)?.trim(),
+      },
       linkedin: {
         clientId: process.env.LINKEDIN_CLIENT_ID?.trim(),
         clientSecret: process.env.LINKEDIN_CLIENT_SECRET?.trim(),
@@ -166,6 +171,8 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'google_search_console':
     case 'google_business_profile':
     case 'youtube_analytics':
+    case 'google_sheets_source':
+    case 'dv360':
       return Boolean(config.oauth.google.clientId && config.oauth.google.clientSecret);
     case 'microsoft_ads':
       return Boolean(
@@ -175,6 +182,8 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
       );
     case 'tiktok_ads':
       return Boolean(config.oauth.tiktok.appId && config.oauth.tiktok.appSecret);
+    case 'tiktok_organic':
+      return Boolean(config.oauth.tiktokOrganic?.clientKey && config.oauth.tiktokOrganic?.clientSecret);
     case 'linkedin_ads':
       return Boolean(config.oauth.linkedin.clientId && config.oauth.linkedin.clientSecret);
     case 'linkedin_organic':
@@ -202,11 +211,14 @@ export function isOAuthConfigured(config: AppConfig, connectorId: ConnectorId): 
     case 'apple_ads':
     case 'stackadapt':
     case 'chatgpt_ads':
+    case 'the_trade_desk':
     case 'woocommerce':
     case 'stripe':
     case 'klaviyo':
     case 'mailchimp':
     case 'callrail':
+    case 'invoca':
+    case 'calltrackingmetrics':
     case 'siteimprove':
     case 'sfmc':
       return false;
@@ -223,6 +235,8 @@ export function getOAuthSetupStatus(config: AppConfig) {
     missingEnvVars: def.oauthEnvVars.filter((v) => {
       if (v === 'META_CLIENT_ID') return !config.oauth.meta.clientId;
       if (v === 'META_CLIENT_SECRET') return !config.oauth.meta.clientSecret;
+      if (v === 'TIKTOK_ORGANIC_CLIENT_KEY') return !config.oauth.tiktokOrganic?.clientKey;
+      if (v === 'TIKTOK_ORGANIC_CLIENT_SECRET') return !config.oauth.tiktokOrganic?.clientSecret;
       if (v === 'LINKEDIN_ORGANIC_CLIENT_ID') {
         return !(config.oauth.linkedinOrganic.clientId || config.oauth.linkedin.clientId);
       }

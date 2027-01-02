@@ -27,6 +27,12 @@ import { appleAdsConnector } from './apple-ads.js';
 import { adrollConnector } from './adroll.js';
 import { stackadaptConnector } from './stackadapt.js';
 import { chatgptAdsConnector } from './chatgpt-ads.js';
+import { googleSheetsSourceConnector } from './google-sheets-source.js';
+import { dv360Connector } from './dv360.js';
+import { theTradeDeskConnector } from './the-trade-desk.js';
+import { tiktokOrganicConnector } from './tiktok-organic.js';
+import { invocaConnector } from './invoca.js';
+import { calltrackingmetricsConnector } from './calltrackingmetrics.js';
 import { hubspotConnector } from './hubspot.js';
 import { salesforceConnector } from './salesforce.js';
 import { sfmcConnector } from './sfmc.js';
@@ -41,6 +47,7 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   google_business_profile: googleBusinessProfileConnector,
   youtube_analytics: youtubeAnalyticsConnector,
   tiktok_ads: tiktokAdsConnector,
+  tiktok_organic: tiktokOrganicConnector,
   linkedin_ads: linkedinAdsConnector,
   linkedin_organic: linkedinOrganicConnector,
   pinterest_ads: pinterestAdsConnector,
@@ -52,12 +59,17 @@ export const CONNECTOR_REGISTRY: Record<ConnectorId, ConnectorAdapter> = {
   adroll: adrollConnector,
   stackadapt: stackadaptConnector,
   chatgpt_ads: chatgptAdsConnector,
+  google_sheets_source: googleSheetsSourceConnector,
+  dv360: dv360Connector,
+  the_trade_desk: theTradeDeskConnector,
   shopify: shopifyConnector,
   woocommerce: woocommerceConnector,
   stripe: stripeConnector,
   klaviyo: klaviyoConnector,
   mailchimp: mailchimpConnector,
   callrail: callrailConnector,
+  invoca: invocaConnector,
+  calltrackingmetrics: calltrackingmetricsConnector,
   siteimprove: siteimproveConnector,
   hubspot: hubspotConnector,
   salesforce: salesforceConnector,
