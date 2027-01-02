@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { History, Plus, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, Check, History, Plus, RefreshCw, X } from 'lucide-react';
 import { CONNECTOR_DEFINITIONS } from '../../shared/connectors';
 import type { ConnectionSummary } from '../../shared/types';
 import { api } from '../api';
+import { PlatformIcon } from './PlatformIcon';
 
 interface Props {
   connection: ConnectionSummary;
@@ -45,6 +46,14 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
   const [backfillingDays, setBackfillingDays] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, saving]);
 
   const unconnectedAccounts = accounts.filter((a) => !addedIds.includes(a.id));
 
@@ -241,29 +250,59 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
     await persistChanges(false);
   };
 
+  const authModeLabel =
+    connection.authMode === 'oauth'
+      ? 'OAuth 2.0'
+      : connection.authMode === 'demo'
+      ? 'Sandbox Demo'
+      : 'API Credentials';
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div
+        className="modal-dialog lux-config-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Configure ${def.name}`}
+      >
         <div className="modal-header">
-          <h2>Configure {def.name}</h2>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+          <div className="flex-row" style={{ gap: 13, minWidth: 0 }}>
+            <span className="lux-platform-tile">
+              <PlatformIcon connectorId={connection.connectorId} size={26} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div className="lux-modal-title-row">
+                <h2>Configure {def.name}</h2>
+                <span className="lux-status-pill is-neutral">{authModeLabel}</span>
+              </div>
+              <p className="lux-modal-subtitle" title={connection.name}>
+                {connection.accountName || connection.name}
+              </p>
+            </div>
+          </div>
+          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
 
-        <form id="configure-conn-form" onSubmit={handleSave} className="modal-body">
+        <form id="configure-conn-form" onSubmit={handleSave} className="modal-body" style={{ gap: 16 }}>
           {error && (
-            <div className="badge badge-err" style={{ borderRadius: 8, padding: '10px 12px', whiteSpace: 'normal' }}>
-              {error}
+            <div className="lux-callout is-err" role="alert">
+              <AlertCircle size={15} className="lux-callout-icon" />
+              <div>{error}</div>
             </div>
           )}
 
           {connection.authMode !== 'demo' && (
-            <div className="field-group">
-              <div className="flex-between" style={{ flexWrap: 'wrap' }}>
-                <label className="field-label">
-                  Discovered Accounts / Properties ({accounts.length})
-                </label>
+            <div className="lux-account-picker">
+              <div className="lux-account-picker-hd">
+                <div className="flex-row" style={{ gap: 7 }}>
+                  <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink-primary)' }}>
+                    Discovered Accounts
+                  </span>
+                  <span className="lux-count-pill">{accounts.length}</span>
+                </div>
                 <div className="flex-row" style={{ gap: 6 }}>
                   {unconnectedAccounts.length > 0 && (
                     <button
@@ -278,7 +317,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                   )}
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-secondary btn-sm"
                     onClick={() => void runDiscovery()}
                     disabled={discovering}
                   >
@@ -289,47 +328,38 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
               </div>
 
               {accounts.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                <div className="lux-account-picker-list">
                   {accounts.map((acc) => {
                     const isCurrent = acc.id === connection.accountId;
                     const isSelected = accountId === acc.id;
                     const isAlreadyAdded = addedIds.includes(acc.id);
                     return (
-                      <div
-                        key={acc.id}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: 8,
-                          border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                          background: isSelected ? 'var(--accent-primary-soft)' : 'var(--bg-surface)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 10,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handlePickAccount(acc)}
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            padding: 0,
-                            flex: 1,
-                          }}
-                        >
-                          <div style={{ fontWeight: 600, fontSize: 13 }}>{acc.name}</div>
-                          <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                            {acc.id}
-                            {acc.extra ? ` · ${acc.extra}` : ''}
+                      <div key={acc.id} className={`lux-account-row ${isSelected ? 'is-selected' : ''}`}>
+                        <button type="button" className="lux-account-pick-btn" onClick={() => handlePickAccount(acc)}>
+                          <span className="lux-account-radio">{isSelected && <Check size={10} strokeWidth={3} />}</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontWeight: 600,
+                                fontSize: 13,
+                                color: 'var(--ink-primary)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {acc.name}
+                            </div>
+                            <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                              {acc.id}
+                              {acc.extra ? ` · ${acc.extra}` : ''}
+                            </div>
                           </div>
                         </button>
                         {isCurrent ? (
-                          <span className="badge badge-coral">Current</span>
+                          <span className="lux-status-pill is-ready">Current</span>
                         ) : isAlreadyAdded ? (
-                          <span className="badge badge-ok">Connected</span>
+                          <span className="lux-status-pill is-neutral">Connected</span>
                         ) : (
                           <button
                             type="button"
@@ -339,7 +369,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                             title="Add as a separate new connection using this same login"
                           >
                             <Plus size={12} />
-                            {cloningId === acc.id ? 'Adding…' : 'Add New'}
+                            {cloningId === acc.id ? 'Adding…' : 'Add'}
                           </button>
                         )}
                       </div>
@@ -347,24 +377,18 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                   })}
                 </div>
               ) : (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    background: 'var(--bg-subtle)',
-                    fontSize: 12,
-                    color: 'var(--ink-secondary)',
-                  }}
-                >
+                <div style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--ink-muted)' }}>
                   {discovering
-                    ? 'Fetching accounts from your connected OAuth token…'
+                    ? 'Scanning accessible accounts from your connected credentials…'
                     : discoverError
                     ? `Auto-discovery unavailable (${discoverError.slice(0, 140)}). You can enter the ID manually below.`
-                    : 'No properties returned automatically — enter the numeric ID manually below.'}
+                    : 'No properties returned automatically — enter the account ID manually below.'}
                 </div>
               )}
             </div>
           )}
+
+          <div className="lux-section-label">Account Identity</div>
 
           <div className="field-group">
             <label className="field-label">{idLabel} *</label>
@@ -377,7 +401,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
             />
             {connection.connectorId === 'ga4' && (
               <span className="field-help">
-                In Google Analytics → Admin → Property Settings → Property details (top right, numeric ID like 391044821).
+                In Google Analytics → Admin → Property Settings → Property details (top right, numeric ID like
+                391044821).
               </span>
             )}
           </div>
@@ -412,6 +437,8 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
             </div>
           </div>
 
+          <div className="lux-section-label">Sync &amp; Attribution</div>
+
           <div className="grid-form-2">
             <div className="field-group">
               <label className="field-label">Client / Workspace Tag (Optional)</label>
@@ -427,7 +454,9 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                   <option key={c} value={c} />
                 ))}
               </datalist>
-              <span className="field-help">Group connected channels into one UNO Data client filter and client_name column.</span>
+              <span className="field-help">
+                Group connected channels into one client filter and <code>client_name</code> column.
+              </span>
             </div>
             <div className="field-group">
               <label className="field-label">Default Sync Lookback (Days)</label>
@@ -444,30 +473,10 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
           </div>
 
           {def.supportsBreakdowns && (
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: 10,
-                padding: '10px 12px',
-                borderRadius: 10,
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-subtle)',
-                cursor: 'pointer',
-                fontSize: 12.5,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={includeBreakdowns}
-                onChange={(e) => setIncludeBreakdowns(e.target.checked)}
-                style={{ marginTop: 2 }}
-              />
-              <div>
-                <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>
-                  Include Granular Breakdowns
-                </div>
-                <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+            <label className="lux-toggle-card">
+              <div style={{ minWidth: 0 }}>
+                <div className="lux-toggle-card-title">Include Granular Breakdowns</div>
+                <div className="lux-toggle-card-desc">
                   Sync{' '}
                   {(def.supportedBreakdownTypes || [])
                     .map((t) =>
@@ -481,17 +490,26 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
                     )
                     .join(' · ')}{' '}
                   into <span className="mono">uno_looker_breakdowns</span> &amp;{' '}
-                  <span className="mono">/api/v1/breakdowns</span> (click <strong>Save &amp; Sync Now</strong> to pull immediately).
+                  <span className="mono">/api/v1/breakdowns</span>.
                 </div>
               </div>
+              <span className="lux-switch" style={{ marginTop: 2 }}>
+                <input
+                  type="checkbox"
+                  className="lux-switch-input"
+                  checked={includeBreakdowns}
+                  onChange={(e) => setIncludeBreakdowns(e.target.checked)}
+                />
+                <span className="lux-switch-track" />
+              </span>
             </label>
           )}
 
           {connection.accountId && (
-            <div className="backfill-box">
+            <div className="lux-backfill-card">
               <div className="flex-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <div className="flex-row" style={{ gap: 6, fontWeight: 600, fontSize: 12.5 }}>
-                  <History size={14} style={{ color: 'var(--teal)' }} />
+                <div className="flex-row" style={{ gap: 7, fontWeight: 600, fontSize: 12.5, color: 'var(--ink-primary)' }}>
+                  <History size={14} style={{ color: '#0F766E' }} />
                   One-Time Historical Backfill
                 </div>
                 <div className="flex-row" style={{ gap: 6 }}>
@@ -516,7 +534,7 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
         </form>
 
         <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={onClose} style={{ marginRight: 'auto' }}>
             Cancel
           </button>
           <button type="submit" form="configure-conn-form" className="btn btn-secondary" disabled={saving}>
@@ -535,4 +553,5 @@ export const ConfigureConnectionModal: React.FC<Props> = ({
     </div>
   );
 };
+
 

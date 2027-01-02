@@ -1,6 +1,23 @@
-import React, { useState } from 'react';
-import { Check, Copy, ExternalLink, KeyRound, PlayCircle, ShieldCheck, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  PlayCircle,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { ConnectorDefinition } from '../../shared/connectors';
+import type { ConnectorCategory } from '../../shared/types';
 import { api, type SystemStatus } from '../api';
 import { PlatformIcon } from './PlatformIcon';
 import { ServiceAccountUploadField } from './ServiceAccountUploadField';
@@ -12,9 +29,31 @@ interface Props {
   onConnected: (message: string) => void;
 }
 
+const CATEGORY_LABELS: Record<ConnectorCategory, string> = {
+  paid_media: 'Paid Media',
+  analytics: 'Analytics & Organic',
+  commerce: 'Commerce',
+  crm: 'CRM & Attribution',
+};
+
+function formatBreakdownList(types?: ConnectorDefinition['supportedBreakdownTypes']): string {
+  return (types || [])
+    .map((t) =>
+      t === 'age_gender'
+        ? 'Age & Gender'
+        : t === 'search_term'
+        ? 'Search Terms'
+        : t === 'content'
+        ? 'Posts & Videos'
+        : t.charAt(0).toUpperCase() + t.slice(1)
+    )
+    .join(' · ');
+}
+
 export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose, onConnected }) => {
   const oauthInfo = systemStatus?.oauthProviders.find((p) => p.connectorId === connector.id);
-  const defaultTab = oauthInfo?.configured ? 'oauth' : connector.supportsToken ? 'token' : 'demo';
+  const oauthConfigured = Boolean(oauthInfo?.configured);
+  const defaultTab = oauthConfigured ? 'oauth' : connector.supportsToken ? 'token' : 'demo';
 
   const [tab, setTab] = useState<'oauth' | 'token' | 'demo'>(defaultTab);
   const [name, setName] = useState(`${connector.name} Production`);
@@ -24,15 +63,25 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
   const [oauthSheetUrl, setOauthSheetUrl] = useState('');
   const [oauthSheetRange, setOauthSheetRange] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
-  const [copiedShareEmail, setCopiedShareEmail] = useState(false);
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
+  const [showDevDetails, setShowDevDetails] = useState(!oauthConfigured);
+  const [copiedKey, setCopiedKey] = useState<'redirect' | 'shareEmail' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleCopyShareEmail = async (email: string) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, submitting]);
+
+  const handleCopyText = async (text: string, key: 'redirect' | 'shareEmail') => {
     try {
-      await navigator.clipboard.writeText(email);
-      setCopiedShareEmail(true);
-      setTimeout(() => setCopiedShareEmail(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
     } catch {
       // ignore clipboard error
     }
@@ -107,69 +156,102 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
     }
   };
 
+  const categoryLabel = CATEGORY_LABELS[connector.category] || 'Data Source';
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div
+        className="modal-dialog lux-connect-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Connect ${connector.name}`}
+      >
         <div className="modal-header">
-          <div className="flex-row">
-            <PlatformIcon connectorId={connector.id} size={32} />
-            <div>
-              <h2>Connect {connector.name}</h2>
+          <div className="flex-row" style={{ gap: 13, minWidth: 0 }}>
+            <span className="lux-platform-tile">
+              <PlatformIcon connectorId={connector.id} size={26} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div className="lux-modal-title-row">
+                <h2>Connect {connector.name}</h2>
+                {connector.supportsOAuth && tab === 'oauth' && (
+                  <span className={`lux-status-pill ${oauthConfigured ? 'is-ready' : 'is-warn'}`}>
+                    <span className={`lux-status-dot ${oauthConfigured ? 'ok' : 'warn'}`} />
+                    {oauthConfigured ? 'Ready' : 'Setup required'}
+                  </span>
+                )}
+              </div>
+              <p className="lux-modal-subtitle">
+                {categoryLabel} · {connector.supportsOAuth ? 'OAuth 2.0, API credentials, or Sandbox' : 'API credentials or Sandbox'}
+              </p>
             </div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close modal">
+          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close modal">
             <X size={16} />
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="snippet-tabs" style={{ marginBottom: 4 }}>
+        <div className="modal-body" style={{ gap: 16 }}>
+          <div className="lux-segmented" role="tablist" aria-label="Connection method">
             {connector.supportsOAuth && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={tab === 'oauth'}
                 id="connect-tab-oauth"
-                className={`tab-btn ${tab === 'oauth' ? 'active' : ''}`}
-                onClick={() => setTab('oauth')}
+                className={`lux-segmented-btn ${tab === 'oauth' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setError(null);
+                  setTab('oauth');
+                }}
               >
-                <ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+                <ShieldCheck size={14} />
                 OAuth 2.0
               </button>
             )}
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'token'}
               id="connect-tab-token"
-              className={`tab-btn ${tab === 'token' ? 'active' : ''}`}
-              onClick={() => setTab('token')}
+              className={`lux-segmented-btn ${tab === 'token' ? 'is-active' : ''}`}
+              onClick={() => {
+                setError(null);
+                setTab('token');
+              }}
             >
-              <KeyRound size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
-              API Token / Credentials
+              <KeyRound size={14} />
+              API Credentials
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'demo'}
               id="connect-tab-demo"
-              className={`tab-btn ${tab === 'demo' ? 'active' : ''}`}
-              onClick={() => setTab('demo')}
+              className={`lux-segmented-btn ${tab === 'demo' ? 'is-active' : ''}`}
+              onClick={() => {
+                setError(null);
+                setTab('demo');
+              }}
             >
-              <PlayCircle size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+              <PlayCircle size={14} />
               Sandbox Demo
             </button>
           </div>
 
           {error && (
-            <div className="badge badge-err" style={{ borderRadius: 8, padding: '10px 12px', whiteSpace: 'normal' }}>
-              {error}
+            <div className="lux-callout is-err" role="alert">
+              <AlertCircle size={15} className="lux-callout-icon" />
+              <div>{error}</div>
             </div>
           )}
 
           {tab === 'oauth' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
-                Authorize UNO Data directly with {connector.name} using OAuth 2.0. Tokens are encrypted with AES-256-GCM at rest.
-              </p>
-
               {connector.id === 'shopify' && (
                 <div className="field-group">
-                  <label className="field-label">Shopify Store Domain</label>
+                  <label className="field-label">Shopify Store Domain *</label>
                   <input
                     className="input"
                     placeholder="your-store.myshopify.com"
@@ -180,7 +262,7 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
               )}
 
               {connector.id === 'google_sheets_source' && (
-                <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div className="field-group">
                     <label className="field-label">Google Sheet URL or Spreadsheet ID</label>
                     <input
@@ -190,7 +272,10 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                       onChange={(e) => setOauthSheetUrl(e.target.value)}
                     />
                     <span className="field-help">
-                      Paste the link to the Google Sheet you want to sync (you can also set or change it anytime under Configure). Row 1 headers: <code>date</code>, <code>channel</code>, <code>campaign</code>, <code>spend</code>, <code>impressions</code>, <code>clicks</code>, <code>leads</code>, <code>conversions</code>, <code>revenue</code>.
+                      Paste the spreadsheet link to sync (editable anytime in Configure). Row 1 headers:{' '}
+                      <code>date</code>, <code>channel</code>, <code>campaign</code>, <code>spend</code>,{' '}
+                      <code>impressions</code>, <code>clicks</code>, <code>leads</code>, <code>conversions</code>,{' '}
+                      <code>revenue</code>.
                     </span>
                   </div>
                   <div className="field-group">
@@ -202,171 +287,180 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                       onChange={(e) => setOauthSheetRange(e.target.value)}
                     />
                   </div>
-                </>
+                </div>
               )}
 
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 8,
-                  background: 'var(--bg-subtle)',
-                  fontSize: 12.5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                <div className="flex-between">
-                  <strong>OAuth App Status</strong>
-                  <span className={`badge ${oauthInfo?.configured ? 'badge-ok' : 'badge-warn'}`}>
-                    {oauthInfo?.configured ? 'Ready' : 'Env Vars Needed'}
+              <div className="lux-oauth-card">
+                <div className="lux-oauth-bridge">
+                  <span className="lux-bridge-node is-uno" aria-hidden="true">
+                    U
+                  </span>
+                  <div className="lux-bridge-connector" aria-hidden="true">
+                    <span className="lux-bridge-line" />
+                    <span className="lux-bridge-shield">
+                      <Lock size={11} />
+                      OAuth 2.0
+                    </span>
+                    <span className="lux-bridge-line" />
+                  </div>
+                  <span className="lux-bridge-node">
+                    <PlatformIcon connectorId={connector.id} size={24} />
                   </span>
                 </div>
-                <div style={{ color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <span>UNO Data env vars:</span>
-                  {connector.oauthEnvVars.map((envName) => {
-                    const isMissing = oauthInfo?.missingEnvVars
-                      ? oauthInfo.missingEnvVars.includes(envName)
-                      : !oauthInfo?.configured;
-                    return (
-                      <span
-                        key={envName}
-                        className={`badge mono ${isMissing ? 'badge-err' : 'badge-ok'}`}
-                        style={{ fontSize: 11 }}
-                      >
-                        {isMissing ? '✗' : '✓'} {envName}
-                      </span>
-                    );
-                  })}
-                </div>
-                {oauthInfo?.callbackUrl && (
-                  <div style={{ color: 'var(--ink-secondary)', wordBreak: 'break-all' }}>
-                    Redirect URI: <span className="mono">{oauthInfo.callbackUrl}</span>
-                  </div>
-                )}
+
+                <ul className="lux-oauth-steps">
+                  <li className="lux-oauth-step">
+                    <span className="lux-oauth-step-icon">
+                      <ShieldCheck size={12} />
+                    </span>
+                    <span>
+                      <strong>Direct sign-in on {connector.name}</strong> — authorize securely without sharing your
+                      password with UNO Data.
+                    </span>
+                  </li>
+                  <li className="lux-oauth-step">
+                    <span className="lux-oauth-step-icon">
+                      <RefreshCw size={12} />
+                    </span>
+                    <span>
+                      <strong>Automated reporting sync</strong> — pulls normalized performance metrics and discovers
+                      accessible accounts automatically.
+                    </span>
+                  </li>
+                  <li className="lux-oauth-step">
+                    <span className="lux-oauth-step-icon">
+                      <Lock size={12} />
+                    </span>
+                    <span>
+                      <strong>AES-256-GCM encrypted</strong> — tokens are encrypted at rest and can be revoked anytime
+                      from UNO Data or {connector.name}.
+                    </span>
+                  </li>
+                </ul>
               </div>
 
               {(connector.id === 'meta_ads' || connector.id === 'meta_organic') && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    background: 'rgba(31, 107, 92, 0.08)',
-                    border: '1px solid rgba(31, 107, 92, 0.22)',
-                    fontSize: 12,
-                    color: 'var(--ink-secondary)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  <strong style={{ color: 'var(--ink-primary)' }}>Pro Tip — Eliminate 60-day Meta drops:</strong>{' '}
-                  Personal Facebook OAuth tokens expire every 60 days (or on password change). For agencies managing multiple ad accounts, switch to{' '}
-                  <button
-                    type="button"
-                    onClick={() => setTab('token')}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      padding: 0,
-                      color: 'var(--brand-accent, #1F6B5C)',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                    }}
-                  >
-                    API Token
-                  </button>{' '}
-                  and paste a <strong>Meta System User Token</strong> (Business Settings → Users → System Users → Generate Token with <code>ads_read</code>) — it <strong>never expires</strong>.
+                <div className="lux-callout is-teal">
+                  <Sparkles size={15} className="lux-callout-icon" style={{ color: '#0F766E' }} />
+                  <div>
+                    <strong style={{ color: 'var(--ink-primary)' }}>Agency tip — eliminate 60-day token drops:</strong>{' '}
+                    Switch to{' '}
+                    <button type="button" className="lux-callout-link" onClick={() => setTab('token')}>
+                      API Credentials
+                    </button>{' '}
+                    and use a <strong>Meta System User Token</strong> (Business Settings → System Users →{' '}
+                    <code>ads_read</code>) for a permanent, non-expiring connection.
+                  </div>
                 </div>
               )}
 
-              <button
-                type="button"
-                id="btn-launch-oauth"
-                className="btn btn-primary"
-                disabled={submitting || !oauthInfo?.configured}
-                onClick={handleOAuthLaunch}
-              >
-                <ExternalLink size={15} />
-                Authorize with {connector.name}
-              </button>
+              <div className={`lux-dev-details ${oauthConfigured ? '' : 'is-warn'}`}>
+                <button
+                  type="button"
+                  className="lux-dev-trigger"
+                  aria-expanded={showDevDetails}
+                  onClick={() => setShowDevDetails((v) => !v)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <span className={`lux-status-dot ${oauthConfigured ? 'ok' : 'warn'}`} />
+                    {oauthConfigured
+                      ? 'Admin & developer configuration (Ready)'
+                      : 'OAuth environment variables required'}
+                  </span>
+                  {showDevDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+
+                {showDevDetails && (
+                  <div className="lux-dev-body">
+                    <div className="lux-env-row">
+                      <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Env vars:</span>
+                      {connector.oauthEnvVars.map((envName) => {
+                        const isMissing = oauthInfo?.missingEnvVars
+                          ? oauthInfo.missingEnvVars.includes(envName)
+                          : !oauthConfigured;
+                        return (
+                          <span key={envName} className={`lux-env-chip ${isMissing ? 'is-missing' : 'is-ok'}`}>
+                            {isMissing ? '✗' : '✓'} {envName}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {oauthInfo?.callbackUrl && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>Redirect URI</span>
+                        <div className="lux-copy-bar">
+                          <span className="lux-copy-bar-text" title={oauthInfo.callbackUrl}>
+                            {oauthInfo.callbackUrl}
+                          </span>
+                          <button
+                            type="button"
+                            className="lux-copy-bar-btn"
+                            onClick={() => void handleCopyText(oauthInfo.callbackUrl!, 'redirect')}
+                          >
+                            {copiedKey === 'redirect' ? <Check size={12} /> : <Copy size={12} />}
+                            {copiedKey === 'redirect' ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {tab === 'token' && (
-            <form id="manual-connect-form" onSubmit={handleManualConnect} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <form
+              id="manual-connect-form"
+              onSubmit={handleManualConnect}
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
               {(connector.id === 'meta_ads' || connector.id === 'meta_organic') && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    background: 'rgba(31, 107, 92, 0.08)',
-                    border: '1px solid rgba(31, 107, 92, 0.22)',
-                    fontSize: 12,
-                    color: 'var(--ink-secondary)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  <strong style={{ color: 'var(--ink-primary)' }}>Recommended — Never-Expiring System User Token:</strong>{' '}
-                  In Meta Business Settings → <em>Users → System Users</em>, assign your Ad Accounts/Pages and generate a permanent token with <code>ads_read</code> (and <code>pages_read_engagement</code> / <code>instagram_basic</code> for Organic). You can bulk-add all client accounts from this single token after connecting.
+                <div className="lux-callout is-teal">
+                  <Sparkles size={15} className="lux-callout-icon" style={{ color: '#0F766E' }} />
+                  <div>
+                    <strong style={{ color: 'var(--ink-primary)' }}>Recommended — Never-Expiring System User Token:</strong>{' '}
+                    In Meta Business Settings → <em>Users → System Users</em>, assign your Ad Accounts/Pages and
+                    generate a permanent token with <code>ads_read</code> (and <code>pages_read_engagement</code> /{' '}
+                    <code>instagram_basic</code> for Organic).
+                  </div>
                 </div>
               )}
+
               {connector.id === 'google_sheets_source' && systemStatus?.googleSheetsServiceAccountEmail && (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    background: 'rgba(15, 157, 88, 0.08)',
-                    border: '1px solid rgba(15, 157, 88, 0.25)',
-                    fontSize: 12.5,
-                    color: 'var(--ink-secondary)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  <div>
-                    <strong style={{ color: 'var(--ink-primary)' }}>Connect any Google Sheet in 2 steps (no Google login required):</strong>
+                <div className="lux-callout is-teal" style={{ flexDirection: 'column', gap: 9 }}>
+                  <div style={{ color: 'var(--ink-secondary)' }}>
+                    <strong style={{ color: 'var(--ink-primary)' }}>
+                      Connect any Google Sheet in 2 steps (no Google login required):
+                    </strong>
                     <br />
                     1. In Google Sheets, click <strong>Share</strong> and grant <strong>Viewer</strong> access to:
                   </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      padding: '7px 10px',
-                      borderRadius: 7,
-                      background: 'var(--surface, #fff)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <code style={{ fontSize: 12, wordBreak: 'break-all', color: 'var(--ink-primary)' }}>
+                  <div className="lux-copy-bar" style={{ width: '100%' }}>
+                    <span className="lux-copy-bar-text" title={systemStatus.googleSheetsServiceAccountEmail}>
                       {systemStatus.googleSheetsServiceAccountEmail}
-                    </code>
+                    </span>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ flexShrink: 0 }}
-                      onClick={() => void handleCopyShareEmail(systemStatus.googleSheetsServiceAccountEmail!)}
+                      className="lux-copy-bar-btn"
+                      onClick={() => void handleCopyText(systemStatus.googleSheetsServiceAccountEmail!, 'shareEmail')}
                     >
-                      {copiedShareEmail ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedShareEmail ? 'Copied' : 'Copy'}
+                      {copiedKey === 'shareEmail' ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedKey === 'shareEmail' ? 'Copied' : 'Copy'}
                     </button>
                   </div>
-                  <div>2. Paste your Google Sheet URL below and click <strong>Connect</strong>. (Leave Custom Service Account JSON blank.)</div>
+                  <div style={{ fontSize: 12 }}>
+                    2. Paste your Google Sheet URL below and click <strong>Save &amp; Sync Now</strong>. (Leave Custom
+                    Service Account JSON blank.)
+                  </div>
                 </div>
               )}
+
               <div className="grid-form-2">
                 <div className="field-group">
                   <label className="field-label">Connection Label</label>
-                  <input
-                    className="input"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
+                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
                 </div>
                 <div className="field-group">
                   <label className="field-label">Default Lookback (Days)</label>
@@ -381,77 +475,83 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
                 </div>
               </div>
 
-              {connector.manualFields.map((f) => (
-                <div className="field-group" key={f.key}>
-                  <label className="field-label">
-                    {f.label} {f.required && '*'}
-                  </label>
-                  {f.key.toLowerCase().includes('json') ? (
-                    <ServiceAccountUploadField
-                      value={fields[f.key] || ''}
-                      placeholder={f.placeholder}
-                      required={f.required}
-                      onChange={(nextVal) => setFields((prev) => ({ ...prev, [f.key]: nextVal }))}
-                    />
-                  ) : f.multiline ? (
-                    <textarea
-                      className="input mono"
-                      rows={4}
-                      placeholder={f.placeholder}
-                      required={f.required}
-                      value={fields[f.key] || ''}
-                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                      style={{ resize: 'vertical', minHeight: 92, fontFamily: 'var(--font-mono, monospace)', fontSize: 12 }}
-                    />
-                  ) : (
-                    <input
-                      type={f.secret ? 'password' : 'text'}
-                      className="input mono"
-                      placeholder={f.placeholder}
-                      required={f.required}
-                      value={fields[f.key] || ''}
-                      onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    />
-                  )}
-                  {f.helpText && <span className="field-help">{f.helpText}</span>}
-                </div>
-              ))}
+              {connector.manualFields.map((f) => {
+                const isRevealed = Boolean(revealedSecrets[f.key]);
+                return (
+                  <div className="field-group" key={f.key}>
+                    <label className="field-label">
+                      {f.label} {f.required && '*'}
+                    </label>
+                    {f.key.toLowerCase().includes('json') ? (
+                      <ServiceAccountUploadField
+                        value={fields[f.key] || ''}
+                        placeholder={f.placeholder}
+                        required={f.required}
+                        onChange={(nextVal) => setFields((prev) => ({ ...prev, [f.key]: nextVal }))}
+                      />
+                    ) : f.multiline ? (
+                      <textarea
+                        className="textarea mono"
+                        rows={4}
+                        placeholder={f.placeholder}
+                        required={f.required}
+                        value={fields[f.key] || ''}
+                        onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                        style={{ resize: 'vertical', minHeight: 92, fontSize: 12 }}
+                      />
+                    ) : f.secret ? (
+                      <div className="lux-secret-wrap">
+                        <input
+                          type={isRevealed ? 'text' : 'password'}
+                          className="input mono"
+                          placeholder={f.placeholder}
+                          required={f.required}
+                          value={fields[f.key] || ''}
+                          onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          className="lux-secret-toggle"
+                          aria-label={isRevealed ? `Hide ${f.label}` : `Show ${f.label}`}
+                          onClick={() =>
+                            setRevealedSecrets((prev) => ({ ...prev, [f.key]: !prev[f.key] }))
+                          }
+                        >
+                          {isRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        className="input mono"
+                        placeholder={f.placeholder}
+                        required={f.required}
+                        value={fields[f.key] || ''}
+                        onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                      />
+                    )}
+                    {f.helpText && <span className="field-help">{f.helpText}</span>}
+                  </div>
+                );
+              })}
 
               {connector.supportsBreakdowns && (
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 10,
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    background: 'var(--bg-subtle)',
-                    border: '1px solid var(--border-subtle)',
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={includeBreakdowns}
-                    onChange={(e) => setIncludeBreakdowns(e.target.checked)}
-                    style={{ marginTop: 2 }}
-                  />
-                  <span>
-                    <strong>Sync granular breakdowns</strong> (
-                    {(connector.supportedBreakdownTypes || [])
-                      .map((t) =>
-                        t === 'age_gender'
-                          ? 'Age & Gender'
-                          : t === 'search_term'
-                          ? 'Search Terms'
-                          : t === 'content'
-                          ? 'Posts & Videos'
-                          : t.charAt(0).toUpperCase() + t.slice(1)
-                      )
-                      .join(', ')}
-                    ) into <span className="mono">uno_looker_breakdowns</span> &amp;{' '}
-                    <span className="mono">/api/v1/breakdowns</span>.
+                <label className="lux-toggle-card">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="lux-toggle-card-title">Sync granular breakdowns</div>
+                    <div className="lux-toggle-card-desc">
+                      Includes {formatBreakdownList(connector.supportedBreakdownTypes)} for Looker Studio &amp;{' '}
+                      <span className="mono">/api/v1/breakdowns</span>.
+                    </div>
+                  </div>
+                  <span className="lux-switch" style={{ marginTop: 2 }}>
+                    <input
+                      type="checkbox"
+                      className="lux-switch-input"
+                      checked={includeBreakdowns}
+                      onChange={(e) => setIncludeBreakdowns(e.target.checked)}
+                    />
+                    <span className="lux-switch-track" />
                   </span>
                 </label>
               )}
@@ -459,33 +559,79 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
           )}
 
           {tab === 'demo' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13 }}>
-                Connect <strong>{connector.name}</strong> in Sandbox Demo Mode to populate 90 days of realistic multi-campaign
-                daily data. Use this to test UNO Data dashboards, Unified REST API endpoints, and warehouse pushes before
-                plugging in live production credentials.
-              </p>
-              <button
-                type="button"
-                id="btn-connect-demo"
-                className="btn btn-primary"
-                disabled={submitting}
-                onClick={handleDemoConnect}
-              >
-                <PlayCircle size={15} />
-                {submitting ? 'Syncing 90 days of sandbox data…' : `Connect ${connector.name} Sandbox`}
-              </button>
+            <div className="lux-demo-card">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink-primary)' }}>
+                  Explore {connector.name} with realistic sandbox data
+                </div>
+                <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 13, lineHeight: 1.55 }}>
+                  Instantly load 90 days of multi-campaign {connector.name} performance data to test UNO Data
+                  dashboards, Looker Studio reports, REST API endpoints, and MCP queries — no live credentials required.
+                </p>
+              </div>
+              <div className="lux-demo-pills">
+                <div className="lux-demo-pill">
+                  <strong>90 Days</strong>
+                  <span>Daily history loaded</span>
+                </div>
+                <div className="lux-demo-pill">
+                  <strong>Zero Auth</strong>
+                  <span>No live keys needed</span>
+                </div>
+                <div className="lux-demo-pill">
+                  <strong>Removable</strong>
+                  <span>Delete in one click</span>
+                </div>
+              </div>
             </div>
           )}
         </div>
 
         <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <span className="lux-footer-hint">
+            <Lock size={12} />
+            {tab === 'demo' ? 'Isolated sandbox dataset' : 'AES-256-GCM encrypted at rest'}
+          </span>
+
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </button>
+
+          {tab === 'oauth' && (
+            <button
+              type="button"
+              id="btn-launch-oauth"
+              className="btn btn-primary"
+              disabled={submitting || !oauthConfigured}
+              onClick={handleOAuthLaunch}
+            >
+              {submitting ? 'Redirecting…' : `Continue to ${connector.name}`}
+              {!submitting && <ArrowRight size={14} />}
+            </button>
+          )}
+
           {tab === 'token' && (
-            <button type="submit" form="manual-connect-form" id="btn-save-token-connection" className="btn btn-primary" disabled={submitting}>
+            <button
+              type="submit"
+              form="manual-connect-form"
+              id="btn-save-token-connection"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
               {submitting ? 'Connecting & Syncing…' : 'Save & Sync Now'}
+            </button>
+          )}
+
+          {tab === 'demo' && (
+            <button
+              type="button"
+              id="btn-connect-demo"
+              className="btn btn-primary"
+              disabled={submitting}
+              onClick={handleDemoConnect}
+            >
+              <PlayCircle size={14} />
+              {submitting ? 'Loading Sandbox…' : `Launch ${connector.shortName} Sandbox`}
             </button>
           )}
         </div>
@@ -493,3 +639,4 @@ export const ConnectModal: React.FC<Props> = ({ connector, systemStatus, onClose
     </div>
   );
 };
+
